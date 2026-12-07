@@ -1,0 +1,16 @@
+[package]
+name = "evm-fw"
+version = "0.1.0"
+edition = "2021"
+description = "RP2040 EVM firmware, tested under QEMU"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+evm-rt = { path = "../evm-rt" }
+
+[target.'cfg(target_arch = "arm")'.dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+cortex-m-semihosting = "0.5"
+embedded-alloc = "0.6"

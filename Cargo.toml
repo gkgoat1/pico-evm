@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/bn254", "crates/evm-rt", "crates/evm-fw"]
+default-members = ["crates/bn254", "crates/evm-rt"]
+
+[profile.release]
+lto = false
+opt-level = "s"
+panic = "abort"

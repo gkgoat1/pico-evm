@@ -1,0 +1,16 @@
+[package]
+name = "bn254"
+version = "0.6.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Barreto-Naehrig pairing, vendored from paritytech/bn with no lazy_static"
+publish = false
+
+[dependencies]
+rand = { version = "0.8", default-features = false }
+byteorder = { version = "1", default-features = false, features = ["i128"] }
+crunchy = "0.2"
+
+[dev-dependencies]
+rand = { version = "0.8", features = ["std_rng"] }
+rustc-hex = { version = "2", default-features = false }
