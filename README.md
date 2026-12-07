@@ -97,3 +97,7 @@ cargo run -p evm-rt --example mkroot
 ```
 
 That writes `fixtures/ROOT.bin`. The firmware embeds that file and refuses to boot if `fixture_root()` does not match it.
+
+## Sketches
+
+`docs/sketches/` holds idea notes for later agents: a Lean model of the Thumb subset and a Hax baseline, threaded dispatch, RP2350 including RISC-V, native contracts and library use, embassy fibers, and cryptography plugins. They are not a plan that has been accepted.
