@@ -1,6 +1,6 @@
 # Hardware coroutines
 
-This is a sketch for any later agent. It records an idea for putting the Thumb interpreter inside an embassy system on a Raspberry Pi Pico. Nothing in this file is a decision, and nothing in it is an implementation. Figures below were checked on 7 December 2026 against the tree as it stands and against the public sources listed at the end.
+The accepted wait path is the pending-status state machine in [docs/plans/state-machine-and-mpc.md](../plans/state-machine-and-mpc.md), plus the event scheduler in that file. The fiber below is the research that justified rejecting a second stack. It is not the path to implement. Figures were checked on 7 December 2026.
 
 ## What the firmware is today
 
@@ -75,6 +75,8 @@ Blocking inside the callback does compile, and it keeps `evm_exec` unchanged. It
 
 ## The fiber
 
+Rejected. A second region the size of the current interpreter stack does not fit beside the pool, the code arena, and the heap. The text below is why that was checked.
+
 The idea that keeps `evm_exec` as it is: run one transaction on a dedicated stack, and switch that stack with the executor's stack at the moment a host callback would have awaited.
 
 There is one fiber for one `Machine`. `transact` is the entry that starts it. The fiber stack holds `transact`, `exec`, `evm_exec`, every nested `evm_exec` up to depth 4, the host callbacks, and the native function. The EVM operand stack and the EVM memory stay in `ExecPool`. The fiber stack is a C stack, the same role the 48KB stack plays today.
@@ -121,11 +123,13 @@ A second 48KB stack on top of the existing one overruns the chip. The pool, the 
 
 ## The other idea: a pending status and a state machine
 
+This is the chosen wait path. The plan file states the suspend rule, `ST_PENDING`, and the two schedulers that share one pool. The paragraphs below are the original cost argument.
+
 A second idea is to change the host ABI so a callback can return a pending status, and to rewrite the interpreter as an explicit state machine that stops at that status and starts again later from saved fields.
 
 Today the assembly has one entry and a pile of internal `bx` targets (`evm_loop`, `evm_halt`, the binop and unop helpers). Live state across a host `blx` is `r4`–`r7`, the stacked `lr` of the handler, and whatever the helper has pushed. A pending return would have to spill all of that into the `EvmFrame` (the frame already stores `pc` at offset 84 and `status` at offset 80) and into an explicit stack of interpreter frames, one per call depth. The next poll would reload `r4`–`r7` and jump to the opcode that parked. Every `blx` site becomes a suspend point. Nested `CALL` becomes a tree of pending frames the assembly currently gets for free by calling `evm_exec` on the C stack. Helpers that `bl` out and `bx` back to `evm_loop+1` would need a saved resumption tag, because their return address is on the stack that pending is trying to abandon.
 
-That rewrite moves the yield into the assembly. The proof boundary the README describes is the interpreter: one entry, host calls only at the opcodes that need them, no self-modifying code, and that proof has not been written. Under the fiber, that boundary stays a straight-line Thumb function whose host calls return an `i32`. The park is on the far side of the function pointer, in the host, which the proof already treats as external. Under the state machine, the saved program counter, the spilled registers, the depth stack, and every suspend site become part of the object a proof has to relate. The assembly stops being "call the host and continue" and becomes "call the host, and on pending, commit a resumption record that a later entry must accept." The fiber is the idea that leaves `evm_exec` in its current shape. The state machine is the idea that spends the proof boundary to avoid a second stack.
+That rewrite moves the yield into the assembly. The proof boundary the README describes is the interpreter: one entry, host calls only at the opcodes that need them, no self-modifying code, and that proof has not been written. Under the fiber, that boundary stays a straight-line Thumb function whose host calls return an `i32`. The park is on the far side of the function pointer, in the host, which the proof already treats as external. Under the state machine, the saved program counter, the spilled registers, the depth stack, and every suspend site become part of the object a proof has to relate. The assembly stops being "call the host and continue" and becomes "call the host, and on pending, commit a resumption record that a later entry must accept." The fiber would have left `evm_exec` in its current shape. The state machine spends the proof boundary to avoid a second stack. That cost was accepted. The fiber is not the implementation path.
 
 The state machine has a real attraction on a machine this small: the resumption record is a few dozen bytes per depth, and the 48KB stack can shrink without a fiber region replacing it. The cost is that the Thumb file, which is the part this tree keeps stable for a later proof, becomes the scheduler.
 

@@ -13,6 +13,9 @@ The opcode interpreter is ARM Thumb assembly so it can be proved later. Keccak, 
 | `crates/evm-rt` | Host: ABI, keccak, Merkle proofs, storage, precompiles, the machine |
 | `crates/bn254` | BN254 field arithmetic for the alt-bn128 precompiles, built for Thumb |
 | `crates/evm-fw` | Firmware image. On the device it runs the suite; on the host it is a stub |
+| `crates/evm-build` | Host builder. Writes a Solidity pin library and, with Solar, runtime bytecode |
+| `crates/evm-ref` | WIP pointer-free opcode step. Not claimed equivalent to the assembly |
+| `crates/mpc-ref` | WIP XOR-share and RV32IM step. Not claimed equivalent to the EVM |
 | `contracts/` | Solidity fixtures (runtime bytecode only, no constructors) |
 | `fixtures/` | Compiled runtime blobs and the Merkle root the firmware embeds |
 | `link/rp2040.x` | Flash and RAM map for a real RP2040 |
@@ -90,14 +93,18 @@ The same command is `cargo run --release -p evm-fw --target thumbv6m-none-eabi`.
 
 `link/rp2040.x` is the real-device map (flash at `0x10000000`, 264K RAM). The image this repo runs is the QEMU one, linked at address 0 via `crates/evm-fw/memory.x`. Neither image includes the RP2040 boot2 stage.
 
-If the Solidity sources change, recompile them with solc 0.8.28 (Shanghai, optimizer on, runtime bytecode only) and replace `fixtures/*.bin`. Then regenerate the root before rebuilding the firmware:
+The fixtures already in the tree were compiled with solc 0.8.28 (Shanghai, optimizer on, runtime bytecode only). Regenerating that root is:
 
 ```sh
 cargo run -p evm-rt --example mkroot
 ```
 
-That writes `fixtures/ROOT.bin`. The firmware embeds that file and refuses to boot if `fixture_root()` does not match it.
+New contracts go through `crates/evm-build`. It writes a Solidity library that hardcodes the guest bytes, the address tag, and the field parameters, then (with the `solar` feature, on a host toolchain newer than 1.85) compiles with Solar and writes `ROOT.bin`. The firmware embeds `fixtures/ROOT.bin` and refuses to boot if `fixture_root()` does not match it.
+
+## Plan
+
+[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction: a pending-status interpreter, events over small resumption records, and a two-party RV32IM guest whose shares live in sealed storage. The yield, the pipe, and Floram are specified there and are not implemented. `crates/evm-ref` and `crates/mpc-ref` are unfinished Rust baselines. They return `None` from the equivalence hooks until a Thumb, EVM, or MPC model exists. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
 
 ## Sketches
 
-`docs/sketches/` holds idea notes for later agents: a Lean model of the Thumb subset and a Hax baseline, threaded dispatch, RP2350 including RISC-V, native contracts and library use, embassy fibers, and cryptography plugins. They are not a plan that has been accepted.
+`docs/sketches/` is the research those decisions came from. The plan wins where a sketch still talks about a fiber, on-device FHE, or `solc` as the way to build a contract.

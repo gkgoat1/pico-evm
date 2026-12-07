@@ -1,6 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/bn254", "crates/evm-rt", "crates/evm-fw"]
+members = [
+    "crates/bn254",
+    "crates/evm-rt",
+    "crates/evm-fw",
+    "crates/evm-build",
+    "crates/evm-ref",
+    "crates/mpc-ref",
+]
 default-members = ["crates/bn254", "crates/evm-rt"]
 
 [profile.release]

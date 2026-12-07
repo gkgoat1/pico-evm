@@ -1,0 +1,25 @@
+[package]
+name = "evm-build"
+version = "0.1.0"
+edition = "2021"
+description = "Host library that pins guest constants into Solidity and rebuilds the Merkle root"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+evm-rt = { path = "../evm-rt" }
+
+[dependencies.solar]
+package = "solar-compiler"
+version = "=0.3.1"
+default-features = false
+features = ["codegen"]
+optional = true
+
+[features]
+default = []
+solar = ["dep:solar"]
+
+[[bin]]
+name = "evm-build"
+path = "src/main.rs"

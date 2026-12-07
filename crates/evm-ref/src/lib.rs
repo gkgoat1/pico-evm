@@ -1,0 +1,274 @@
+//! Pointer-free opcode step.
+//!
+//! Work in progress. This is the baseline a later Hax extraction can target:
+//! byte arrays and `usize` indexes, no raw pointers, no `extern` function
+//! pointers. It is not a model of `crates/evm-fw/asm/evm.S`.
+//!
+//! [`model_matches_thumb`] stays `None` until a published Thumb or EVM model
+//! is adopted. Do not grow a private semantics here to fill that gap.
+
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use alloc::vec::Vec;
+
+/// Interpreter status for this baseline. `Pending` is the yield the assembly
+/// does not implement yet. `Halted` uses the same small codes as `limits.rs`
+/// where the step actually produces them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Running,
+    Stop,
+    Invalid,
+    Underflow,
+    Pending,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Machine {
+    pub code: Vec<u8>,
+    pub pc: usize,
+    pub stack: Vec<[u8; 32]>,
+    pub status: Status,
+}
+
+impl Machine {
+    pub fn new(code: Vec<u8>) -> Self {
+        Self {
+            code,
+            pc: 0,
+            stack: Vec::new(),
+            status: Status::Running,
+        }
+    }
+}
+
+pub fn word_u8(b: u8) -> [u8; 32] {
+    let mut w = [0u8; 32];
+    w[31] = b;
+    w
+}
+
+pub fn wrapping_add(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut carry = 0u16;
+    for i in (0..32).rev() {
+        let sum = a[i] as u16 + b[i] as u16 + carry;
+        out[i] = sum as u8;
+        carry = sum >> 8;
+    }
+    out
+}
+
+pub fn wrapping_sub(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let mut borrow = 0i16;
+    for i in (0..32).rev() {
+        let diff = a[i] as i16 - b[i] as i16 - borrow;
+        if diff < 0 {
+            out[i] = (diff + 256) as u8;
+            borrow = 1;
+        } else {
+            out[i] = diff as u8;
+            borrow = 0;
+        }
+    }
+    out
+}
+
+/// Schoolbook product, low 256 bits. Public EVM `MUL`, not a field multiply.
+pub fn wrapping_mul(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
+    let mut acc = [0u8; 64];
+    for i in (0..32).rev() {
+        let mut carry = 0u32;
+        for j in (0..32).rev() {
+            let k = i + j + 1;
+            let prod = acc[k] as u32 + a[i] as u32 * b[j] as u32 + carry;
+            acc[k] = prod as u8;
+            carry = prod >> 8;
+        }
+        let mut k = i;
+        while carry > 0 {
+            let prod = acc[k] as u32 + carry;
+            acc[k] = prod as u8;
+            carry = prod >> 8;
+            if k == 0 {
+                break;
+            }
+            k -= 1;
+        }
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&acc[32..64]);
+    out
+}
+
+pub fn xor_word(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = a[i] ^ b[i];
+    }
+    out
+}
+
+fn pop(m: &mut Machine) -> Result<[u8; 32], Status> {
+    m.stack.pop().ok_or(Status::Underflow)
+}
+
+fn push(m: &mut Machine, w: [u8; 32]) {
+    m.stack.push(w);
+}
+
+/// One opcode. Host opcodes that need the firmware return [`Status::Pending`]
+/// and leave `pc` on that opcode.
+pub fn step(m: &mut Machine) -> Status {
+    if m.status != Status::Running {
+        return m.status;
+    }
+    if m.pc >= m.code.len() {
+        m.status = Status::Stop;
+        return m.status;
+    }
+    let op = m.code[m.pc];
+    match op {
+        0x00 => {
+            m.status = Status::Stop;
+        }
+        0x01 => match (pop(m), pop(m)) {
+            (Ok(top), Ok(second)) => {
+                push(m, wrapping_add(second, top));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x02 => match (pop(m), pop(m)) {
+            (Ok(top), Ok(second)) => {
+                push(m, wrapping_mul(second, top));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x03 => match (pop(m), pop(m)) {
+            (Ok(top), Ok(second)) => {
+                push(m, wrapping_sub(second, top));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x18 => match (pop(m), pop(m)) {
+            (Ok(top), Ok(second)) => {
+                push(m, xor_word(second, top));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x54 => {
+            m.status = Status::Pending;
+        }
+        0x57 => match (pop(m), pop(m)) {
+            (Ok(dest), Ok(cond)) => {
+                let nonzero = cond.iter().any(|b| *b != 0);
+                if !nonzero {
+                    m.pc += 1;
+                } else if let Some(at) = dest_index(&dest) {
+                    if at < m.code.len() && m.code[at] == 0x5b {
+                        m.pc = at;
+                    } else {
+                        m.status = Status::Invalid;
+                    }
+                } else {
+                    m.status = Status::Invalid;
+                }
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x5b => {
+            m.pc += 1;
+        }
+        0x60 => {
+            if m.pc + 1 >= m.code.len() {
+                m.status = Status::Invalid;
+            } else {
+                push(m, word_u8(m.code[m.pc + 1]));
+                m.pc += 2;
+            }
+        }
+        _ => m.status = Status::Invalid,
+    }
+    m.status
+}
+
+fn dest_index(word: &[u8; 32]) -> Option<usize> {
+    if word[..28].iter().any(|b| *b != 0) {
+        return None;
+    }
+    Some(u32::from_be_bytes(word[28..32].try_into().ok()?) as usize)
+}
+
+/// Run until stop, invalid, underflow, or pending.
+pub fn run(m: &mut Machine) -> Status {
+    for _ in 0..m.code.len().saturating_mul(4).saturating_add(8) {
+        let st = step(m);
+        if st != Status::Running {
+            return st;
+        }
+    }
+    m.status = Status::Invalid;
+    m.status
+}
+
+/// Hook for a later Thumb or EVM model. `None` means no model is wired.
+pub fn model_matches_thumb(_code: &[u8]) -> Option<bool> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_and_add() {
+        let mut m = Machine::new(vec![0x60, 0x02, 0x60, 0x03, 0x01, 0x00]);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(5)]);
+    }
+
+    #[test]
+    fn sub_and_xor() {
+        let mut m = Machine::new(vec![0x60, 0x05, 0x60, 0x03, 0x03, 0x60, 0x01, 0x18, 0x00]);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(3)]);
+    }
+
+    #[test]
+    fn mul_low_byte() {
+        let mut m = Machine::new(vec![0x60, 0x06, 0x60, 0x07, 0x02, 0x00]);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(42)]);
+    }
+
+    #[test]
+    fn jumpi_skips_when_zero() {
+        let code = vec![0x60, 0x00, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let mut m = Machine::new(code);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(1)]);
+    }
+
+    #[test]
+    fn jumpi_takes_a_jumpdest() {
+        let code = vec![0x60, 0x01, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let mut m = Machine::new(code);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn sload_is_pending_and_unwired() {
+        let mut m = Machine::new(vec![0x54]);
+        assert_eq!(step(&mut m), Status::Pending);
+        assert_eq!(m.pc, 0);
+        assert_eq!(model_matches_thumb(&[0x01]), None);
+    }
+}

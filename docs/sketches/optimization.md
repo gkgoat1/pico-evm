@@ -1,6 +1,6 @@
 # Sketch: threaded dispatch for the Thumb-1 interpreter
 
-Sketch for any future agent. This is an idea document. It is not an accepted plan, and it is not an implementation. Nothing here has been measured on the RP2040. Where a paper reports a speedup, that number belongs to the machine in the paper. This note does not import it.
+Unchanged by the accepted plan in [docs/plans/state-machine-and-mpc.md](../plans/state-machine-and-mpc.md). Threading is still an idea, not a decision. Nothing here has been measured on the RP2040. Where a paper reports a speedup, that number belongs to the machine in the paper. This note does not import it.
 
 The interpreter in `crates/evm-fw/asm/evm.S` is the subject. Registers `r4`–`r7` stay live across handlers: frame, host, code base, and the bytecode program counter. Helpers preserve `r4`–`r7`. There is no gas meter. The caps that matter for this idea are 4KB of code, 6 code-cache slots, and 264KB of RAM, of which the firmware image already keeps a 48KB C stack (`link/rp2040.x`), a 64KB heap (`HEAP_MEM` in `crates/evm-fw/src/main.rs`), the execution pool, and the code arena.
 

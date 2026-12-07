@@ -1,6 +1,6 @@
 # Cryptography plugins
 
-Sketch for any agent. This is an idea document for a later implementer. It is not an accepted plan, and it is not an implementation.
+The accepted path is the MPC guest in [docs/plans/state-machine-and-mpc.md](../plans/state-machine-and-mpc.md): XOR shares, Beaver triples over `GF(2^256)`, and a pinned RV32IM program. FHE stays out of the image. A committed FHE bootstrap is a guest the nested machine can run, not a crate the firmware links. The plugin table below is not how MPC is dispatched.
 
 Research date: 7 December 2026. Figures below are copied from the named sources or added up from constants in this tree. Nothing here was timed on a device, and `cargo` was not run.
 
@@ -105,6 +105,8 @@ That block implements SHA-256 only. It is a backend for precompile id 2, install
 The RP2040 datasheet's processor configuration lists the single-cycle `MULS` and does not describe a SHA-256 peripheral. A search of that datasheet text found no SHA-256 accelerator. Raspberry Pi's own chip comparison lists cryptographic accelerators on the RP2350 and none on the RP2040. The image this repo builds is the `thumbv6m-none-eabi` image, and `link/rp2040.x` is the RP2040 map. An RP2350 backend is a different firmware target (Cortex-M33 is `thumbv8m.main`, and the chip can also run Hazard3). The peripheral address stays out of the RP2040 build.
 
 ## 4. Fully homomorphic encryption
+
+Cost evidence, not a plan. The guest may later run a committed FHE bootstrap. This section is why that program is not linked into the image.
 
 No library opened for this sketch fits a 264 KiB `no_std` Cortex-M0+ and still evaluates a homomorphic gate beside this interpreter.
 

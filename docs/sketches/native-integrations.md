@@ -1,8 +1,6 @@
 # Native integrations
 
-**Sketch for any agent.** This is an idea document for later agents. It is not an accepted plan, and it is not a decision to implement any of it.
-
-Nothing in this file is a build script, a Cursor skill, or a crate change. The build script and the skill are described so a later agent can follow them. The APIs named below are the ones in `crates/evm-rt` and `crates/evm-fw` as of 7 Dec 2026. A helper that the crates do not contain yet is marked as a proposed addition.
+The build path is `crates/evm-build`, not `solc` and not an xtask. The accepted direction, including Solar and the generated pin library, is [docs/plans/state-machine-and-mpc.md](../plans/state-machine-and-mpc.md). The `evm-rt` library surface below is still accurate. The skill steps are still the way to add a sentinel. The old `solc` build-script sketch is withdrawn.
 
 ## Library shape
 
@@ -64,28 +62,18 @@ fn abi_word(input: &[u8], sig: &str, index: usize) -> Result<[u8; 32], ()>;
 
 A native would call `abi_word`, and for an address word would require the first 12 bytes to be zero before using `word::low_address`. Any of those failures returns `Err(())` from the `NativeFn`. That is a revert of this frame. It leaves the caller running. A reader for dynamic offsets can wait until a native actually takes `bytes`, `string`, or an array.
 
-## Build script
+## Build library
 
-Described here for a later change. The repo today has no xtask. `cargo run -p evm-rt --example mkroot` calls `fixtures::fixture_root()` and writes `fixtures/ROOT.bin`. Solidity in `contracts/` is compiled offline (solc 0.8.28, Shanghai, optimizer on, runtime bytecode, no constructors). The blobs are `fixtures/*.bin`. `fixtures::all` lists ten leaves, `tagged(1)` through `tagged(10)`, and the last leaf is `SENTINEL_ADD`. `tagged` sets byte 0 to `0xE1`, byte 1 to `0x7C`, and byte 19 to the tag. `merkle::build` sorts the pairs by address, pairs an odd node with itself, and returns proofs in input order. The leaf is `keccak(0x01 ‖ address ‖ code_len_be_u32 ‖ keccak(code))`. `install_fixtures` rebuilds each proof with `fixture_proof` and `Proof::encode`. The image does not read proof files from disk.
+`crates/evm-build` is the builder. It is a host library, not a `build.rs` on `evm-rt` and not `solc`. The firmware `build.rs` stays the Thumb assembler.
 
-Two shapes can host the generator. An xtask (`cargo xtask fixtures`, a workspace binary run as its own command) reads the entry list and writes the outputs. A `build.rs` on `evm-rt` could take the same list and run when that crate compiles. The firmware `build.rs` stays the Thumb assembler: it links `asm/evm.S` and `asm/arith.S` on a thumb target and does nothing else. `solc` is an external tool on `PATH`. It is not a Cargo dependency of any crate.
+`cargo run -p evm-rt --example mkroot` still rewrites `fixtures/ROOT.bin` from the hand-written `fixtures::all` leaves. Those ten blobs were compiled offline with solc 0.8.28. New sets go through `evm-build`:
 
-Each entry is a Solidity file or a `.bin`, an address tag, and an optional native id.
+1. Each item has a name, an address tag, pin parameters, and either Solidity source or runtime bytes. Duplicate tags and more than 16 leaves stop the build.
+2. The library writes `{Name}Pin.sol`. Guest bytes, tag, keccak pin, irreducible, RAM bound, and triple-slot base are functions in that library. The contract imports it. There is no `assembly` block.
+3. Solidity is compiled with Solar (`solar-compiler` =0.3.1, feature `codegen`) when `evm-build` is built with `--features solar` on a host toolchain newer than the firmware pin. A `.bin` item is copied.
+4. Addresses use `tagged`. `merkle::build` runs on the runtimes. The builder writes `ROOT.bin` and one blob per name, and it does not write `ROOT.bin` if a runtime exceeds `MAX_CODE` (4096).
 
-1. Read the list. Refuse a duplicate address tag before hashing. The leaf binds the address, and `fixture_proof` looks the leaf up by address.
-2. An entry with a native id installs an 8-byte leaf: `FE 53 4E 54` plus the id as a big-endian `u32`. The `.sol` on that entry is the ABI the native function parses. The leaf is the sentinel.
-3. A `.sol` entry with no native id is compiled with `solc --bin-runtime` (Shanghai, optimizer on, the same settings the README records). A `.bin` entry with no native id is copied. `solc` is invoked only for a `.sol` leaf.
-4. Assign the address with `tagged(tag)`.
-5. Call `merkle::build` on the `(address, code)` pairs.
-6. Write `fixtures/ROOT.bin` (the 32-byte root), each runtime blob to `fixtures/<Name>.bin` (the paths `include_bytes!` uses), and a generated `native_ids.rs` of `u32` constants. The constant and the sentinel’s last four bytes are the same integer, and firmware passes the constant to `register_native`. The entry list is the leaf set `fixture_root` hashes, so the file and the boot check describe one tree. Today that set is the hand-written `fixtures::all`. This sketch’s script would generate that table from the list. Proof files stay optional: boot already recomputes proofs from the same leaves.
-
-`merkle::build` keeps `min(items.len(), MAX_LEAVES)` (`MAX_LEAVES` is 16) and drops the rest. The script counts first and stops when the count is above 16, so a dropped leaf cannot move the root.
-
-Failure modes:
-
-- A `.sol` leaf needs `solc`, and `solc` is missing or exits non-zero. The script stops and names the tool. A `.bin` leaf is a copy.
-- A blob is longer than `MAX_CODE` (4096). Fetch would set `Fault::Resource` and refuse it. The script stops before writing `ROOT.bin`.
-- The list has more than 16 leaves. The script stops. `MAX_PROOF` is `6 + 16 * 32`, which is the proof buffer fetch fills, and 16 leaves is the cap `build` implements.
+The existing `fixtures::all` table is still hand-written. `evm-build` does not generate `native_ids.rs`. A sentinel leaf is still an 8-byte blob a caller can pass as runtime bytes.
 
 ## Skill sketch
 
@@ -106,6 +94,6 @@ Optional ideas, in an order a later agent could take up one at a time:
 
 1. A second native beside id 1 that checks a selector and reads static words, with a sentinel leaf, a `mkroot` rebuild, and a QEMU expectation next to `sol_sentinel`.
 2. The proposed `abi_word` helper in `evm-rt`, with a host test beside the existing selector test in `crates/evm-rt/tests/host.rs`.
-3. The xtask, or the `build.rs` contract, that writes the blobs, `fixtures/ROOT.bin`, and `native_ids.rs`, and that stops on a missing `solc`, a blob over 4096 bytes, or more than 16 leaves.
+3. Withdrawn. The builder is `crates/evm-build`. It stops on a Solar failure, a blob over 4096 bytes, a duplicate tag, or more than 16 leaves. It does not shell out to `solc`.
 4. A dynamic-offset reader, once a native takes `bytes`, `string`, or an array.
 5. A downstream `no_std` crate that supplies fetch, storage, the optional key, and the native table, and that links `evm-rt`. Pools, the heap, and semihosting stay in the firmware. Host tests of that crate stay on the paths that run with the host `Halt(0xEE)` bytecode stub.

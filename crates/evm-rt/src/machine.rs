@@ -1150,7 +1150,7 @@ impl Machine {
         match self.ensure_cached(addr) {
             Some(i) => {
                 let len = unsafe { (*self.codes).meta[i].len as usize };
-                let code = unsafe { &(*self.codes).buf[i][..len] };
+                let code = unsafe { &(&(*self.codes).buf[i])[..len] };
                 keccak(code)
             }
             None => [0u8; 32],
@@ -1164,7 +1164,7 @@ impl Machine {
         }
         let Some(i) = self.ensure_cached(addr) else { return };
         let len = unsafe { (*self.codes).meta[i].len as usize };
-        let code = unsafe { &(*self.codes).buf[i][..len] };
+        let code = unsafe { &(&(*self.codes).buf[i])[..len] };
         if offset >= code.len() {
             return;
         }
