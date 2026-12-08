@@ -34,6 +34,11 @@ mod fw {
     const CODE_ROOT: [u8; 32] = *include_bytes!("../../../fixtures/ROOT.bin");
     const RAW_ADDR: [u8; 20] = raw_addr(1);
     const CUSTOM_ADDR: [u8; 20] = raw_addr(2);
+    const PIPE_ADDR: [u8; 20] = raw_addr(3);
+    const DRIVER_ADDR: [u8; 20] = raw_addr(4);
+    /// Native id 2. The contract calls this sentinel to move one pipe frame.
+    const PIPE_CODE: [u8; 8] = [0xFE, b'S', b'N', b'T', 0x00, 0x00, 0x00, 0x02];
+    const DRIVER_CODE: &[u8] = include_bytes!("../../../fixtures/Driver.bin");
     const SHA256_EMPTY: [u8; 32] = [
         0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9,
         0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52,
@@ -56,6 +61,8 @@ mod fw {
     static mut MACH: MaybeUninit<Machine> = MaybeUninit::uninit();
     static mut RAW: [u8; 512] = [0; 512];
     static mut CALLEE: [u8; 128] = [0; 128];
+    /// Duplex the pipe sentinel reads. The suite preloads server frames here.
+    static mut LINK: evm_pipe::Duplex<512> = evm_pipe::Duplex::new();
     static mut STEP: &'static str = "boot";
 
     struct CodeEnt {
@@ -305,6 +312,43 @@ mod fw {
         let (sum, _) = word::add(&Word(a), &Word(b));
         out[..32].copy_from_slice(&sum.0);
         Ok(32)
+    }
+
+    /// One 32-byte word on the duplex. Calldata is three ABI words: direction
+    /// (1 toward the server, 0 toward the device), session, and the word.
+    fn native_pipe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
+        if ctx.input.len() < 96 || out.len() < 32 {
+            return Err(());
+        }
+        let dir = be_u32(&ctx.input[..32])?;
+        let session = be_u32(&ctx.input[32..64])?;
+        if dir > 1 {
+            return Err(());
+        }
+        let mut word = [0u8; 32];
+        word.copy_from_slice(&ctx.input[64..96]);
+        let link = unsafe { &mut *core::ptr::addr_of_mut!(LINK) };
+        let mut req = evm_pipe::IoReq {
+            direction: dir,
+            session,
+            ptr: word.as_mut_ptr(),
+            len: 32,
+        };
+        if evm_pipe::io_poll(link, &mut req) != evm_pipe::OK {
+            return Err(());
+        }
+        if dir == 0 && (req.len != 32 || req.session != session) {
+            return Err(());
+        }
+        out[..32].copy_from_slice(&word);
+        Ok(32)
+    }
+
+    fn be_u32(word: &[u8]) -> Result<u32, ()> {
+        if word.len() < 32 || word[..28].iter().any(|b| *b != 0) {
+            return Err(());
+        }
+        Ok(u32::from_be_bytes([word[28], word[29], word[30], word[31]]))
     }
 
     fn alice() -> [u8; 20] {
@@ -683,6 +727,189 @@ mod fw {
         let o = m.transact(&alice(), &precompile(10), Word::ZERO, &[], false);
         expect_status("kzg", &o, Status::Revert)?;
 
+        mpc_driver(m)?;
+        Ok(())
+    }
+
+    fn word_u128(n: u128) -> [u8; 32] {
+        let mut w = [0u8; 32];
+        w[16..].copy_from_slice(&n.to_be_bytes());
+        w
+    }
+
+    fn drive(m: &mut Machine, sig: &str, words: &[[u8; 32]]) -> Outcome {
+        let cd = calldata(sig, words);
+        m.transact(&alice(), &DRIVER_ADDR, Word::ZERO, cd.as_slice(), false)
+    }
+
+    fn link() -> &'static mut evm_pipe::Duplex<512> {
+        unsafe { &mut *core::ptr::addr_of_mut!(LINK) }
+    }
+
+    fn pop_frame(expect_session: u32, expect: &[u8; 32]) -> Result<(), &'static str> {
+        let mut session = 0u32;
+        let mut out = [0u8; 32];
+        let mut len = 0u32;
+        let rc = link().server_recv(&mut session, &mut out, &mut len);
+        if rc != evm_pipe::OK || session != expect_session || len != 32 || out != *expect {
+            return Err("mpc frame");
+        }
+        Ok(())
+    }
+
+    /// Device driver: pin, local XOR, Beaver AND over the pipe, field
+    /// reduction, the clear-index scan, and the DPF.
+    #[inline(never)]
+    fn mpc_driver(m: &mut Machine) -> Result<(), &'static str> {
+        upsert(PIPE_ADDR, PIPE_CODE.as_ptr(), PIPE_CODE.len(), &[]);
+        upsert(DRIVER_ADDR, DRIVER_CODE.as_ptr(), DRIVER_CODE.len(), &[]);
+        m.clear_code_cache();
+
+        step("mpc-pin");
+        expect_word("mpc-pin", &drive(m, "pinned()", &[]), &word_u(11))?;
+        step("mpc-slot");
+        expect_word("mpc-slot", &drive(m, "tripleBase()", &[]), &word_u(1))?;
+
+        let step_sig = "step(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)";
+        let mut op = [
+            word::address_word(&PIPE_ADDR).0,
+            word_u(7).0,
+            word_u(0x0031_40B3).0,
+            word_u(0x0f).0,
+            word_u(0xf0).0,
+            [0u8; 32],
+            [0u8; 32],
+            [0u8; 32],
+        ];
+        step("mpc-xor");
+        expect_word("mpc-xor", &drive(m, step_sig, &op), &word_u(0xff))?;
+
+        step("mpc-x0");
+        op[2] = word_u(0x0031_4033).0;
+        expect_word("mpc-x0", &drive(m, step_sig, &op), &word_u(0))?;
+
+        step("mpc-and");
+        link().clear();
+        if link().server_send(7, &word_u(0xa8).0) != evm_pipe::OK {
+            return Err("mpc preload");
+        }
+        if link().server_send(7, &word_u(0x5d).0) != evm_pipe::OK {
+            return Err("mpc preload");
+        }
+        op[2] = word_u(0x0031_70B3).0;
+        op[3] = word_u(0xa5).0;
+        op[4] = word_u(0xa5).0;
+        op[5] = word_u(0x03).0;
+        op[6] = word_u(0x0c).0;
+        op[7] = word_u(0x10).0;
+        expect_word("mpc-and", &drive(m, step_sig, &op), &word_u(0x18))?;
+        pop_frame(7, &word_u(0xa6).0)?;
+        pop_frame(7, &word_u(0xa9).0)?;
+        let mut session = 0u32;
+        let mut buf = [0u8; 32];
+        let mut len = 0u32;
+        if link().server_recv(&mut session, &mut buf, &mut len) != evm_pipe::PENDING {
+            return Err("mpc pipe idle");
+        }
+
+        step("mpc-or");
+        link().clear();
+        if link().server_send(7, &word_u(0xa8).0) != evm_pipe::OK {
+            return Err("mpc preload");
+        }
+        if link().server_send(7, &word_u(0x5d).0) != evm_pipe::OK {
+            return Err("mpc preload");
+        }
+        op[2] = word_u(0x0031_60B3).0;
+        expect_word("mpc-or", &drive(m, step_sig, &op), &word_u(0x18))?;
+        pop_frame(7, &word_u(0xa6).0)?;
+        pop_frame(7, &word_u(0xa9).0)?;
+
+        step("mpc-bad");
+        op[2] = [0u8; 32];
+        expect_status("mpc-bad", &drive(m, step_sig, &op), Status::Revert)?;
+
+        step("mpc-field");
+        let prod = [word_u(0x13).0, word_u(0x2a).0];
+        expect_word(
+            "mpc-field",
+            &drive(m, "fieldMul(uint256,uint256)", &prod),
+            &word_u(0x2de),
+        )?;
+        let mut hi = [0u8; 32];
+        hi[0] = 0x80;
+        let reduced = [hi, word_u(2).0];
+        expect_word(
+            "mpc-reduce",
+            &drive(m, "fieldMul(uint256,uint256)", &reduced),
+            &word_u(0x425),
+        )?;
+
+        step("mpc-scan");
+        let rows = [
+            word_u(1).0,
+            word_u(2).0,
+            word_u(3).0,
+            word_u(4).0,
+            word_u(2).0,
+            word_u(0x10).0,
+        ];
+        let o = drive(m, "scan(uint256,uint256,uint256,uint256,uint256,uint256)", &rows);
+        expect_pair("mpc-scan", &o, &word_u(0x13).0, &word_u(4).0)?;
+
+        let key = [
+            word_u128(0x1111_1111_1111_1111_1111_1111_1111_1111),
+            word_u128(0x5100_0000_0000_0fde_746e_3fae_7c49_b3f6),
+            word_u128(0x31b2_1b1b_96f3_ccbe_236d_a7c1_121c_d8c9),
+            word_u128(0x18f5_4528_805c_5423_f11c_9d58_514c_b0fd),
+            word_u128(0x38b7_de5e_6564_ad41_6755_934d_62dd_46c3),
+            word_u(0x148).0,
+            [
+                0xc3, 0x6a, 0x66, 0x99, 0xf4, 0xb5, 0x6d, 0x3b, 0x46, 0x84, 0x61, 0x14, 0x01, 0x62,
+                0x2d, 0x4a, 0xf6, 0xe6, 0x50, 0x59, 0x6b, 0x15, 0x3a, 0x12, 0x2a, 0x3e, 0x02, 0xfd,
+                0x4c, 0xe9, 0xc3, 0x22,
+            ],
+        ];
+        const EVAL: [u8; 32] = [
+            0xbf, 0x3a, 0xd9, 0x85, 0x13, 0x61, 0x3b, 0xd4, 0x01, 0xa6, 0xfe, 0x1a, 0x94, 0x2d, 0xbd,
+            0xab, 0x0d, 0xb8, 0xf4, 0xbe, 0xdc, 0x9b, 0x14, 0xa9, 0x04, 0x2b, 0x80, 0x93, 0xd2, 0xe0,
+            0xff, 0xf0,
+        ];
+        const SCAN: [u8; 32] = [
+            0x86, 0xf3, 0x29, 0xc6, 0xac, 0x51, 0x5f, 0x07, 0x82, 0xe9, 0xe7, 0x7a, 0xe7, 0x80, 0x47,
+            0xc0, 0xbe, 0x9b, 0x7b, 0xa6, 0xbf, 0xf7, 0xa4, 0x03, 0x2e, 0x06, 0xc5, 0x83, 0xb4, 0x75,
+            0xed, 0x58,
+        ];
+        let mut at = [[0u8; 32]; 8];
+        at[..7].copy_from_slice(&key);
+        at[7] = word_u(0x0a).0;
+        step("mpc-eval");
+        expect_word(
+            "mpc-eval",
+            &drive(m, "evalAt(uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256)", &at),
+            &Word(EVAL),
+        )?;
+        step("mpc-dpf");
+        let o = drive(
+            m,
+            "dpfScan(uint256,uint256,uint256,uint256,uint256,uint256,uint256)",
+            &key,
+        );
+        expect_pair("mpc-dpf", &o, &SCAN, &word_u(4).0)?;
+        Ok(())
+    }
+
+    fn expect_pair(
+        tag: &'static str,
+        o: &Outcome,
+        first: &[u8; 32],
+        second: &[u8; 32],
+    ) -> Result<(), &'static str> {
+        if o.status != Status::Success || o.output_len != 64 || o.output[..32] != *first
+            || o.output[32..64] != *second
+        {
+            return fail(tag, o);
+        }
         Ok(())
     }
 
@@ -875,7 +1102,7 @@ mod fw {
         let o = m.transact(who, &tagged(2), Word::ZERO, who_cd.as_slice(), false);
         expect_status("both-reject", &o, Status::BadCode)?;
         step("bad-sentinel");
-        let blob = [0xFEu8, b'S', b'N', b'T', 0, 0, 0, 2];
+        let blob = [0xFEu8, b'S', b'N', b'T', 0, 0, 0, 9];
         unsafe {
             let raw = &mut *core::ptr::addr_of_mut!(RAW);
             raw[..blob.len()].copy_from_slice(&blob);
@@ -947,6 +1174,9 @@ mod fw {
             );
             if !mach.register_native(1, native_add) {
                 return Err("native");
+            }
+            if !mach.register_native(2, native_pipe) {
+                return Err("pipe native");
             }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }

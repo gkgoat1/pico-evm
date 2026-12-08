@@ -123,6 +123,23 @@ Two host crates exist so a later proof has something to extract. They do not cla
 
 `libOTe` is not a dependency of either baseline.
 
-## 8. What this document leaves undone
+## 8. Solidity driver
 
-Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. A Solidity driver that itself interprets RV32IM inside the 4096-byte code cap. The yield, the duplex pipe, the DPF, Floram's stash, and the RV32IM step are in the tree.
+`contracts/Driver.sol` is the device party. It imports `DriverPin.sol`, which `evm-build` generates from `contracts/rv32-guest.bin` (one RV32 `xor`), tag 11, the field polynomial, a 4-word RAM bound, and triple-slot base 1. `pinned` returns the tag only when `keccak256` of those guest bytes equals the pin. The contract does not hardcode those values.
+
+The runtime is Solar `BinRuntime`, Shanghai, checked Solidity, no `assembly`. It is 1242 bytes. The build fails above `MAX_CODE` (4096). The blob is `fixtures/Driver.bin`. It is not one of the ten solc leaves, so `fixtures/ROOT.bin` is unchanged. The QEMU suite installs it under custom verification.
+
+What the contract does:
+
+- XOR is local. `step` decodes an RV32 R-type: funct3 4 is XOR, funct3 6 is OR (`x XOR y XOR (x AND y)`), funct3 7 is AND. `rd` 0 stays the zero share. Anything else reverts.
+- AND and OR open the two Beaver masks on the pipe. Direction 1 sends this party's masked word. Direction 0 receives the server's. The public `d AND e` is folded into this share once. The server share is never stored here.
+- The pipe is native id 2, sentinel `FE 53 4E 54` plus that id. The native calls `evm_pipe::io_poll` on the firmware duplex. `evm-rt` still has no pipe or MPC code. A missing frame reverts the call. The suite preloads the server masks, then checks the device frames the server side receives.
+- `fieldMul` is carryless multiply modulo the pin's polynomial, a 256-step shift and XOR.
+- `scan` is the clear-index Floram write: every pinned word is visited, and the indexed word is XORed with the payload.
+- `evalAt` and `dpfScan` are the depth-4 DPF. The mixer matches `mpc-ref`'s `prg`. The scan XORs `Eval` across `ramWords()` and does not return early.
+
+Secret add, multiply, and divide stay in `crates/mpc-ref`. Each bit of a secret add needs fresh triples, and an 8-word call cannot carry them. The Rust guest still has the full RV32IM step. `model_matches_evm` stays `None`.
+
+## 9. What this document leaves undone
+
+Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. A full RV32IM interpreter inside the 4096-byte driver (secret add, multiply, and divide stay in the Rust guest). The yield, the duplex pipe, the DPF, Floram's stash, the RV32IM step, and the device driver are in the tree.

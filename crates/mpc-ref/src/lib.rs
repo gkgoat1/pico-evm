@@ -11,8 +11,10 @@
 //! and stays in place for the older tests. [`rv32`] steps a baseline RV32IM
 //! guest on these shares. Sail is not vendored.
 //!
-//! [`model_matches_evm`] stays `None` until the driver exists and an MPC model
-//! is adopted.
+//! [`model_matches_evm`] stays `None` until an MPC model is adopted. The
+//! device contract in `contracts/Driver.sol` runs this party's XOR, bitwise
+//! Beaver product, field multiply, and DPF scan over the pipe. That contract
+//! is not a proof.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -229,6 +231,8 @@ pub fn step_and(guest: &mut Guest, rd: usize, rs1: usize, rs2: usize, triple: &T
 }
 
 /// Hook for a later EVM or MPC model. `None` means no model is wired.
+/// The Solidity driver is the device party of this algebra. This hook does
+/// not claim the two match.
 pub fn model_matches_evm(_step: &str) -> Option<bool> {
     None
 }

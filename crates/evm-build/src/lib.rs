@@ -498,4 +498,49 @@ contract Tiny {
         assert!(built.blobs[0].1.len() <= MAX_CODE);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    fn driver_pin() -> Pin {
+        let guest = fs::read(repo_root().join("contracts/rv32-guest.bin")).expect("guest");
+        Pin {
+            guest,
+            irreducible: default_irreducible(),
+            ram_words: 4,
+            triple_slot: 1,
+        }
+    }
+
+    #[test]
+    fn driver_pin_matches_the_committed_library() {
+        let text = pin_library("Driver", 11, &driver_pin()).unwrap();
+        let committed = fs::read_to_string(repo_root().join("contracts/DriverPin.sol")).unwrap();
+        assert_eq!(text, committed);
+        assert!(!text.contains("assembly"));
+    }
+
+    #[test]
+    #[cfg(feature = "solar")]
+    fn solar_compiles_the_driver_under_the_code_cap() {
+        let root = repo_root();
+        let source = fs::read_to_string(root.join("contracts/Driver.sol")).unwrap();
+        let dir = std::env::temp_dir().join(format!("evm-build-driver-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let built = build_set(
+            &[Item {
+                name: "Driver".into(),
+                tag: 11,
+                pin: driver_pin(),
+                source: Source::Solidity(source),
+            }],
+            &dir,
+        )
+        .unwrap();
+        assert!(built.blobs[0].1.len() <= MAX_CODE);
+        let committed = fs::read(root.join("fixtures/Driver.bin")).unwrap();
+        assert_eq!(built.blobs[0].1, committed);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -90,7 +90,7 @@ The device suite under QEMU (MPS2 AN385). The CPU flag is `cortex-m3` because th
 scripts/qemu.sh
 ```
 
-The same command is `cargo run --release -p evm-fw --target thumbv6m-none-eabi`. The runner is in `.cargo/config.toml` and is scoped to the thumb target, so `cargo test` on the host is unaffected. A passing run prints `ok` and exits 0. It checks the ABI, the opcode suite, then the Solidity fixtures: counter, `msg.sender`, a forwarded staticcall, delegatecall, a static-call guard, value transfer, arithmetic revert, a native sentinel, a tampered proof, and custom verification.
+The same command is `cargo run --release -p evm-fw --target thumbv6m-none-eabi`. The runner is in `.cargo/config.toml` and is scoped to the thumb target, so `cargo test` on the host is unaffected. A passing run prints `ok` and exits 0. It checks the ABI, the opcode suite (including the MPC driver: pin, XOR, a Beaver open over the pipe, field multiply, and a DPF scan), then the Solidity fixtures: counter, `msg.sender`, a forwarded staticcall, delegatecall, a static-call guard, value transfer, arithmetic revert, a native sentinel, a tampered proof, and custom verification.
 
 `link/rp2040.x` is the real-device map (flash at `0x10000000`, 264K RAM). The image this repo runs is the QEMU one, linked at address 0 via `crates/evm-fw/memory.x`. Neither image includes the RP2040 boot2 stage.
 
@@ -104,7 +104,7 @@ New contracts go through `crates/evm-build`. It writes a Solidity library that h
 
 ## Plan
 
-[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction. The interpreter can park on a host call and resume (`ST_PENDING`). The QEMU suite includes a parked `SLOAD` that the firmware fills from the in-image store, including one inside a nested `CALL`. `crates/evm-pipe` frames session bytes; the image ingress reads them and does not enter the interpreter. `crates/mpc-ref` steps an RV32IM guest on XOR shares, with Floram as the RAM. Equivalence hooks still return `None`. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
+[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction. The interpreter can park on a host call and resume (`ST_PENDING`). The QEMU suite includes a parked `SLOAD` that the firmware fills from the in-image store, including one inside a nested `CALL`. `crates/evm-pipe` frames session bytes; the image ingress reads them and does not enter the interpreter. `contracts/Driver.sol` is the device party: it checks the keccak pin, multiplies in `GF(2^256)`, scans the DPF, and opens a Beaver product through native id 2, which is the pipe. `crates/mpc-ref` steps an RV32IM guest on XOR shares, with Floram as the RAM. Equivalence hooks still return `None`. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
 
 ## Sketches
 
