@@ -1,0 +1,14 @@
+[package]
+name = "evm-drive"
+version = "0.1.0"
+edition = "2021"
+description = "Host driver for the production firmware harness"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "evm-drive"
+path = "src/main.rs"
+
+[dependencies]
+evm-rt = { path = "../evm-rt" }

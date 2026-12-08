@@ -1156,6 +1156,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "evm-drive"
+version = "0.1.0"
+dependencies = [
+ "evm-rt",
+]
+
+[[package]]
 name = "evm-fw"
 version = "0.1.0"
 dependencies = [

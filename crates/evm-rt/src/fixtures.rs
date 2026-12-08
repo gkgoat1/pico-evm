@@ -55,16 +55,9 @@ fn items() -> [([u8; 20], &'static [u8]); 10] {
 }
 
 pub fn fixture_root() -> [u8; 32] {
-    merkle::build(&items()).0
+    merkle::root_of(&items())
 }
 
 pub fn fixture_proof(addr: &[u8; 20]) -> Option<Proof> {
-    let owned = items();
-    let (_root, proofs) = merkle::build(&owned);
-    for i in 0..owned.len() {
-        if owned[i].0 == *addr {
-            return Some(proofs[i]);
-        }
-    }
-    None
+    merkle::proof_of(&items(), addr)
 }

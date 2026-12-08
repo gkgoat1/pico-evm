@@ -15,6 +15,7 @@ The opcode interpreter is ARM Thumb assembly so it can be proved later. Keccak, 
 | `crates/evm-fw` | Firmware image. On the device it runs the suite; on the host it is a stub |
 | `crates/evm-pipe` | Session frames, a duplex buffer, and the ingress queue |
 | `crates/evm-build` | Host builder. Writes a Solidity pin library and, with Solar, runtime bytecode |
+| `crates/evm-drive` | Host driver for a `--features prod` image. Loads one spec and its proofs |
 | `crates/evm-ref` | WIP pointer-free opcode step. Not claimed equivalent to the assembly |
 | `crates/mpc-ref` | WIP XOR-share and RV32IM step. Not claimed equivalent to the EVM |
 | `contracts/` | Solidity fixtures (runtime bytecode only, no constructors) |
@@ -49,6 +50,8 @@ Account storage is a sparse map. The external store never sees the account or th
 
 The key, when one is set, stays in the firmware. A 24-entry cache holds plaintext for hot loads and stores. Writes go through to the external store. The first write at each call depth is journaled so a revert can reseal the previous value. The cache is for a single writer and is not coherent across reboots; the external record is.
 
+EVM memory past the 8192-byte window and contract bytes past the 4096-byte window use the same cipher, under the key prefixes `evm.mem.v1` and `evm.code.v1`. Those keys are not contract storage slots. A missing device key keeps the plaintext tag `0x00`. A revert rolls spilled pages back through the journal. The in-image store is too small for a full 24KB tail; the host callback is the backing file.
+
 ## Limits
 
 These replace gas. Exceeding one halts the call that hit it.
@@ -57,8 +60,8 @@ These replace gas. Exceeding one halts the call that hit it.
 | --- | --- |
 | Call depth | 4 |
 | Stack | 128 words |
-| Memory | 8192 bytes |
-| Code | 4096 bytes |
+| Memory | 65536 bytes logical, 8192 resident per frame |
+| Code | 24576 bytes logical (EIP-170), 4096 resident per cached slot |
 | Return buffer | 2048 bytes, split in half when a frame makes a nested call |
 | Cached storage slots | 24 |
 | Code-cache slots | 6 |
@@ -90,7 +93,14 @@ The device suite under QEMU (MPS2 AN385). The CPU flag is `cortex-m3` because th
 scripts/qemu.sh
 ```
 
-The same command is `cargo run --release -p evm-fw --target thumbv6m-none-eabi`. The runner is in `.cargo/config.toml` and is scoped to the thumb target, so `cargo test` on the host is unaffected. A passing run prints `ok` and exits 0. It checks the ABI, the opcode suite (including the MPC driver: pin, XOR, a Beaver open over the pipe, field multiply, and a DPF scan), then the Solidity fixtures: counter, `msg.sender`, a forwarded staticcall, delegatecall, a static-call guard, value transfer, arithmetic revert, a native sentinel, a tampered proof, and custom verification.
+The same command is `cargo run --release -p evm-fw --target thumbv6m-none-eabi`. The runner is in `.cargo/config.toml` and is scoped to the thumb target, so `cargo test` on the host is unaffected. A passing run prints `ok` and exits 0. It checks the ABI, the opcode suite (including the MPC driver: pin, XOR, a Beaver open over the pipe, field multiply, and a DPF scan), the specs under `tests/specs/`, then the Solidity fixtures: counter, `msg.sender`, a forwarded staticcall, delegatecall, a static-call guard, value transfer, arithmetic revert, a native sentinel, a tampered proof, and custom verification.
+
+`tests/specs/` names the blobs, the call, and the expected result. The in-image runner installs one spec at a time. `crates/evm-drive` is the host driver for a firmware image built with `--features prod`: that image has the real caps and does not contain the suite. The driver writes the spec and its proofs, and QEMU semihosting is how the image reads them.
+
+```sh
+cargo build --release -p evm-fw --features prod --target thumbv6m-none-eabi
+cargo run -p evm-drive -- tests/specs/counter.spec target/thumbv6m-none-eabi/release/evm-fw
+```
 
 `link/rp2040.x` is the real-device map (flash at `0x10000000`, 264K RAM). The image this repo runs is the QEMU one, linked at address 0 via `crates/evm-fw/memory.x`. Neither image includes the RP2040 boot2 stage.
 
@@ -104,7 +114,7 @@ New contracts go through `crates/evm-build`. It writes a Solidity library that h
 
 ## Plan
 
-[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction. The interpreter can park on a host call and resume (`ST_PENDING`). The QEMU suite includes a parked `SLOAD` that the firmware fills from the in-image store, including one inside a nested `CALL`. `crates/evm-pipe` frames session bytes; the image ingress reads them and does not enter the interpreter. `contracts/Protocol.sol` is the device algebra (keccak pin, `GF(2^256)`, DPF scan, one Beaver product per call through native id 2). `contracts/Rv.sol` is the RV32 interpreter layered on that contract: secret add, multiply, and unsigned divide across many calls, with jump destinations opened and `slt` left as a share. `crates/mpc-ref` steps an RV32IM guest on XOR shares, with Floram as the RAM. Equivalence hooks still return `None`. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
+[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction. The interpreter can park on a host call and resume (`ST_PENDING`). The QEMU suite includes a parked `SLOAD` that the firmware fills from the in-image store, including one inside a nested `CALL`. `crates/evm-pipe` frames session bytes; the image ingress reads them and does not enter the interpreter. `contracts/Protocol.sol` is the device algebra (keccak pin, `GF(2^256)`, DPF scan, one Beaver product per call through native id 2). `contracts/Rv.sol` is the RV32 interpreter layered on that contract: secret add, multiply, unsigned and signed divide, and public-address loads and stores through Protocol's Floram scan. A secret address is refused. Jump destinations are opened and `slt` stays a share. The byte loop and the direct-threaded `NEXT` core are generated from one opcode table; fixtures are ahead-of-time translated into flash streams with a stored keccak. `crates/mpc-ref` steps an RV32IM guest on XOR shares, with Floram as the RAM. Equivalence hooks still return `None`. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
 
 ## Sketches
 

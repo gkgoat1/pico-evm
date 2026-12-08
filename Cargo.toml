@@ -8,6 +8,7 @@ members = [
     "crates/evm-ref",
     "crates/mpc-ref",
     "crates/evm-pipe",
+    "crates/evm-drive",
 ]
 default-members = ["crates/bn254", "crates/evm-rt"]
 

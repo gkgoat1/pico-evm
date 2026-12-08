@@ -52,64 +52,138 @@ pub fn empty_root() -> [u8; 32] {
     keccak(&[0x00])
 }
 
+const PROOF_ZERO: Proof = Proof {
+    index: 0,
+    siblings: [[0; 32]; MAX_SIB],
+    n: 0,
+};
+
+struct TreeWork {
+    order: [usize; MAX_LEAVES],
+    levels: [[[u8; 32]; MAX_LEAVES]; 5],
+    widths: [usize; 5],
+    proofs: [Proof; MAX_LEAVES],
+}
+
+impl TreeWork {
+    const EMPTY: Self = Self {
+        order: [0; MAX_LEAVES],
+        levels: [[[0; 32]; MAX_LEAVES]; 5],
+        widths: [0; 5],
+        proofs: [PROOF_ZERO; MAX_LEAVES],
+    };
+}
+
 /// Build a tree from `(address, code)` pairs. Items are sorted by address.
 /// `proofs[i]` corresponds to `order[i]` in the sorted list, not the input order.
 /// Returns `(root, proofs_in_input_order)`.
+///
+/// On the device the workspace is static. The level table and the proof array
+/// together are larger than the stack that is left under the spec runner.
 pub fn build(items: &[([u8; 20], &[u8])]) -> ([u8; 32], [Proof; MAX_LEAVES]) {
-    let mut order = [0usize; MAX_LEAVES];
+    let mut work = TreeWork::EMPTY;
+    let root = fill(&mut work, items);
+    (root, work.proofs)
+}
+
+/// Root only. On the device the workspace is static, so a caller deep in the
+/// spec runner does not also reserve the level table.
+pub fn root_of(items: &[([u8; 20], &[u8])]) -> [u8; 32] {
+    with_work(|work| fill(work, items))
+}
+
+/// One leaf's proof. Same static workspace as [`root_of`] on the device.
+pub fn proof_of(items: &[([u8; 20], &[u8])], addr: &[u8; 20]) -> Option<Proof> {
+    with_work(|work| {
+        let _ = fill(work, items);
+        let n = core::cmp::min(items.len(), MAX_LEAVES);
+        for i in 0..n {
+            if items[i].0 == *addr {
+                return Some(work.proofs[i]);
+            }
+        }
+        None
+    })
+}
+
+fn with_work<R>(f: impl FnOnce(&mut TreeWork) -> R) -> R {
+    #[cfg(target_arch = "arm")]
+    unsafe {
+        static mut WORK: TreeWork = TreeWork::EMPTY;
+        f(&mut *core::ptr::addr_of_mut!(WORK))
+    }
+    #[cfg(not(target_arch = "arm"))]
+    {
+        let mut work = TreeWork::EMPTY;
+        f(&mut work)
+    }
+}
+
+fn fill(work: &mut TreeWork, items: &[([u8; 20], &[u8])]) -> [u8; 32] {
     let n = core::cmp::min(items.len(), MAX_LEAVES);
     for i in 0..n {
-        order[i] = i;
+        work.order[i] = i;
     }
-    order[..n].sort_by(|&a, &b| items[a].0.cmp(&items[b].0));
-
-    let mut levels = [[[0u8; 32]; MAX_LEAVES]; 5];
-    let mut widths = [0usize; 5];
-    widths[0] = n;
+    work.order[..n].sort_by(|&a, &b| items[a].0.cmp(&items[b].0));
+    for level in work.levels.iter_mut() {
+        for row in level.iter_mut() {
+            *row = [0; 32];
+        }
+    }
+    work.widths = [0; 5];
+    for proof in work.proofs.iter_mut() {
+        *proof = PROOF_ZERO;
+    }
+    work.widths[0] = n;
     for i in 0..n {
-        let (addr, code) = items[order[i]];
-        levels[0][i] = leaf_hash(&addr, code);
+        let (addr, code) = items[work.order[i]];
+        work.levels[0][i] = leaf_hash(&addr, code);
     }
     if n == 0 {
-        return (empty_root(), [Proof { index: 0, siblings: [[0; 32]; MAX_SIB], n: 0 }; MAX_LEAVES]);
+        return empty_root();
     }
 
     let mut depth = 0;
-    while widths[depth] > 1 {
-        let w = widths[depth];
+    while work.widths[depth] > 1 {
+        let w = work.widths[depth];
         let mut nw = 0;
         let mut i = 0;
         while i < w {
-            let left = levels[depth][i];
-            let right = if i + 1 < w { levels[depth][i + 1] } else { left };
-            levels[depth + 1][nw] = node_hash(&left, &right);
+            let left = work.levels[depth][i];
+            let right = if i + 1 < w { work.levels[depth][i + 1] } else { left };
+            work.levels[depth + 1][nw] = node_hash(&left, &right);
             nw += 1;
             i += 2;
         }
         depth += 1;
-        widths[depth] = nw;
+        work.widths[depth] = nw;
     }
-    let root = levels[depth][0];
+    let root = work.levels[depth][0];
 
-    let mut proofs = [Proof { index: 0, siblings: [[0; 32]; MAX_SIB], n: 0 }; MAX_LEAVES];
     for leaf_i in 0..n {
         let mut idx = leaf_i;
         let mut sib_n = 0;
         for d in 0..depth {
-            let w = widths[d];
+            let w = work.widths[d];
             let sib = if idx % 2 == 0 {
-                if idx + 1 < w { levels[d][idx + 1] } else { levels[d][idx] }
+                if idx + 1 < w {
+                    work.levels[d][idx + 1]
+                } else {
+                    work.levels[d][idx]
+                }
             } else {
-                levels[d][idx - 1]
+                work.levels[d][idx - 1]
             };
-            proofs[order[leaf_i]].siblings[sib_n] = sib;
+            let at = work.order[leaf_i];
+            work.proofs[at].siblings[sib_n] = sib;
             sib_n += 1;
             idx /= 2;
         }
-        proofs[order[leaf_i]].index = leaf_i as u32;
-        proofs[order[leaf_i]].n = sib_n;
+        let at = work.order[leaf_i];
+        work.proofs[at].index = leaf_i as u32;
+        work.proofs[at].n = sib_n;
     }
-    (root, proofs)
+    root
 }
 
 pub fn verify(root: &[u8; 32], address: &[u8; 20], code: &[u8], proof: &[u8]) -> bool {

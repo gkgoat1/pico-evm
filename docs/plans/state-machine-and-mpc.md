@@ -68,7 +68,7 @@ Roles:
 
 - Key derivation is a device private input. The server contributes no key material. The KDF runs as guest code, or the device shares a derived output as `key XOR mask` and keeps the mask. The storage key does not cross the pipe in the clear.
 - I/O is the server's private input and output. The device sees its share, not the server's cleartext.
-- Code pinning: the guest image is not a separate firmware blob. `crates/evm-build` writes it into a generated Solidity library, and Solar compiles that library into the contract. The library also carries the keccak pin of those bytes. The driver refuses a stream whose hash does not match the pin. An FHE bootstrap is this kind of guest. It can be slow, it is not linked into the image, and it does not have to run on every connection. A runtime that exceeds `MAX_CODE` (4096) fails the build. Raising that cap is a firmware change.
+- Code pinning: the guest image is not a separate firmware blob. `crates/evm-build` writes it into a generated Solidity library, and Solar compiles that library into the contract. The library also carries the keccak pin of those bytes. The driver refuses a stream whose hash does not match the pin. An FHE bootstrap is this kind of guest. It can be slow, it is not linked into the image, and it does not have to run on every connection. A runtime that exceeds `MAX_CODE` (24576, the EIP-170 cap) fails the build. The image keeps a 4096-byte window per cached slot and refills it from the sealed store or a stable backing pointer.
 
 ## 4. Shared RAM
 
@@ -109,7 +109,7 @@ Library shape:
 - Input is a set of contracts. Each item has a name, an address tag, pin parameters, and either Solidity source or runtime bytes.
 - The library writes `{Name}Pin.sol`. The guest bytes, the tag, the keccak pin of the guest, the irreducible, the RAM bound, and the triple-slot base are functions in that library. The contract imports it. The driver does not hardcode those values.
 - With the `solar` feature, Solidity input is compiled to runtime bytecode (`CompilerOutput::BinRuntime`, EVM version Shanghai). The library then calls `merkle::build` and writes `ROOT.bin` plus one blob per contract. One call rebuilds any subset.
-- It stops if Solar fails, if a runtime exceeds `MAX_CODE` (4096), if two items share a tag, or if the leaf count exceeds 16. A guest that does not fit is a failed build. The builder does not silently leave the guest outside the contract.
+- It stops if Solar fails, if a runtime exceeds `MAX_CODE` (24576), if two items share a tag, or if the leaf count exceeds 16. A guest that does not fit is a failed build. The builder does not silently leave the guest outside the contract.
 - It does not compile a network stack, take a server key, or generate triples.
 
 Addresses use `fixtures::tagged`: byte 0 is `0xE1`, byte 1 is `0x7C`, byte 19 is the tag.
@@ -129,7 +129,7 @@ The device party is two contracts. `contracts/Protocol.sol` is the algebra. `con
 
 Protocol imports `ProtocolPin.sol`, which `evm-build` generates from `contracts/rv32-guest.bin` (one RV32 `xor`), tag 11, the field polynomial, a 4-word RAM bound, and triple-slot base 1. `pinned` returns the tag only when `keccak256` of those guest bytes equals the pin. Neither contract hardcodes those values.
 
-Both runtimes are Solar `BinRuntime`, Shanghai, checked Solidity, no `assembly`. Protocol is 1219 bytes. Rv is 3226 bytes. The build fails above `MAX_CODE` (4096). The blobs are `fixtures/Protocol.bin` and `fixtures/Rv.bin`. They are not among the ten solc leaves, so `fixtures/ROOT.bin` is unchanged. The QEMU suite installs both under custom verification.
+Both runtimes are Solar `BinRuntime`, Shanghai, checked Solidity, no `assembly`. Protocol is 1219 bytes. Rv is 4708 bytes. The blobs are `fixtures/Protocol.bin` and `fixtures/Rv.bin`. They are not among the ten solc leaves, so `fixtures/ROOT.bin` is unchanged. The QEMU suite installs both under custom verification. A contract past the 4096-byte window stays paged: the interpreter refills the window, and an ahead-of-time stream in flash still carries the dispatch.
 
 Protocol:
 
@@ -140,13 +140,14 @@ Protocol:
 
 Rv keeps the running sum, carry, and bit index in its own storage. `begin` decodes one instruction. `feed` consumes one triple. An 8-word call cannot carry a multiply's triples, so a multiply is 1056 calls and an unsigned divide is 1088.
 
-- XOR, LUI, AUIPC, and the immediate XOR/OR/AND/shifts finish in `begin`. A shift touches only this party's share.
-- ADD, SUB, SLT, SLTU, AND, OR, MUL, DIVU, and REMU run to completion. Each secret op always walks all 32 bits. `slt` returns a share and does not open it.
+- XOR, LUI, AUIPC, and the immediate XOR/OR/AND/shifts finish in `begin`. A shift touches only this party's share. A secret shift amount is still not a circuit.
+- ADD, SUB, SLT, SLTU, AND, OR, MUL, DIVU, REMU, DIV, and REM run to completion. Each secret op always walks all 32 bits. `slt` returns a share and does not open it.
+- Signed DIV and REM are the unsigned restoring loop plus an absolute-value prefix: two conditional negations, a zero test, the 1088-triple loop, two more conditional negations, and two muxes. That is 1253 triples. Division by zero yields a quotient of all-ones and the original dividend as the remainder.
 - JAL, JALR, and every branch open the destination. An ordered branch opens the one-bit predicate and then the chosen target. Equality branches open `rs1 XOR rs2` and then the target.
-- Signed DIV and REM revert. Their absolute-value prefix is another 165 triples on top of the unsigned loop, and that code does not fit in the remaining runtime. Unsigned restoring division is the divide this interpreter runs.
+- LW and SW of a public address call `Protocol.scan` on four RAM words. The index is `(address + displacement) & 3`. The scan xors the payload into that word and visits every word. A secret address is opened only far enough to see that the other party's share is nonzero, and then the instruction reverts. An oblivious address circuit is a separate change.
 
 `model_matches_evm` stays `None`.
 
 ## 9. What this document leaves undone
 
-Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. Loads and stores (a secret address is still refused in the Rust guest). Secret barrel shifts. Signed DIV and REM inside the 4096-byte interpreter. The yield, the duplex pipe, the DPF, Floram's stash, the RV32IM Rust guest, and the two-contract device driver are in the tree.
+Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. Secret barrel shifts. An oblivious address for LW and SW. The yield, the duplex pipe, the DPF, Floram's stash, the RV32IM Rust guest, the two-contract device driver, signed DIV and REM, and public-address loads and stores are in the tree. Direct threading, spilled memory, and the spec harnesses are in the tree as well: one opcode source emits the byte loop and `evm_next`, fixtures carry a flash stream plus `keccak(original)`, and `tests/specs/` drives both the in-image runner and `crates/evm-drive`.

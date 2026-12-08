@@ -104,9 +104,70 @@ pub fn open(
     }
 }
 
+/// Key for one spilled code page. Not an `SLOAD` slot: the prefix differs.
+pub fn code_key(address: &[u8; 20], page: u32) -> [u8; 32] {
+    prefixed(b"evm.code.v1", address, page)
+}
+
+/// Key for one spilled memory page. Not an `SLOAD` slot.
+pub fn mem_key(address: &[u8; 20], page: u32) -> [u8; 32] {
+    prefixed(b"evm.mem.v1", address, page)
+}
+
+/// AAD slot that binds the page. The first bytes are the prefix, the last four the index.
+pub fn page_slot(prefix: &[u8], page: u32) -> [u8; 32] {
+    let mut slot = [0u8; 32];
+    let n = prefix.len().min(16);
+    slot[..n].copy_from_slice(&prefix[..n]);
+    slot[28..32].copy_from_slice(&page.to_be_bytes());
+    slot
+}
+
+fn prefixed(prefix: &[u8], address: &[u8; 20], page: u32) -> [u8; 32] {
+    let mut pre = [0u8; 16 + 20 + 4];
+    pre[..prefix.len()].copy_from_slice(prefix);
+    pre[16..36].copy_from_slice(address);
+    pre[36..40].copy_from_slice(&page.to_be_bytes());
+    keccak(&pre)
+}
+
 fn aad(address: &[u8; 20], slot: &[u8; 32]) -> [u8; 52] {
     let mut a = [0u8; 52];
     a[..20].copy_from_slice(address);
     a[20..].copy_from_slice(slot);
     a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spill_keys_are_not_storage_slots() {
+        let addr = [0x11u8; 20];
+        let page = 256u32;
+        let slot = page_slot(b"evm.mem.v1", page);
+        assert_ne!(mem_key(&addr, page), map_key(&addr, &slot));
+        assert_ne!(mem_key(&addr, page), code_key(&addr, page));
+        assert_ne!(mem_key(&addr, page), mem_key(&addr, page + 1));
+    }
+
+    #[test]
+    fn sealed_page_roundtrip() {
+        let addr = [0x22u8; 20];
+        let key = mem_key(&addr, 4);
+        let slot = page_slot(b"evm.mem.v1", 4);
+        let plain = [0x11u8; 32];
+        let device = [0x42u8; 32];
+        let mut rec = [0u8; RECORD_SEALED];
+        let n = seal(Some(&device), &key, &addr, &slot, &plain, &mut rec).unwrap();
+        assert_eq!(rec[0], 0x01);
+        assert_eq!(n, RECORD_SEALED);
+        let opened = open(Some(&device), &key, &addr, &slot, &rec[..n]).unwrap();
+        assert_eq!(opened, plain);
+        let mut plain_rec = [0u8; RECORD_PLAIN];
+        let n = seal(None, &key, &addr, &slot, &plain, &mut plain_rec).unwrap();
+        assert_eq!(plain_rec[0], 0x00);
+        assert_eq!(open(None, &key, &addr, &slot, &plain_rec[..n]).unwrap(), plain);
+    }
 }

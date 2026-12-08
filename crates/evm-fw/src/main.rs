@@ -25,10 +25,12 @@ mod fw {
     use evm_rt::bc::Bc;
     use evm_rt::fixtures::{self, tagged};
     use evm_rt::keccak::calldata;
-    use evm_rt::limits::{MAX_PROOF, ST_BAD_JUMP, ST_STATIC};
+    use evm_rt::limits::{MAX_CODE, MAX_PROOF, ST_BAD_JUMP, ST_STATIC};
     use evm_rt::machine::{
-        CodeArena, ExecPool, Fault, Machine, NativeCtx, Outcome, Status, VerifyMode,
+        set_aot_lookup, set_code_source, CodeArena, ExecPool, Fault, Machine, NativeCtx, Outcome,
+        Status, VerifyMode,
     };
+    use evm_rt::spec::{Load, Step};
     use evm_rt::word::{self, Word};
 
     const CODE_ROOT: [u8; 32] = *include_bytes!("../../../fixtures/ROOT.bin");
@@ -63,6 +65,11 @@ mod fw {
     static mut MACH: MaybeUninit<Machine> = MaybeUninit::uninit();
     static mut RAW: [u8; 512] = [0; 512];
     static mut CALLEE: [u8; 128] = [0; 128];
+    static mut FAR: [u8; 4224] = [0; 4224];
+    #[cfg(feature = "prod")]
+    static mut FILE_MEM: [u8; 8192] = [0; 8192];
+    #[cfg(feature = "prod")]
+    static mut FILE_USED: usize = 0;
     /// Duplex the pipe sentinel reads. The suite preloads server frames here.
     static mut LINK: evm_pipe::Duplex<512> = evm_pipe::Duplex::new();
     static mut STEP: &'static str = "boot";
@@ -100,7 +107,7 @@ mod fw {
 
     struct World {
         codes: [CodeEnt; 16],
-        store: [StoreEnt; 40],
+        store: [StoreEnt; 80],
         reads: u32,
         bad_proof: bool,
     }
@@ -108,7 +115,7 @@ mod fw {
     impl World {
         const EMPTY: Self = Self {
             codes: [CodeEnt::EMPTY; 16],
-            store: [StoreEnt::EMPTY; 40],
+            store: [StoreEnt::EMPTY; 80],
             reads: 0,
             bad_proof: false,
         };
@@ -147,8 +154,9 @@ mod fw {
         let mut hex = [0u8; 64];
         const DIG: &[u8] = b"0123456789abcdef";
         for i in 0..n {
-            hex[i * 2] = DIG[(o.output[i] >> 4) as usize];
-            hex[i * 2 + 1] = DIG[(o.output[i] & 0xf) as usize];
+            let b = o.bytes()[i];
+            hex[i * 2] = DIG[(b >> 4) as usize];
+            hex[i * 2 + 1] = DIG[(b & 0xf) as usize];
         }
         if let Ok(s) = core::str::from_utf8(&hex[..n * 2]) {
             let _ = hprintln!("{}", s);
@@ -198,18 +206,24 @@ mod fw {
             if !ent.used || ent.addr != a {
                 continue;
             }
-            if ent.len > code_cap || ent.proof_len > proof_cap {
+            if ent.len as usize > MAX_CODE || ent.proof_len > proof_cap {
                 return -1;
             }
+            let n = (ent.len as usize).min(code_cap as usize);
             unsafe {
-                core::ptr::copy_nonoverlapping(ent.ptr, code, ent.len as usize);
-                core::ptr::copy_nonoverlapping(ent.proof.as_ptr(), proof, ent.proof_len as usize);
+                if n > 0 && !ent.ptr.is_null() {
+                    core::ptr::copy_nonoverlapping(ent.ptr, code, n);
+                }
+                if ent.proof_len > 0 {
+                    core::ptr::copy_nonoverlapping(ent.proof.as_ptr(), proof, ent.proof_len as usize);
+                }
                 if w.bad_proof && ent.proof_len > 6 {
                     *proof.add(6) ^= 0xff;
                 }
                 *code_len = ent.len;
                 *proof_len = ent.proof_len;
             }
+            set_code_source(ent.ptr, ent.len as usize);
             return 0;
         }
         1
@@ -452,7 +466,7 @@ mod fw {
         b.push1(3).push1(0).push1(3).push1(32).push1(4).push1(0).op(0xfa);
         b.op(0x50).push1(0).op(0x51).ret_top();
         let o = run_bc(m, &b, b"abc", Word::ZERO);
-        if o.status != Status::Success || o.output_len != 32 || &o.output[..3] != b"abc" {
+        if o.status != Status::Success || o.output_len != 32 || &o.bytes()[..3] != b"abc" {
             return fail("staticcall", &o);
         }
 
@@ -707,7 +721,7 @@ mod fw {
         b.push1(3).push1(0).push1(3).push1(32).push1(0).push1(4).push1(0).op(0xf1);
         b.op(0x50).push1(0).op(0x51).ret_top();
         let o = run_bc(m, &b, b"abc", Word::ZERO);
-        if o.status != Status::Success || o.output_len != 32 || &o.output[..3] != b"abc" {
+        if o.status != Status::Success || o.output_len != 32 || &o.bytes()[..3] != b"abc" {
             return fail("call-identity", &o);
         }
 
@@ -827,6 +841,13 @@ mod fw {
         (imm20 << 12) | (rd << 7) | op
     }
 
+    fn enc_s(imm: i32, rs2: u32, rs1: u32, f3: u32) -> u32 {
+        let imm = imm as u32;
+        let lo = imm & 0x1f;
+        let hi = (imm >> 5) & 0x7f;
+        (hi << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (lo << 7) | 0x23
+    }
+
     fn enc_j(imm: i32, rd: u32) -> u32 {
         let imm = imm as u32;
         let b20 = (imm >> 20) & 1;
@@ -877,9 +898,9 @@ mod fw {
             return Err("rv-call");
         }
         Ok(Trip {
-            rd: low32(&o.output[0..32])?,
-            pc: low32(&o.output[32..64])?,
-            done: low32(&o.output[64..96])?,
+            rd: low32(&o.bytes()[0..32])?,
+            pc: low32(&o.bytes()[32..64])?,
+            done: low32(&o.bytes()[64..96])?,
         })
     }
 
@@ -1115,6 +1136,143 @@ mod fw {
         Ok(())
     }
 
+    fn spread(bit: u32) -> u32 {
+        if bit == 1 { 0xffff_ffff } else { 0 }
+    }
+
+    fn mux_share(
+        m: &mut Machine,
+        tag: &'static str,
+        feed: &[[u8; 32]],
+        keep_d: u32,
+        keep_s: u32,
+        alt_d: u32,
+        alt_s: u32,
+        sel_d: u32,
+        sel_s: u32,
+    ) -> Result<(u32, u32), &'static str> {
+        let mut e = ex_new();
+        let picked = beaver(keep_d ^ alt_d, keep_s ^ alt_s, spread(sel_d), spread(sel_s), &mut e);
+        let t = play(m, false, feed, &e)?;
+        check_trip(tag, &t, 0, 4, 0)?;
+        Ok((keep_d ^ picked.0, keep_s ^ picked.1))
+    }
+
+    /// `~v + 1` on the device share, then select it when `sel` is set.
+    fn abs_share(
+        m: &mut Machine,
+        tag: &'static str,
+        feed: &[[u8; 32]],
+        v_d: u32,
+        v_s: u32,
+        sel_d: u32,
+        sel_s: u32,
+    ) -> Result<(u32, u32), &'static str> {
+        let term_d = !v_d;
+        let term_s = v_s;
+        let mut acc_d = 0u32;
+        let mut acc_s = 0u32;
+        let mut cin_d = 1u32;
+        let mut cin_s = 0u32;
+        for i in 0..32 {
+            let mut e = ex_new();
+            ripple_bit(term_d, term_s, 0, 0, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, false, &mut e);
+            let t = play(m, false, feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+        }
+        mux_share(m, tag, feed, v_d, v_s, acc_d, acc_s, sel_d, sel_s)
+    }
+
+    fn is_zero_share(m: &mut Machine, tag: &'static str, feed: &[[u8; 32]], v_d: u32, v_s: u32) -> Result<(u32, u32), &'static str> {
+        let mut acc_d = bit(v_d, 0);
+        let mut acc_s = bit(v_s, 0);
+        for i in 1..32 {
+            let mut e = ex_new();
+            let anded = beaver(acc_d, acc_s, bit(v_d, i), bit(v_s, i), &mut e);
+            let t = play(m, false, feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+            acc_d = (acc_d ^ bit(v_d, i) ^ anded.0) & 1;
+            acc_s = (acc_s ^ bit(v_s, i) ^ anded.1) & 1;
+        }
+        Ok(((acc_d ^ 1) & 1, acc_s))
+    }
+
+    fn divu_shares(
+        m: &mut Machine,
+        tag: &'static str,
+        feed: &[[u8; 32]],
+        n_d: u32,
+        n_s: u32,
+        d_d: u32,
+        d_s: u32,
+    ) -> Result<(u32, u32, u32, u32), &'static str> {
+        let mut rem_d = 0u32;
+        let mut rem_s = 0u32;
+        let mut q_d = 0u32;
+        let mut q_s = 0u32;
+        for step in (0..32).rev() {
+            let hi_d = bit(rem_d, 31);
+            let hi_s = bit(rem_s, 31);
+            let lo_d = (rem_d << 1) | bit(n_d, step);
+            let lo_s = (rem_s << 1) | bit(n_s, step);
+            let mut diff_d = 0u32;
+            let mut diff_s = 0u32;
+            let mut cin_d = 1u32;
+            let mut cin_s = 0u32;
+            for bit_i in 0..32 {
+                let mut e = ex_new();
+                ripple_bit(lo_d, lo_s, d_d, d_s, bit_i, &mut cin_d, &mut cin_s, &mut diff_d, &mut diff_s, true, &mut e);
+                let t = play(m, false, feed, &e)?;
+                check_trip(tag, &t, 0, 4, 0)?;
+            }
+            let mut e = ex_new();
+            let both = beaver(hi_d, hi_s, cin_d, cin_s, &mut e);
+            let ge_d = (hi_d ^ cin_d ^ (both.0 & 1)) & 1;
+            let ge_s = (hi_s ^ cin_s ^ (both.1 & 1)) & 1;
+            let t = play(m, false, feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+            let mut e = ex_new();
+            let picked = beaver(lo_d ^ diff_d, lo_s ^ diff_s, spread(ge_d), spread(ge_s), &mut e);
+            rem_d = lo_d ^ picked.0;
+            rem_s = lo_s ^ picked.1;
+            q_d |= ge_d << step;
+            q_s |= ge_s << step;
+            let t = play(m, false, feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+        }
+        Ok((q_d, q_s, rem_d, rem_s))
+    }
+
+    fn run_divs(m: &mut Machine, tag: &'static str, n_d: u32, n_s: u32, d_d: u32, d_s: u32, rem: bool, expect: u32) -> Result<(), &'static str> {
+        let insn = enc_r(1, 2, 1, if rem { 6 } else { 4 }, 1, 0x33);
+        let start = begin_words(0, insn, n_d, d_d);
+        let t = play(m, true, &start, &ex_new())?;
+        check_trip(tag, &t, 0, 4, 0)?;
+        let feed = feed_words();
+        let (ax_d, ax_s) = abs_share(m, tag, &feed, n_d, n_s, bit(n_d, 31), bit(n_s, 31))?;
+        let (ay_d, ay_s) = abs_share(m, tag, &feed, d_d, d_s, bit(d_d, 31), bit(d_s, 31))?;
+        let (z_d, z_s) = is_zero_share(m, tag, &feed, ay_d, ay_s)?;
+        let (mut q_d, mut q_s, mut r_d, mut r_s) = divu_shares(m, tag, &feed, ax_d, ax_s, ay_d, ay_s)?;
+        let sq_d = bit(n_d, 31) ^ bit(d_d, 31);
+        let sq_s = bit(n_s, 31) ^ bit(d_s, 31);
+        (q_d, q_s) = abs_share(m, tag, &feed, q_d, q_s, sq_d, sq_s)?;
+        (r_d, r_s) = abs_share(m, tag, &feed, r_d, r_s, bit(n_d, 31), bit(n_s, 31))?;
+        (q_d, q_s) = mux_share(m, tag, &feed, q_d, q_s, 0xffff_ffff, 0, z_d, z_s)?;
+        let mut e = ex_new();
+        let picked = beaver(r_d ^ n_d, r_s ^ n_s, spread(z_d), spread(z_s), &mut e);
+        r_d ^= picked.0;
+        r_s ^= picked.1;
+        let rd = if rem { r_d } else { q_d };
+        let t = play(m, false, &feed, &e)?;
+        check_trip(tag, &t, rd, 4, 1)?;
+        let (got_d, got_s) = if rem { (r_d, r_s) } else { (q_d, q_s) };
+        if got_d ^ got_s != expect {
+            let _ = hprintln!("{} open {:x} want {:x}", tag, got_d ^ got_s, expect);
+            return Err(tag);
+        }
+        Ok(())
+    }
+
     #[inline(never)]
     fn rv_suite(m: &mut Machine) -> Result<(), &'static str> {
         step("rv-xor");
@@ -1176,10 +1334,26 @@ mod fw {
         step("rv-bad");
         let o = rv_drive(m, RV_BEGIN, &begin_words(0, 0, 0, 0));
         expect_status("rv-bad", &o, Status::Revert)?;
-        step("rv-divs");
-        let divs = enc_r(1, 2, 1, 4, 1, 0x33);
-        let o = rv_drive(m, RV_BEGIN, &begin_words(0, divs, 1, 1));
-        expect_status("rv-divs", &o, Status::Revert)?;
+
+        step("rv-sw");
+        let sw = enc_s(0, 2, 1, 2);
+        let mut e = ex_new();
+        ex_push(&mut e, 3, 0);
+        let t = play(m, true, &begin_words(0, sw, 3, 0x135), &e)?;
+        check_trip("rv-sw", &t, 0, 4, 1)?;
+        step("rv-lw");
+        let lw = enc_i(0, 1, 2, 3, 0x03);
+        let mut e = ex_new();
+        ex_push(&mut e, 3, 0);
+        let t = play(m, true, &begin_words(0, lw, 3, 0), &e)?;
+        check_trip("rv-lw", &t, 0x135, 4, 1)?;
+        step("rv-secret-addr");
+        link().clear();
+        if link().server_send(7, &word_u(1).0) != evm_pipe::OK {
+            return Err("rv-secret-addr");
+        }
+        let o = rv_drive(m, RV_BEGIN, &begin_words(0, lw, 2, 0));
+        expect_status("rv-secret-addr", &o, Status::Revert)?;
 
         step("rv-and");
         let insn = enc_r(0, 2, 1, 7, 1, 0x33);
@@ -1239,6 +1413,12 @@ mod fw {
         run_div(m, "rv-divu", 20 ^ 0x09, 0x09, 3 ^ 0x06, 0x06, false, 6)?;
         step("rv-remu");
         run_div(m, "rv-remu", 20 ^ 0x09, 0x09, 3 ^ 0x06, 0x06, true, 2)?;
+        step("rv-divs");
+        run_divs(m, "rv-divs", 20 ^ 0x09, 0x09, 3 ^ 0x06, 0x06, false, 6)?;
+        step("rv-divs-neg");
+        run_divs(m, "rv-divs-neg", 0xffff_fffa, 0, 3, 0, false, 0xffff_fffe)?;
+        step("rv-rems-zero");
+        run_divs(m, "rv-rems-zero", 5, 0, 0, 0, true, 5)?;
         Ok(())
     }
 
@@ -1364,22 +1544,188 @@ mod fw {
         first: &[u8; 32],
         second: &[u8; 32],
     ) -> Result<(), &'static str> {
-        if o.status != Status::Success || o.output_len != 64 || o.output[..32] != *first
-            || o.output[32..64] != *second
+        if o.status != Status::Success || o.output_len != 64 || o.bytes()[..32] != *first
+            || o.bytes()[32..64] != *second
         {
             return fail(tag, o);
         }
         Ok(())
     }
 
-    #[inline(never)]
-    fn install_fixtures() {
-        for fix in fixtures::all() {
-            let proof = fixtures::fixture_proof(&fix.address).expect("proof");
-            let mut buf = [0u8; MAX_PROOF];
-            let n = proof.encode(&mut buf).expect("encode");
-            upsert(fix.address, fix.code.as_ptr(), fix.code.len(), &buf[..n]);
+    fn wipe_codes() {
+        let w = world();
+        for ent in w.codes.iter_mut() {
+            *ent = CodeEnt::EMPTY;
         }
+    }
+
+    fn wipe_store() {
+        let w = world();
+        for ent in w.store.iter_mut() {
+            *ent = StoreEnt::EMPTY;
+        }
+    }
+
+    fn install_tag(tag: u8) -> Result<(), &'static str> {
+        let addr = tagged(tag);
+        let (ptr, len) = {
+            let all = fixtures::all();
+            let fix = all.iter().find(|f| f.address == addr).ok_or("spec code")?;
+            (fix.code.as_ptr(), fix.code.len())
+        };
+        let proof = fixtures::fixture_proof(&addr).ok_or("proof")?;
+        let mut buf = [0u8; MAX_PROOF];
+        let n = proof.encode(&mut buf).ok_or("encode")?;
+        upsert(addr, ptr, len, &buf[..n]);
+        Ok(())
+    }
+
+    fn install_tags(tags: &[u8]) -> Result<(), &'static str> {
+        wipe_codes();
+        for tag in tags {
+            install_tag(*tag)?;
+        }
+        Ok(())
+    }
+
+    fn install_prog(tag: u8, name: &str) -> Result<(), &'static str> {
+        let addr = raw_addr(tag);
+        if name == "high" {
+            let code = evm_rt::page::high_mem();
+            unsafe {
+                let raw = &mut *core::ptr::addr_of_mut!(RAW);
+                raw[..code.len()].copy_from_slice(&code);
+                upsert(addr, raw.as_ptr(), code.len(), &[]);
+            }
+            return Ok(());
+        }
+        if name == "far" {
+            unsafe {
+                let far = &mut *core::ptr::addr_of_mut!(FAR);
+                let n = evm_rt::page::far_jump(far);
+                if n == 0 || n <= 4096 {
+                    return Err("far");
+                }
+                upsert(addr, far.as_ptr(), n, &[]);
+            }
+            return Ok(());
+        }
+        Err("prog")
+    }
+
+    #[inline(never)]
+    fn run_specs(m: &mut Machine) -> Result<(), &'static str> {
+        const SPECS: &[&str] = &[
+            include_str!("../../../tests/specs/counter.spec"),
+            include_str!("../../../tests/specs/echo.spec"),
+            include_str!("../../../tests/specs/highmem.spec"),
+            include_str!("../../../tests/specs/far.spec"),
+        ];
+        for text in SPECS {
+            run_spec(m, text)?;
+        }
+        reject_oversize(m)?;
+        m.set_mode(VerifyMode::Merkle, None);
+        m.clear_code_cache();
+        Ok(())
+    }
+
+    fn run_spec(m: &mut Machine, text: &str) -> Result<(), &'static str> {
+        let spec = evm_rt::spec::parse(text).map_err(|_| "spec")?;
+        let _ = hprintln!(".. {}", spec.name);
+        unsafe { STEP = "spec" };
+        wipe_codes();
+        wipe_store();
+        #[cfg(feature = "prod")]
+        unsafe {
+            FILE_USED = 0;
+        }
+        m.clear_code_cache();
+        m.clear_slot_cache();
+        let mut prog = [false; 32];
+        let mut custom = false;
+        for load in spec.loads() {
+            match load {
+                Load::File { tag, name } => {
+                    #[cfg(feature = "prod")]
+                    install_host_file(tag, name)?;
+                    #[cfg(not(feature = "prod"))]
+                    {
+                        let _ = name;
+                        install_tag(tag)?;
+                    }
+                }
+                Load::Prog { tag, name } => {
+                    custom = true;
+                    if (tag as usize) < prog.len() {
+                        prog[tag as usize] = true;
+                    }
+                    install_prog(tag, name)?;
+                }
+            }
+        }
+        if custom {
+            m.set_mode(VerifyMode::Custom, Some(accept_all));
+        } else {
+            m.set_mode(VerifyMode::Merkle, None);
+        }
+        m.clear_code_cache();
+        let who = alice();
+        let mut last: Option<Outcome> = None;
+        for step_i in spec.steps() {
+            match step_i {
+                Step::Call { tag, sig, words, nwords } => {
+                    let addr = if prog[tag as usize] { raw_addr(tag) } else { tagged(tag) };
+                    let mut ws = [[0u8; 32]; 4];
+                    for i in 0..nwords as usize {
+                        ws[i] = word_u(words[i]).0;
+                    }
+                    let cd = calldata(sig, &ws[..nwords as usize]);
+                    last = Some(m.transact(&who, &addr, Word::ZERO, cd.as_slice(), false));
+                }
+                Step::Ok => {
+                    let o = last.as_ref().ok_or("spec")?;
+                    expect_status("spec", o, Status::Success)?;
+                }
+                Step::Word(n) => {
+                    let o = last.as_ref().ok_or("spec")?;
+                    expect_word("spec", o, &word_u(n))?;
+                }
+                Step::Bad => {
+                    let o = last.as_ref().ok_or("spec")?;
+                    if o.status != Status::BadCode {
+                        return fail("spec", o);
+                    }
+                }
+            }
+        }
+        if spec.name == "highmem" {
+            let key = evm_rt::storage::mem_key(&raw_addr(6), 8192 / 32);
+            let sealed = world().store.iter().any(|e| e.used && e.key == key && e.data[0] == 0x01);
+            if !sealed {
+                return Err("highmem seal");
+            }
+        }
+        if spec.name == "far" {
+            let key = evm_rt::storage::code_key(&raw_addr(7), 4096 / 32);
+            let sealed = world().store.iter().any(|e| e.used && e.key == key && e.data[0] == 0x01);
+            if !sealed {
+                return Err("far seal");
+            }
+        }
+        Ok(())
+    }
+
+    fn reject_oversize(m: &mut Machine) -> Result<(), &'static str> {
+        step("oversize");
+        wipe_codes();
+        m.set_mode(VerifyMode::Custom, Some(accept_all));
+        m.clear_code_cache();
+        upsert(raw_addr(9), core::ptr::null(), MAX_CODE + 1, &[]);
+        let o = m.transact(&alice(), &raw_addr(9), Word::ZERO, &[], false);
+        expect_status("oversize", &o, Status::BadCode)?;
+        m.set_mode(VerifyMode::Merkle, None);
+        Ok(())
     }
 
     #[inline(never)]
@@ -1388,6 +1734,7 @@ mod fw {
         m.set_mode(VerifyMode::Merkle, None);
         m.clear_code_cache();
         m.clear_slot_cache();
+        run_specs(m)?;
         let who = alice();
         sol_counter(m, &who)?;
         sol_msg(m, &who)?;
@@ -1403,7 +1750,10 @@ mod fw {
     #[inline(never)]
     fn sol_counter(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("counter");
+        wipe_store();
+        install_tags(&[1])?;
         m.clear_code_cache();
+        m.clear_slot_cache();
         let inc = calldata("inc()", &[]);
         let o = m.transact(who, &tagged(1), Word::ZERO, inc.as_slice(), false);
         expect_status("counter.inc", &o, Status::Success)?;
@@ -1428,6 +1778,7 @@ mod fw {
     #[inline(never)]
     fn sol_msg(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("echo");
+        install_tags(&[2, 3])?;
         m.clear_code_cache();
         let who_cd = calldata("who()", &[]);
         let o = m.transact(who, &tagged(2), Word::ZERO, who_cd.as_slice(), false);
@@ -1443,6 +1794,7 @@ mod fw {
     #[inline(never)]
     fn sol_delegate(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("delegate");
+        install_tags(&[4, 5])?;
         m.clear_code_cache();
         let set = calldata(
             "setVia(address,uint256)",
@@ -1461,6 +1813,7 @@ mod fw {
     #[inline(never)]
     fn sol_guard(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("static");
+        install_tags(&[6, 7])?;
         m.clear_code_cache();
         let bump = calldata("tryBump(address)", &[word::address_word(&tagged(6)).0]);
         let o = m.transact(who, &tagged(7), Word::ZERO, bump.as_slice(), false);
@@ -1474,6 +1827,7 @@ mod fw {
     #[inline(never)]
     fn sol_tip(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("tip");
+        install_tags(&[8])?;
         m.clear_code_cache();
         let before = m.balance_of(who);
         let pay = calldata("pay()", &[]);
@@ -1498,6 +1852,7 @@ mod fw {
     #[inline(never)]
     fn sol_math(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("math");
+        install_tags(&[9])?;
         m.clear_code_cache();
         let add = calldata("add(uint256,uint256)", &[word_u(2).0, word_u(3).0]);
         let o = m.transact(who, &tagged(9), Word::ZERO, add.as_slice(), false);
@@ -1511,6 +1866,7 @@ mod fw {
     #[inline(never)]
     fn sol_sentinel(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("sentinel");
+        install_tags(&[10])?;
         m.clear_code_cache();
         let mut input = [0u8; 64];
         input[31] = 2;
@@ -1523,6 +1879,7 @@ mod fw {
     #[inline(never)]
     fn sol_policy(m: &mut Machine, who: &[u8; 20]) -> Result<(), &'static str> {
         step("bad-proof");
+        install_tags(&[1, 2])?;
         m.clear_code_cache();
         let n = calldata("n()", &[]);
         world().bad_proof = true;
@@ -1616,7 +1973,7 @@ mod fw {
         if fixtures::fixture_root() != CODE_ROOT {
             return Err("root mismatch");
         }
-        install_fixtures();
+        set_aot_lookup(lookup);
         unsafe {
             let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
             let codes = (*core::ptr::addr_of_mut!(CODES)).as_mut_ptr();
@@ -1642,6 +1999,156 @@ mod fw {
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
         op_suite(m)?;
         solidity(m)?;
+        unsafe extern "C" {
+            static evm_threads: u32;
+        }
+        if unsafe { evm_threads } == 0 {
+            return Err("thread");
+        }
+        Ok(())
+    }
+
+    include!(concat!(env!("OUT_DIR"), "/aot_table.rs"));
+
+    #[cfg(feature = "prod")]
+    fn install_host_file(tag: u8, name: &str) -> Result<(), &'static str> {
+        let mut path = [0u8; 80];
+        let prefix = b"/tmp/evm-job/";
+        let nb = name.as_bytes();
+        if prefix.len() + nb.len() >= path.len() {
+            return Err("path");
+        }
+        path[..prefix.len()].copy_from_slice(prefix);
+        path[prefix.len()..prefix.len() + nb.len()].copy_from_slice(nb);
+        let path_len = prefix.len() + nb.len();
+        let flen = host_flen(&path[..path_len]).map_err(|_| "open")?;
+        if flen > MAX_CODE {
+            upsert(tagged(tag), core::ptr::null(), flen, &[]);
+            return Ok(());
+        }
+        unsafe {
+            let used = FILE_USED;
+            if used + flen > FILE_MEM.len() {
+                return Err("file mem");
+            }
+            host_read_into(&path[..path_len], &mut FILE_MEM[used..used + flen]).map_err(|_| "read")?;
+            let ptr = FILE_MEM.as_ptr().add(used);
+            FILE_USED = used + flen;
+            let mut proof = [0u8; MAX_PROOF];
+            let mut proof_len = 0usize;
+            let mut ppath = [0u8; 96];
+            let suffix = b".proof";
+            if path_len + suffix.len() <= ppath.len() {
+                ppath[..path_len].copy_from_slice(&path[..path_len]);
+                ppath[path_len..path_len + suffix.len()].copy_from_slice(suffix);
+                if let Ok(n) = host_flen(&ppath[..path_len + suffix.len()]) {
+                    if n <= MAX_PROOF && host_read_into(&ppath[..path_len + suffix.len()], &mut proof[..n]).is_ok() {
+                        proof_len = n;
+                    }
+                }
+            }
+            upsert(tagged(tag), ptr, flen, &proof[..proof_len]);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_flen(path: &[u8]) -> Result<usize, ()> {
+        let handle = host_open(path)?;
+        let n = host_syscall(cortex_m_semihosting::nr::FLEN, handle);
+        host_close(handle);
+        if n == usize::MAX {
+            Err(())
+        } else {
+            Ok(n)
+        }
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_read_into(path: &[u8], dst: &mut [u8]) -> Result<(), ()> {
+        let handle = host_open(path)?;
+        let unread = host_syscall3(
+            cortex_m_semihosting::nr::READ,
+            handle,
+            dst.as_mut_ptr() as usize,
+            dst.len(),
+        );
+        host_close(handle);
+        if unread == 0 { Ok(()) } else { Err(()) }
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_read(path: &str, dst: &mut [u8]) -> Result<usize, ()> {
+        let flen = host_flen(path.as_bytes())?;
+        if flen > dst.len() {
+            return Err(());
+        }
+        host_read_into(path.as_bytes(), &mut dst[..flen])?;
+        Ok(flen)
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_open(path: &[u8]) -> Result<usize, ()> {
+        let mut buf = [0u8; 96];
+        if path.len() + 1 > buf.len() {
+            return Err(());
+        }
+        buf[..path.len()].copy_from_slice(path);
+        let handle = host_syscall3(
+            cortex_m_semihosting::nr::OPEN,
+            buf.as_ptr() as usize,
+            cortex_m_semihosting::nr::open::R_BINARY,
+            path.len(),
+        );
+        if handle == usize::MAX || (handle as isize) < 0 {
+            Err(())
+        } else {
+            Ok(handle)
+        }
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_close(handle: usize) {
+        let _ = host_syscall(cortex_m_semihosting::nr::CLOSE, handle);
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_syscall(nr: usize, arg: usize) -> usize {
+        unsafe { cortex_m_semihosting::syscall(nr, &[arg]) }
+    }
+
+    #[cfg(feature = "prod")]
+    fn host_syscall3(nr: usize, a: usize, b: usize, c: usize) -> usize {
+        unsafe { cortex_m_semihosting::syscall(nr, &[a, b, c]) }
+    }
+
+    #[cfg(feature = "prod")]
+    fn prod_boot() -> Result<(), &'static str> {
+        set_aot_lookup(lookup);
+        unsafe {
+            let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
+            let codes = (*core::ptr::addr_of_mut!(CODES)).as_mut_ptr();
+            core::ptr::write_bytes(pool, 0, 1);
+            core::ptr::write_bytes(codes, 0, 1);
+            let mut mach = Machine::new(
+                pool,
+                codes,
+                fetch,
+                sread,
+                swrite,
+                core::ptr::addr_of_mut!(WORLD) as *mut c_void,
+                CODE_ROOT,
+            );
+            let _ = mach.register_native(1, native_add);
+            let _ = mach.register_native(2, native_pipe);
+            (*core::ptr::addr_of_mut!(MACH)).write(mach);
+        }
+        let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
+        m.set_key(Some([0x42; 32]));
+        let mut buf = [0u8; 1024];
+        let n = host_read("/tmp/evm-job/spec.txt", &mut buf).map_err(|_| "spec file")?;
+        let text = core::str::from_utf8(&buf[..n]).map_err(|_| "spec utf8")?;
+        run_spec(m, text)?;
         Ok(())
     }
 
@@ -1652,7 +2159,11 @@ mod fw {
             HEAP.init((*mem).as_mut_ptr() as usize, 64 * 1024);
         }
         let _ = hprintln!("evm firmware");
-        match boot() {
+        #[cfg(feature = "prod")]
+        let result = prod_boot();
+        #[cfg(not(feature = "prod"))]
+        let result = boot();
+        match result {
             Ok(()) => {
                 let _ = hprintln!("ok");
                 debug::exit(EXIT_SUCCESS);

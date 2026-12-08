@@ -1,7 +1,13 @@
 @ Thumb-1 EVM interpreter.
 @
 @ Throughout evm_exec and every opcode handler:
-@   r4 frame, r5 host, r6 code, r7 pc (already advanced past the opcode)
+@   r4 frame, r5 host, r6 code base, r7 cursor.
+@ In the byte loop r7 is the bytecode PC, already past the opcode.
+@ In the threaded core r7 is the stream pointer. The bytecode PC is frame+84,
+@ also already past the opcode. Handlers that need the opcode byte have a
+@ second entry (`op_push_t` and the same for DUP, SWAP, LOG, PC).
+@ Everything else returns through `evm_succ`, which `evm_exec` points at
+@ `evm_loop` or `evm_next`.
 @ Helpers preserve r4-r7. SP is 8-byte aligned at every bl.
 @ Status comes back in r0. Gas is not metered.
 
@@ -32,7 +38,8 @@
     bne 9f
     add sp, #4
     pop {r1}
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
 9:
     add sp, #4
@@ -241,6 +248,8 @@ FN evm_push_u32
     pop {r4, r5, r6, pc}
 
 @ r0 offset, r1 size. Size 0 does not expand. Returns 0 or ST_OOM.
+@ Growth inside the 8192-byte window is zeroed in place. Past that, the
+@ logical length moves and the cold bytes stay in the sealed store.
 FN evm_mexpand
     PRO
     cmp r1, #0
@@ -254,13 +263,38 @@ FN evm_mexpand
     ldr r3, [r4, #24]
     cmp r2, r3
     bls 2f
-    mov r5, r2
     mov r6, r3
+    mov r5, r2
+    ldr r0, =8192
+    cmp r6, r0
+    bhs 4f
+    mov r1, r0
+    cmp r5, r0
+    bhi 7f
+    mov r1, r5
+7:
+    subs r1, r1, r6
+    beq 4f
     ldr r0, [r4, #16]
     adds r0, r0, r6
-    subs r1, r5, r6
     bl evm_bzero
+4:
     str r5, [r4, #24]
+    ldr r0, =8192
+    cmp r5, r0
+    bls 2f
+    mov r2, r6
+    mov r3, r5
+    ldr r5, [sp, #8]
+    ldr r0, [r5, #28]
+    movs r1, #4
+    movs r5, #0
+    push {r5}
+    sub sp, #4
+    bl evm_on_page
+    add sp, #8
+    cmp r0, #0
+    bne 1f
 2:
     movs r0, #0
     b 3f
@@ -307,7 +341,21 @@ FN evm_take_jump
     bne 2f
     ldr r2, [r4, #48]
     adds r2, #224
-    ldr r7, [r2]
+    ldr r1, [r2]
+    ldr r0, =evm_jumpmap
+    ldr r0, [r0]
+    cmp r0, #0
+    beq 3f
+    lsls r2, r1, #2
+    ldr r0, [r0, r2]
+    cmp r0, #0
+    beq 1f
+    str r1, [r4, #84]
+    mov r7, r0
+    movs r0, #0
+    b 2f
+3:
+    mov r7, r1
     movs r0, #0
     b 2f
 1:
@@ -397,13 +445,43 @@ FN evm_exec
     mov r5, r1
     bl evm_save_sp
     ldr r6, [r4, #0]
+    ldr r0, [r5, #24]
+    cmp r0, #0
+    beq 1f
+    movs r0, #0
+    ldr r1, =evm_jumpmap
+    str r0, [r1]
+1:
+    ldr r0, =evm_paged
+    ldr r0, [r0]
+    cmp r0, #0
+    bne 2f
     movs r7, #0
     bl evm_build_jd
+2:
+    ldr r0, =evm_jumpmap
+    ldr r0, [r0]
+    cmp r0, #0
+    beq 3f
+    ldr r0, =evm_next+1
+    ldr r1, =evm_succ
+    str r0, [r1]
+    ldr r0, =evm_stream
+    ldr r7, [r0]
+    movs r0, #0
+    str r0, [r4, #84]
+    b evm_next
+3:
+    ldr r0, =evm_loop+1
+    ldr r1, =evm_succ
+    str r0, [r1]
     movs r7, #0
 evm_loop:
     ldr r0, [r4, #4]
     cmp r7, r0
     bhs evm_implicit_stop
+    mov r0, r7
+    bl evm_ensure_pc
     ldrb r0, [r6, r7]
     ldr r1, [r5, #24]
     cmp r1, #0
@@ -426,6 +504,24 @@ evm_loop:
     ldr r0, [r0, r1]
     bx r0
     .ltorg
+@ One NEXT for every threaded handler. r7 is the stream word, frame+84 the bytecode PC.
+evm_next:
+    ldr r0, =evm_threads
+    ldr r1, [r0]
+    adds r1, #1
+    str r1, [r0]
+    ldr r0, [r4, #84]
+    bl evm_ensure_pc
+    ldr r0, [r4, #4]
+    ldr r1, [r4, #84]
+    cmp r1, r0
+    bhs evm_implicit_stop
+    ldr r0, [r7]
+    adds r7, #4
+    adds r1, #1
+    str r1, [r4, #84]
+    bx r0
+    .ltorg
 evm_implicit_stop:
     movs r0, #0
 evm_halt:
@@ -443,6 +539,12 @@ FN evm_pend
     str r1, [r3, #8]
     str r4, [r3, #16]
     str r5, [r3, #20]
+    ldr r0, =evm_succ
+    ldr r0, [r0]
+    str r0, [r3, #12]
+    ldr r0, =evm_jumpmap
+    ldr r0, [r0]
+    str r0, [r3, #24]
     lsls r1, r1, #2
     ldr r0, =evm_exec_sp
     ldr r0, [r0, r1]
@@ -453,6 +555,105 @@ FN evm_pend
     .ltorg
 
 @ Save SP just after PRO, indexed by frame depth at offset 92.
+@ r0 = bytecode PC. Refills the code window when this contract is paged.
+FN evm_ensure_pc
+    ldr r1, =evm_paged
+    ldr r1, [r1]
+    cmp r1, #0
+    beq 9f
+    push {lr}
+    sub sp, #12
+    str r0, [sp, #8]
+    ldr r0, [r5, #28]
+    movs r1, #1
+    ldr r2, [sp, #8]
+    movs r3, #33
+    bl evm_on_page
+    ldr r6, [r4]
+    add sp, #12
+    pop {pc}
+9:
+    bx lr
+    .ltorg
+
+@ r0 offset, r1 length. 0 when the range fits in the resident memory window.
+FN evm_in_low
+    cmp r1, #0
+    beq 2f
+    adds r2, r0, r1
+    bcs 1f
+    ldr r3, =8192
+    cmp r2, r3
+    bhi 1f
+2:
+    movs r0, #0
+    bx lr
+1:
+    movs r0, #5
+    bx lr
+    .ltorg
+
+@ r4 frame. r0 offset, r1 source, r2 length.
+FN evm_mem_write
+    push {r6, lr}
+    mov r6, r0
+    push {r1, r2}
+    mov r0, r6
+    mov r1, r2
+    bl evm_in_low
+    pop {r1, r2}
+    cmp r0, #0
+    bne 1f
+    ldr r0, [r4, #16]
+    adds r0, r0, r6
+    bl evm_memcpy
+    movs r0, #0
+    b 2f
+1:
+    mov r3, r2
+    mov r2, r6
+    sub sp, #8
+    str r1, [sp]
+    ldr r0, [r5, #28]
+    movs r1, #3
+    bl evm_on_page
+    add sp, #8
+2:
+    pop {r6, pc}
+    .ltorg
+
+@ r4 frame. r0 offset, r1 destination, r2 length.
+FN evm_mem_read
+    push {r6, lr}
+    mov r6, r0
+    push {r1, r2}
+    mov r0, r6
+    mov r1, r2
+    bl evm_in_low
+    pop {r1, r2}
+    cmp r0, #0
+    bne 1f
+    ldr r0, [r4, #16]
+    adds r0, r0, r6
+    mov r3, r0
+    mov r0, r1
+    mov r1, r3
+    bl evm_memcpy
+    movs r0, #0
+    b 2f
+1:
+    mov r3, r2
+    mov r2, r6
+    sub sp, #8
+    str r1, [sp]
+    ldr r0, [r5, #28]
+    movs r1, #2
+    bl evm_on_page
+    add sp, #8
+2:
+    pop {r6, pc}
+    .ltorg
+
 FN evm_save_sp
     mov r0, sp
     ldr r2, [r4, #92]
@@ -475,6 +676,12 @@ FN evm_resume
     ldr r1, =evm_yield
     adds r1, r1, r2
     ldr r7, [r1, #4]
+    ldr r0, [r1, #12]
+    ldr r3, =evm_succ
+    str r0, [r3]
+    ldr r0, [r1, #24]
+    ldr r3, =evm_jumpmap
+    str r0, [r3]
     ldr r0, [r1, #0]
     movs r3, #0
     str r3, [r1, #0]
@@ -514,7 +721,8 @@ resume_query:
 resume_sstore:
 resume_copy:
 resume_log:
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
     .ltorg
 
@@ -530,15 +738,12 @@ resume_call:
 1:
     cmp r0, #0
     beq 2f
-    mov r3, r0
-    ldr r0, [r4, #16]
-    ldr r1, [r4, #48]
-    adds r1, #236
-    ldr r1, [r1]
-    adds r0, r0, r1
+    mov r2, r0
+    ldr r0, [r4, #48]
+    adds r0, #236
+    ldr r0, [r0]
     ldr r1, [r4, #64]
-    mov r2, r3
-    bl evm_memcpy
+    bl evm_mem_write
 2:
     ldr r0, [r4, #76]
     ldr r0, [r0, #4]
@@ -549,7 +754,8 @@ resume_call:
 resume_next:
     cmp r0, #0
     bne 1f
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
 1:
     ldr r1, =evm_halt+1
@@ -566,6 +772,22 @@ resume_table:
     .word resume_log+1
     .word resume_call+1
 
+.align 2
+.global evm_succ
+evm_succ:
+    .word evm_loop+1
+.global evm_jumpmap
+evm_jumpmap:
+    .word 0
+.global evm_stream
+evm_stream:
+    .word 0
+.global evm_paged
+evm_paged:
+    .word 0
+.global evm_threads
+evm_threads:
+    .word 0
 .align 2
 .global evm_yield
 evm_yield:
@@ -591,7 +813,8 @@ evm_binop:
     cmp r0, #0
     bne 1f
     pop {r0, r1}
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
 1:
     mov r3, r0
@@ -615,7 +838,8 @@ evm_unop:
     cmp r0, #0
     bne 1f
     pop {r0, r1}
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
 1:
     mov r3, r0
@@ -702,7 +926,8 @@ op_invalid:
     .ltorg
 
 op_jumpdest:
-    ldr r0, =evm_loop+1
+    ldr r0, =evm_succ
+    ldr r0, [r0]
     bx r0
     .ltorg
 
@@ -742,10 +967,17 @@ op_jumpi:
 1:
     DONE
 
+op_pc_t:
+    push {lr}
+    sub sp, #4
+    ldr r0, [r4, #84]
+    subs r0, #1
+    b pc_have
 op_pc:
     push {lr}
     sub sp, #4
     subs r0, r7, #1
+pc_have:
     bl evm_push_u32
     DONE
 
@@ -762,6 +994,55 @@ op_gas:
     bne 1b
     ldr r0, [r4, #48]
     bl push_word
+    DONE
+
+op_push_t:
+    push {lr}
+    sub sp, #4
+    ldr r0, [r4, #84]
+    subs r1, r0, #1
+    ldrb r1, [r6, r1]
+    subs r1, #0x5f
+    ldr r2, [r4, #48]
+    adds r2, #200
+    str r0, [r2]
+    push {r1}
+    sub sp, #4
+    ldr r0, [r4, #48]
+    movs r1, #32
+    bl evm_bzero
+    add sp, #4
+    pop {r3}
+    ldr r0, [r4, #48]
+    adds r0, #32
+    subs r0, r0, r3
+    mov r1, r3
+1:
+    cmp r1, #0
+    beq 2f
+    ldr r2, [r4, #48]
+    adds r2, #200
+    ldr r2, [r2]
+    ldr r3, [r4, #4]
+    cmp r2, r3
+    bhs 3f
+    ldrb r3, [r6, r2]
+    strb r3, [r0]
+    adds r0, #1
+    adds r2, #1
+    ldr r3, [r4, #48]
+    adds r3, #200
+    str r2, [r3]
+    str r2, [r4, #84]
+    subs r1, #1
+    b 1b
+2:
+    ldr r0, [r4, #48]
+    bl push_word
+    b 4f
+3:
+    movs r0, #2
+4:
     DONE
 
 op_push:
@@ -802,11 +1083,19 @@ op_push:
 4:
     DONE
 
+op_dup_t:
+    push {lr}
+    sub sp, #4
+    ldr r0, [r4, #84]
+    subs r0, #1
+    ldrb r0, [r6, r0]
+    b dup_n
 op_dup:
     push {lr}
     sub sp, #4
     subs r0, r7, #1
     ldrb r0, [r6, r0]
+dup_n:
     subs r0, #0x7f
     ldr r1, [r4, #36]
     cmp r1, r0
@@ -823,12 +1112,23 @@ op_dup:
 2:
     DONE
 
+op_swap_t:
+    push {lr}
+    sub sp, #4
+    ldr r0, [r4, #84]
+    subs r0, #1
+    ldrb r0, [r6, r0]
+    b swap_n
 op_swap:
     push {lr}
     sub sp, #4
     subs r0, r7, #1
     ldrb r0, [r6, r0]
+swap_n:
     subs r0, #0x8f
+    ldr r1, [r4, #48]
+    adds r1, #216
+    str r0, [r1]
     ldr r1, [r4, #36]
     adds r2, r0, #1
     cmp r1, r2
@@ -848,10 +1148,10 @@ op_swap:
     mov r1, r2
     movs r2, #32
     bl evm_memcpy
-    @ copy other onto top. r3 was clobbered. Recompute.
-    subs r0, r7, #1
-    ldrb r0, [r6, r0]
-    subs r0, #0x8f
+    @ copy other onto top. r3 was clobbered. Recompute from the saved n.
+    ldr r0, [r4, #48]
+    adds r0, #216
+    ldr r0, [r0]
     ldr r1, [r4, #36]
     subs r1, #1
     mov r3, r1
@@ -868,9 +1168,9 @@ op_swap:
     ldr r0, [r4, #48]
     mov r1, r0
     @ other = scratch. Need other pointer again: it's r3 from above but memcpy clobbered it.
-    subs r0, r7, #1
-    ldrb r0, [r6, r0]
-    subs r0, #0x8f
+    ldr r0, [r4, #48]
+    adds r0, #216
+    ldr r0, [r0]
     ldr r1, [r4, #36]
     subs r1, #1
     subs r1, r1, r0
@@ -1023,14 +1323,14 @@ op_mload:
     bl evm_mexpand
     cmp r0, #0
     bne 1f
-    ldr r2, [r4, #48]
-    adds r2, #224
-    ldr r1, [r2]
-    ldr r0, [r4, #16]
-    adds r1, r0, r1
     ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
+    ldr r1, [r4, #48]
     movs r2, #32
-    bl evm_memcpy
+    bl evm_mem_read
+    cmp r0, #0
+    bne 1f
     ldr r0, [r4, #48]
     bl push_word
     b 1f
@@ -1057,16 +1357,13 @@ op_mstore:
     bl evm_mexpand
     cmp r0, #0
     bne 1f
-    ldr r2, [r4, #48]
-    adds r2, #224
-    ldr r0, [r2]
-    ldr r1, [r4, #16]
-    adds r0, r1, r0
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
     ldr r1, [r4, #48]
     adds r1, #32
     movs r2, #32
-    bl evm_memcpy
-    movs r0, #0
+    bl evm_mem_write
     b 1f
 2:
     movs r0, #5
@@ -1091,16 +1388,13 @@ op_mstore8:
     bl evm_mexpand
     cmp r0, #0
     bne 1f
-    ldr r2, [r4, #48]
-    adds r2, #224
-    ldr r0, [r2]
-    ldr r1, [r4, #16]
-    adds r0, r1, r0
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
     ldr r1, [r4, #48]
     adds r1, #63
-    ldrb r1, [r1]
-    strb r1, [r0]
-    movs r0, #0
+    movs r2, #1
+    bl evm_mem_write
     b 1f
 2:
     movs r0, #5
@@ -1150,11 +1444,15 @@ FN evm_copy_op
     movs r0, #3
     bl pop_n
     cmp r0, #0
-    bne 9f
+    beq 20f
+    b 9f
+20:
     ldr r0, [r4, #48]
     bl evm_fit_u32
     cmp r0, #0
-    bne 8f
+    beq 21f
+    b 8f
+21:
     ldr r2, [r4, #48]
     adds r2, #224
     str r1, [r2]
@@ -1162,7 +1460,9 @@ FN evm_copy_op
     adds r0, #64
     bl evm_fit_u32
     cmp r0, #0
-    bne 8f
+    beq 22f
+    b 8f
+22:
     ldr r2, [r4, #48]
     adds r2, #228
     str r1, [r2]
@@ -1210,6 +1510,44 @@ FN evm_copy_op
     bl evm_mexpand
     cmp r0, #0
     bne 9f
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
+    ldr r1, [r4, #48]
+    adds r1, #228
+    ldr r1, [r1]
+    bl evm_in_low
+    cmp r0, #0
+    bne 8f
+    ldr r2, [r4, #48]
+    adds r2, #232
+    ldr r2, [r2]
+    cmp r2, #1
+    bne 10f
+    ldr r0, =evm_paged
+    ldr r0, [r0]
+    cmp r0, #0
+    beq 10f
+    ldr r2, [r4, #48]
+    adds r2, #236
+    ldr r2, [r2]
+    ldr r3, [r4, #48]
+    adds r3, #228
+    ldr r3, [r3]
+    ldr r1, [r4, #48]
+    adds r1, #224
+    ldr r1, [r1]
+    sub sp, #8
+    str r1, [sp]
+    ldr r0, [r5, #28]
+    movs r1, #5
+    bl evm_on_page
+    add sp, #8
+    cmp r0, #0
+    bne 8f
+    movs r0, #0
+    b 9f
+10:
     ldr r2, [r4, #48]
     adds r2, #232
     ldr r2, [r2]
@@ -1217,17 +1555,17 @@ FN evm_copy_op
     bne 2f
     ldr r1, [r4, #8]
     ldr r2, [r4, #12]
-    b 4f
+    b 5f
 2:
     cmp r2, #1
     bne 3f
     mov r1, r6
     ldr r2, [r4, #4]
-    b 4f
+    b 5f
 3:
     ldr r1, [r4, #64]
     ldr r2, [r4, #72]
-4:
+5:
     ldr r0, [r4, #16]
     ldr r3, [r4, #48]
     adds r3, #224
@@ -1373,6 +1711,15 @@ op_sha3:
     bl evm_mexpand
     cmp r0, #0
     bne 1f
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
+    ldr r1, [r4, #48]
+    adds r1, #228
+    ldr r1, [r1]
+    bl evm_in_low
+    cmp r0, #0
+    bne 2f
     push {r6}
     sub sp, #4
     ldr r6, [r5, #8]
@@ -1588,6 +1935,16 @@ op_extcodecopy:
     adds r0, #228
     ldr r0, [r0]
     str r0, [r2, #8]
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
+    ldr r1, [r4, #48]
+    adds r1, #228
+    ldr r1, [r1]
+    bl evm_in_low
+    cmp r0, #0
+    bne 2f
+    ldr r2, [r4, #76]
     ldr r0, [r4, #16]
     ldr r1, [r4, #48]
     adds r1, #224
@@ -1792,6 +2149,17 @@ dcs7:
     ldr r1, [r1]
     cmp r1, #0
     beq 12f
+    ldr r0, [r4, #48]
+    adds r0, #228
+    ldr r0, [r0]
+    ldr r1, [r4, #48]
+    adds r1, #232
+    ldr r1, [r1]
+    bl evm_in_low
+    cmp r0, #0
+    bne do_call_oom
+    ldr r2, [r4, #76]
+    ldr r0, [r4, #16]
     ldr r3, [r4, #48]
     adds r3, #228
     ldr r3, [r3]
@@ -1848,15 +2216,14 @@ dcs7:
 15:
     cmp r0, #0
     beq 16f
-    mov r3, r0
-    ldr r0, [r4, #16]
-    ldr r1, [r4, #48]
-    adds r1, #236
-    ldr r1, [r1]
-    adds r0, r0, r1
+    mov r2, r0
+    ldr r0, [r4, #48]
+    adds r0, #236
+    ldr r0, [r0]
     ldr r1, [r4, #64]
-    mov r2, r3
-    bl evm_memcpy
+    bl evm_mem_write
+    cmp r0, #0
+    bne do_call_leave
 16:
     ldr r0, [r4, #76]
     ldr r0, [r0, #4]
@@ -1981,6 +2348,19 @@ op_selfdestruct:
     bx r1
     .ltorg
 
+op_log_t:
+    push {lr}
+    sub sp, #4
+    ldr r0, [r4, #88]
+    cmp r0, #0
+    beq 1f
+    movs r0, #7
+    b 9f
+1:
+    ldr r0, [r4, #84]
+    subs r0, #1
+    ldrb r0, [r6, r0]
+    b log_n
 op_log:
     push {lr}
     sub sp, #4
@@ -1992,6 +2372,7 @@ op_log:
 1:
     subs r0, r7, #1
     ldrb r0, [r6, r0]
+log_n:
     subs r0, #0xa0
     ldr r1, [r4, #48]
     adds r1, #224

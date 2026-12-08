@@ -13,8 +13,11 @@ use crate::abi::{
 use crate::keccak::keccak;
 use crate::limits::*;
 use crate::merkle;
+use crate::page;
 use crate::precompiles::{self, PreResult};
 use crate::storage::{self, RECORD_SEALED};
+#[cfg(target_arch = "arm")]
+use crate::thread;
 use crate::word::{self, Word};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,15 +59,19 @@ pub enum Status {
     Pending,
 }
 
+/// The bytes of the latest top-level call. `transact` is the only writer, and
+/// every caller reads them before the next `transact`, so one buffer is enough.
+/// Keeping the image out of `Outcome` leaves the RV suite's stack off the BSS.
+static mut RETURNED: [u8; RET_BYTES] = [0; RET_BYTES];
+
 pub struct Outcome {
     pub status: Status,
-    pub output: [u8; RET_BYTES],
     pub output_len: usize,
 }
 
 impl Outcome {
     pub fn bytes(&self) -> &[u8] {
-        &self.output[..self.output_len]
+        unsafe { &RETURNED[..self.output_len] }
     }
 }
 
@@ -90,7 +97,7 @@ pub struct ExecPool {
 }
 
 pub struct CodeArena {
-    pub buf: [[u8; MAX_CODE]; CODE_SLOTS],
+    pub buf: [[u8; CODE_WINDOW]; CODE_SLOTS],
     pub meta: [CodeMeta; CODE_SLOTS],
 }
 
@@ -100,7 +107,13 @@ pub struct CodeMeta {
     pub kind: u8, // 1 bytecode, 2 sentinel
     pub native: u32,
     pub len: u16,
+    /// Byte offset of the resident window inside `buf`.
+    pub win: u16,
     pub addr: [u8; 20],
+    pub hash: [u8; 32],
+    /// Stable bytes for a contract larger than the window. Null when `buf` holds it all.
+    pub backing: *const u8,
+    pub backing_len: u32,
 }
 
 struct SlotEnt {
@@ -242,6 +255,10 @@ pub struct Machine {
     fulfill: Option<FulfillFn>,
     fulfill_user: *mut c_void,
     acts: [Act; MAX_DEPTH],
+    active_slot: usize,
+    code_slot: [usize; MAX_DEPTH],
+    scratch_busy: bool,
+    scratch_level: usize,
 }
 
 impl Machine {
@@ -323,6 +340,10 @@ impl Machine {
             fulfill: None,
             fulfill_user: core::ptr::null_mut(),
             acts: [ACT_EMPTY; MAX_DEPTH],
+            active_slot: 0,
+            code_slot: [0; MAX_DEPTH],
+            scratch_busy: false,
+            scratch_level: 0,
         }
     }
 
@@ -416,6 +437,7 @@ impl Machine {
         self.fault = Fault::None;
         self.log_len = 0;
         self.depth = 0;
+        self.scratch_busy = false;
         self.pending_io = None;
         self.yield_req = core::ptr::null_mut();
         self.acts = [ACT_EMPTY; MAX_DEPTH];
@@ -430,8 +452,10 @@ impl Machine {
             is_static,
             transfer: !is_static,
         };
-        let mut out = [0u8; RET_BYTES];
-        let mut inner = self.exec(spec, &mut out);
+        let mut inner = {
+            let out = unsafe { &mut *core::ptr::addr_of_mut!(RETURNED) };
+            self.exec(spec, out)
+        };
         #[cfg(target_arch = "arm")]
         while matches!(inner.status, Status::Pending) {
             if !self.service_pending() {
@@ -440,11 +464,7 @@ impl Machine {
             }
             inner = self.resume_deepest();
         }
-        Outcome {
-            status: inner.status,
-            output: out,
-            output_len: inner.len,
-        }
+        Outcome { status: inner.status, output_len: inner.len }
     }
 
     fn exec(&mut self, spec: CallSpec, out: &mut [u8]) -> Inner {
@@ -566,6 +586,7 @@ impl Machine {
                 return Inner { status: Status::Halt(ST_OOM), len: 0 };
             }
             let jd_len = (code_len as usize + 7) / 8;
+            let jd_len = jd_len.min(JUMPDEST_BYTES);
             pool.mem[level].fill(0);
             pool.stack[level].fill(0);
             pool.ret[level].fill(0);
@@ -579,7 +600,7 @@ impl Machine {
                 input: spec.input,
                 input_len: spec.input_len as u32,
                 memory: pool.mem[level].as_mut_ptr(),
-                memory_cap: MEM_BYTES as u32,
+                memory_cap: MEM_LIMIT as u32,
                 memory_len: 0,
                 stack: pool.stack[level].as_mut_ptr(),
                 stack_cap: STACK_WORDS as u32,
@@ -612,6 +633,21 @@ impl Machine {
             frame.returndata = unsafe { pool.ret[level].as_mut_ptr().add(split) };
             frame.returndata_cap = split as u32;
 
+            let saved_slot = self.active_slot;
+            self.active_slot = slot;
+            self.code_slot[level] = slot;
+            // A nested exec replaces these. Put the caller's mode back before
+            // returning, so the caller's yield snapshot is its own stream.
+            #[cfg(target_arch = "arm")]
+            let saved_mode = unsafe {
+                (
+                    core::ptr::read_volatile(&evm_succ),
+                    core::ptr::read_volatile(&evm_jumpmap),
+                    core::ptr::read_volatile(&evm_stream),
+                    core::ptr::read_volatile(&evm_paged),
+                )
+            };
+            self.bind_image(slot, level);
             let req = self.yield_req;
             let host = EvmHost {
                 sload: ffi_sload,
@@ -633,7 +669,18 @@ impl Machine {
                 self.active = fp;
                 evm_exec(fp, hp)
             };
+            #[cfg(target_arch = "arm")]
+            unsafe {
+                core::ptr::write_volatile(&mut evm_succ, saved_mode.0);
+                core::ptr::write_volatile(&mut evm_jumpmap, saved_mode.1);
+                core::ptr::write_volatile(&mut evm_stream, saved_mode.2);
+                core::ptr::write_volatile(&mut evm_paged, saved_mode.3);
+            }
             self.active = saved;
+            if st != ST_PENDING {
+                self.active_slot = saved_slot;
+                self.release_scratch(level);
+            }
             if st == ST_PENDING {
                 self.acts[level] = Act {
                     used: true,
@@ -672,20 +719,22 @@ impl Machine {
                 };
             }
         }
-        let mut code = [0u8; MAX_CODE];
+        static mut RESOLVE_WIN: [u8; CODE_WINDOW] = [0; CODE_WINDOW];
+        let window = unsafe { &mut *core::ptr::addr_of_mut!(RESOLVE_WIN) };
         let mut proof = [0u8; MAX_PROOF];
         let mut code_len: u32 = 0;
         let mut proof_len: u32 = 0;
         let rc = (self.fetch)(
             self.ext,
             addr.as_ptr(),
-            code.as_mut_ptr(),
-            MAX_CODE as u32,
+            window.as_mut_ptr(),
+            CODE_WINDOW as u32,
             &mut code_len,
             proof.as_mut_ptr(),
             MAX_PROOF as u32,
             &mut proof_len,
         );
+        let source = take_code_source();
         if rc == 1 {
             return Resolve::Empty;
         }
@@ -693,7 +742,21 @@ impl Machine {
             self.fault = Fault::Resource;
             return Resolve::Bad;
         }
-        let code = &code[..code_len as usize];
+        let full_len = code_len as usize;
+        let owned;
+        let code: &[u8] = if let Some((ptr, n)) = source {
+            if n != full_len || ptr.is_null() {
+                self.fault = Fault::Resource;
+                return Resolve::Bad;
+            }
+            owned = unsafe { core::slice::from_raw_parts(ptr, n) };
+            owned
+        } else if full_len <= window.len() {
+            &window[..full_len]
+        } else {
+            self.fault = Fault::Resource;
+            return Resolve::Bad;
+        };
         let proof = &proof[..proof_len as usize];
         if !self.verify(addr, code, proof) {
             self.fault = Fault::BadProof;
@@ -704,6 +767,11 @@ impl Machine {
             self.fault = Fault::BadSentinel;
             return Resolve::Bad;
         }
+        let hash = keccak(code);
+        if full_len > CODE_WINDOW && self.seal_code_tail(addr, code).is_err() {
+            self.fault = Fault::Resource;
+            return Resolve::Bad;
+        }
         let codes = unsafe { &mut *self.codes };
         let slot = match codes.meta.iter().position(|m| !m.used) {
             Some(i) => i,
@@ -712,13 +780,23 @@ impl Machine {
                 return Resolve::Bad;
             }
         };
-        codes.buf[slot][..code.len()].copy_from_slice(code);
+        let keep = full_len.min(CODE_WINDOW);
+        codes.buf[slot][..keep].copy_from_slice(&code[..keep]);
+        let (backing, backing_len) = if full_len > CODE_WINDOW {
+            (code.as_ptr(), full_len as u32)
+        } else {
+            (core::ptr::null(), 0)
+        };
         codes.meta[slot] = CodeMeta {
             used: true,
             kind,
             native,
-            len: code.len() as u16,
+            len: full_len as u16,
+            win: 0,
             addr: *addr,
+            hash,
+            backing,
+            backing_len,
         };
         if kind == 2 {
             Resolve::Sentinel(native)
@@ -797,7 +875,11 @@ impl Machine {
 
     fn load_plain(&mut self, addr: &[u8; 20], slot: &[u8; 32]) -> Result<[u8; 32], ()> {
         let key = storage::map_key(addr, slot);
-        if let Some(v) = self.cache_get(&key) {
+        self.load_keyed(&key, addr, slot)
+    }
+
+    fn load_keyed(&mut self, key: &[u8; 32], addr: &[u8; 20], slot: &[u8; 32]) -> Result<[u8; 32], ()> {
+        if let Some(v) = self.cache_get(key) {
             return Ok(v);
         }
         let mut rec = [0u8; RECORD_SEALED + 8];
@@ -808,29 +890,61 @@ impl Machine {
         } else if rc != 0 {
             return Err(());
         } else {
-            storage::open(self.enc_key.as_ref(), &key, addr, slot, &rec[..got as usize])?
+            storage::open(self.enc_key.as_ref(), key, addr, slot, &rec[..got as usize])?
         };
-        self.cache_put(key, plain);
+        self.cache_put(*key, plain);
         Ok(plain)
     }
 
     fn store_plain(&mut self, addr: &[u8; 20], slot: &[u8; 32], val: &[u8; 32]) -> Result<(), ()> {
         let key = storage::map_key(addr, slot);
-        let prev = self.load_plain(addr, slot)?;
-        // load_plain cached `prev`. Journal the original once.
-        let level = self.depth - 1;
-        if !journal_store(&mut self.store_j[level], &key, &prev, addr, slot) {
-            self.fault = Fault::Resource;
-            return Err(());
+        self.store_keyed(&key, addr, slot, val, true)
+    }
+
+    fn store_keyed(
+        &mut self,
+        key: &[u8; 32],
+        addr: &[u8; 20],
+        slot: &[u8; 32],
+        val: &[u8; 32],
+        journal: bool,
+    ) -> Result<(), ()> {
+        let prev = self.load_keyed(key, addr, slot)?;
+        if journal {
+            if self.depth == 0 {
+                return Err(());
+            }
+            let level = self.depth - 1;
+            if !journal_store(&mut self.store_j[level], key, &prev, addr, slot) {
+                self.fault = Fault::Resource;
+                return Err(());
+            }
         }
-        self.cache_put(key, *val);
+        self.cache_put(*key, *val);
         let mut rec = [0u8; RECORD_SEALED];
-        let n = storage::seal(self.enc_key.as_ref(), &key, addr, slot, val, &mut rec)?;
+        let n = storage::seal(self.enc_key.as_ref(), key, addr, slot, val, &mut rec)?;
         let rc = (self.write)(self.ext, key.as_ptr(), rec.as_ptr(), n as u32);
-        if rc != 0 {
-            Err(())
-        } else {
-            Ok(())
+        if rc != 0 { Err(()) } else { Ok(()) }
+    }
+
+    fn seal_code_tail(&mut self, addr: &[u8; 20], full: &[u8]) -> Result<(), ()> {
+        let mut off = CODE_WINDOW;
+        while off < full.len() {
+            let mut page = [0u8; 32];
+            let n = (full.len() - off).min(32);
+            page[..n].copy_from_slice(&full[off..off + n]);
+            let index = (off / 32) as u32;
+            let key = storage::code_key(addr, index);
+            let slot = storage::page_slot(b"evm.code.v1", index);
+            self.store_keyed(&key, addr, &slot, &page, false)?;
+            off += 32;
+        }
+        Ok(())
+    }
+
+    fn release_scratch(&mut self, level: usize) {
+        if self.scratch_busy && self.scratch_level == level {
+            self.scratch_busy = false;
         }
     }
 
@@ -1045,10 +1159,143 @@ extern "C" {
     fn evm_exec(frame: *mut EvmFrame, host: *const EvmHost) -> u32;
     fn evm_resume(frame: *mut EvmFrame, host: *const EvmHost) -> u32;
     static evm_yield: [YieldSlot; MAX_DEPTH];
+    static mut evm_succ: u32;
+    static mut evm_stream: u32;
+    static mut evm_jumpmap: u32;
+    static mut evm_paged: u32;
+    static evm_thr_table: [u32; 256];
+}
+
+#[cfg(target_arch = "arm")]
+static mut THREAD_BUF: [u32; THREAD_BYTES / 4] = [0; THREAD_BYTES / 4];
+
+pub type AotLookup = fn(&[u8; 32]) -> Option<(*const u32, *const u32)>;
+
+static mut AOT_LOOKUP: Option<AotLookup> = None;
+static mut CODE_SRC: *const u8 = core::ptr::null();
+static mut CODE_SRC_LEN: usize = 0;
+
+/// The fetch callback sets this to the stable bytes it copied from.
+pub fn set_code_source(ptr: *const u8, len: usize) {
+    unsafe {
+        CODE_SRC = ptr;
+        CODE_SRC_LEN = len;
+    }
+}
+
+fn take_code_source() -> Option<(*const u8, usize)> {
+    unsafe {
+        let ptr = CODE_SRC;
+        let len = CODE_SRC_LEN;
+        CODE_SRC = core::ptr::null();
+        CODE_SRC_LEN = 0;
+        if ptr.is_null() || len == 0 {
+            None
+        } else {
+            Some((ptr, len))
+        }
+    }
+}
+
+/// Flash streams produced by the firmware build. Absent on the host.
+pub fn set_aot_lookup(lookup: AotLookup) {
+    unsafe { AOT_LOOKUP = Some(lookup) }
 }
 
 #[cfg(target_arch = "arm")]
 impl Machine {
+    fn bind_image(&mut self, slot: usize, level: usize) {
+        let meta = unsafe { (*self.codes).meta[slot] };
+        let paged = meta.len as usize > CODE_WINDOW;
+        unsafe {
+            core::ptr::write_volatile(&mut evm_paged, if paged { 1 } else { 0 });
+            core::ptr::write_volatile(&mut evm_stream, 0);
+            core::ptr::write_volatile(&mut evm_jumpmap, 0);
+        }
+        if paged {
+            if let Some(full) = self.full_code(slot) {
+                let mut bits = [0u8; JUMPDEST_BYTES];
+                thread::mark_jumpdests(full, &mut bits);
+                let n = full.len().div_ceil(8).min(JUMPDEST_BYTES);
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        bits.as_ptr(),
+                        (*self.pool).jumpdest[level].as_mut_ptr(),
+                        n,
+                    );
+                }
+            }
+        }
+        if meta.kind != 1 || meta.len == 0 || self.trace_on {
+            return;
+        }
+        if let Some(full) = self.full_code(slot) {
+            if thread::is_sentinel(full) {
+                return;
+            }
+        }
+        if let Some(lookup) = unsafe { AOT_LOOKUP } {
+            if let Some((stream, map)) = lookup(&meta.hash) {
+                unsafe {
+                    core::ptr::write_volatile(&mut evm_stream, stream as u32);
+                    core::ptr::write_volatile(&mut evm_jumpmap, map as u32);
+                }
+                return;
+            }
+        }
+        if self.scratch_busy {
+            return;
+        }
+        let Some((ptr, len)) = self.full_code(slot).map(|full| (full.as_ptr(), full.len())) else {
+            return;
+        };
+        let full = unsafe { core::slice::from_raw_parts(ptr, len) };
+        if !thread::fits(full) {
+            return;
+        }
+        if self.materialize(full) {
+            self.scratch_busy = true;
+            self.scratch_level = level;
+        }
+    }
+
+    fn materialize(&mut self, code: &[u8]) -> bool {
+        let n = thread::count(code);
+        let stream_bytes = n * 4;
+        let map_bytes = code.len() * 4;
+        if stream_bytes + map_bytes > THREAD_BYTES || n == 0 {
+            return false;
+        }
+        unsafe {
+            let buf = THREAD_BUF.as_mut_ptr() as *mut u8;
+            let stream = buf as *mut u32;
+            let map = buf.add(stream_bytes) as *mut u32;
+            core::ptr::write_bytes(map, 0, code.len());
+            let mut pc = 0usize;
+            let mut i = 0usize;
+            while pc < code.len() {
+                let op = code[pc];
+                let handler = evm_thr_table[op as usize];
+                stream.add(i).write(handler);
+                map.add(pc).write(stream.add(i) as u32);
+                i += 1;
+                let step = if (0x60..=0x7f).contains(&op) {
+                    1 + (op - 0x5f) as usize
+                } else {
+                    1
+                };
+                let next = pc + step;
+                if next <= pc || next > code.len() {
+                    break;
+                }
+                pc = next;
+            }
+            core::ptr::write_volatile(&mut evm_stream, stream as u32);
+            core::ptr::write_volatile(&mut evm_jumpmap, map as u32);
+        }
+        true
+    }
+
     fn deepest_pending(&self) -> Option<usize> {
         (0..MAX_DEPTH).rev().find(|&i| self.acts[i].used && self.acts[i].pending)
     }
@@ -1090,6 +1337,7 @@ impl Machine {
         let Some(level) = self.deepest_pending() else {
             return Inner { status: Status::Halt(ST_HOST), len: 0 };
         };
+        self.active_slot = self.code_slot[level];
         let st = unsafe {
             let pool = &mut *self.pool;
             let fp = pool.frames.as_mut_ptr().add(level);
@@ -1097,6 +1345,9 @@ impl Machine {
             self.active = fp;
             evm_resume(fp, hp)
         };
+        if st != ST_PENDING {
+            self.release_scratch(level);
+        }
         self.harvest(level, st)
     }
 
@@ -1351,13 +1602,9 @@ extern "C" fn ffi_log(user: *mut c_void, req: *const EvmLogRequest) -> i32 {
         log.topics[i].copy_from_slice(&topics[i * 32..i * 32 + 32]);
     }
     if len > 0 && !m.active.is_null() {
-        let mem = unsafe { (*m.active).memory };
         let mem_len = unsafe { (*m.active).memory_len } as usize;
         let n = core::cmp::min(len, LOG_DATA);
-        if off + n <= mem_len {
-            unsafe {
-                core::ptr::copy_nonoverlapping(mem.add(off), log.data.as_mut_ptr(), n);
-            }
+        if off + n <= mem_len && m.read_mem(off, &mut log.data[..n]) == 0 {
             log.data_len = n;
         }
     }
@@ -1365,6 +1612,34 @@ extern "C" fn ffi_log(user: *mut c_void, req: *const EvmLogRequest) -> i32 {
     m.logs[i] = log;
     m.log_len += 1;
     0
+}
+
+#[no_mangle]
+pub extern "C" fn evm_on_page(user: *mut c_void, op: u32, a: u32, b: u32, extra: *mut u8) -> i32 {
+    if user.is_null() {
+        return -1;
+    }
+    let m = unsafe { &mut *(user as *mut Machine) };
+    match op {
+        1 => m.ensure_code(a, b),
+        2 => {
+            if extra.is_null() && b != 0 {
+                return -1;
+            }
+            let dst = unsafe { core::slice::from_raw_parts_mut(extra, b as usize) };
+            m.read_mem(a as usize, dst)
+        }
+        3 => {
+            if extra.is_null() && b != 0 {
+                return -1;
+            }
+            let src = unsafe { core::slice::from_raw_parts(extra, b as usize) };
+            m.write_mem(a as usize, src)
+        }
+        4 => 0,
+        5 => m.copy_code_into(a as usize, b as usize, extra as usize),
+        _ => -1,
+    }
 }
 
 extern "C" fn ffi_trace(user: *mut c_void, pc: u32, op: u32) {
@@ -1390,11 +1665,7 @@ impl Machine {
             return self.empty_hash;
         }
         match self.ensure_cached(addr) {
-            Some(i) => {
-                let len = unsafe { (*self.codes).meta[i].len as usize };
-                let code = unsafe { &(&(*self.codes).buf[i])[..len] };
-                keccak(code)
-            }
+            Some(i) => unsafe { (*self.codes).meta[i].hash },
             None => [0u8; 32],
         }
     }
@@ -1406,12 +1677,164 @@ impl Machine {
         }
         let Some(i) = self.ensure_cached(addr) else { return };
         let len = unsafe { (*self.codes).meta[i].len as usize };
-        let code = unsafe { &(&(*self.codes).buf[i])[..len] };
-        if offset >= code.len() {
+        if offset >= len {
             return;
         }
-        let n = core::cmp::min(dst.len(), code.len() - offset);
-        dst[..n].copy_from_slice(&code[offset..offset + n]);
+        let n = core::cmp::min(dst.len(), len - offset);
+        if let Some(full) = self.full_code(i) {
+            dst[..n].copy_from_slice(&full[offset..offset + n]);
+            return;
+        }
+        let mut filled = 0;
+        while filled < n {
+            let at = offset + filled;
+            let index = (at / 32) as u32;
+            let within = at % 32;
+            let take = (32 - within).min(n - filled);
+            let page = self.code_page(i, index);
+            dst[filled..filled + take].copy_from_slice(&page[within..within + take]);
+            filled += take;
+        }
+    }
+
+    fn full_code(&self, slot: usize) -> Option<&[u8]> {
+        let meta = unsafe { &(*self.codes).meta[slot] };
+        let len = meta.len as usize;
+        if !meta.backing.is_null() && meta.backing_len as usize >= len && len > 0 {
+            return Some(unsafe { core::slice::from_raw_parts(meta.backing, len) });
+        }
+        if len <= CODE_WINDOW {
+            return Some(unsafe { &(&(*self.codes).buf[slot])[..len] });
+        }
+        None
+    }
+
+    fn mem_addr(&self) -> [u8; 20] {
+        if self.active.is_null() {
+            [0u8; 20]
+        } else {
+            unsafe { (*self.active).address }
+        }
+    }
+
+    fn read_mem(&mut self, offset: usize, dst: &mut [u8]) -> i32 {
+        if self.active.is_null() {
+            return -1;
+        }
+        let mem = unsafe { (*self.active).memory };
+        let addr = self.mem_addr();
+        let mut i = 0;
+        while i < dst.len() {
+            let at = offset + i;
+            if at < MEM_BYTES {
+                let n = (MEM_BYTES - at).min(dst.len() - i);
+                unsafe { core::ptr::copy_nonoverlapping(mem.add(at), dst[i..].as_mut_ptr(), n) };
+                i += n;
+                continue;
+            }
+            let index = (at / 32) as u32;
+            let within = at % 32;
+            let n = (32 - within).min(dst.len() - i);
+            let key = storage::mem_key(&addr, index);
+            let slot = storage::page_slot(b"evm.mem.v1", index);
+            let page = self.load_keyed(&key, &addr, &slot).unwrap_or([0u8; 32]);
+            dst[i..i + n].copy_from_slice(&page[within..within + n]);
+            i += n;
+        }
+        0
+    }
+
+    fn write_mem(&mut self, offset: usize, src: &[u8]) -> i32 {
+        if self.active.is_null() {
+            return -1;
+        }
+        let mem = unsafe { (*self.active).memory };
+        let addr = self.mem_addr();
+        let mut i = 0;
+        while i < src.len() {
+            let at = offset + i;
+            if at < MEM_BYTES {
+                let n = (MEM_BYTES - at).min(src.len() - i);
+                unsafe { core::ptr::copy_nonoverlapping(src[i..].as_ptr(), mem.add(at), n) };
+                i += n;
+                continue;
+            }
+            let index = (at / 32) as u32;
+            let within = at % 32;
+            let n = (32 - within).min(src.len() - i);
+            let key = storage::mem_key(&addr, index);
+            let slot = storage::page_slot(b"evm.mem.v1", index);
+            let mut page = self.load_keyed(&key, &addr, &slot).unwrap_or([0u8; 32]);
+            page[within..within + n].copy_from_slice(&src[i..i + n]);
+            if self.store_keyed(&key, &addr, &slot, &page, true).is_err() {
+                return -1;
+            }
+            i += n;
+        }
+        0
+    }
+
+    fn ensure_code(&mut self, pc: u32, span: u32) -> i32 {
+        let slot = self.active_slot;
+        let meta = unsafe { (*self.codes).meta[slot] };
+        let len = meta.len as usize;
+        if len == 0 {
+            return 0;
+        }
+        let win = meta.win as usize;
+        let pc = pc as usize;
+        let end = pc.saturating_add(span as usize);
+        if pc >= win && end <= win.saturating_add(CODE_WINDOW) {
+            return 0;
+        }
+        let new_win = page::window_base(pc, span as usize, len);
+        if !meta.backing.is_null() && meta.backing_len as usize >= len {
+            let full = unsafe { core::slice::from_raw_parts(meta.backing, len) };
+            let buf = unsafe { &mut (*self.codes).buf[slot] };
+            page::fill_window(full, new_win, buf);
+        } else {
+            let mut off = new_win;
+            unsafe { (*self.codes).buf[slot].fill(0) };
+            while off < new_win + CODE_WINDOW && off < len {
+                let index = (off / 32) as u32;
+                let word = self.code_page(slot, index);
+                let dest = off - new_win;
+                let n = (len - off).min(32).min(CODE_WINDOW - dest);
+                unsafe {
+                    (&mut (*self.codes).buf[slot])[dest..dest + n].copy_from_slice(&word[..n]);
+                }
+                off += 32;
+            }
+        }
+        unsafe {
+            let ptr = (*self.codes).buf[slot].as_ptr().wrapping_sub(new_win);
+            (*self.active).code = ptr;
+            (*self.codes).meta[slot].win = new_win as u16;
+        }
+        0
+    }
+
+    fn copy_code_into(&mut self, code_off: usize, len: usize, mem_off: usize) -> i32 {
+        let slot = self.active_slot;
+        let addr = unsafe { (*self.codes).meta[slot].addr };
+        let mut done = 0;
+        while done < len {
+            let n = (len - done).min(32);
+            let mut tmp = [0u8; 32];
+            self.copy_code(&addr, code_off + done, &mut tmp[..n]);
+            if self.write_mem(mem_off + done, &tmp[..n]) != 0 {
+                return -1;
+            }
+            done += n;
+        }
+        0
+    }
+
+    fn code_page(&mut self, slot: usize, index: u32) -> [u8; 32] {
+        let addr = unsafe { (*self.codes).meta[slot].addr };
+        let key = storage::code_key(&addr, index);
+        let slot_word = storage::page_slot(b"evm.code.v1", index);
+        self.load_keyed(&key, &addr, &slot_word).unwrap_or([0u8; 32])
     }
 
     fn ensure_cached(&mut self, addr: &[u8; 20]) -> Option<usize> {
