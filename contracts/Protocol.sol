@@ -1,36 +1,58 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
-import "./DriverPin.sol";
+import "./ProtocolPin.sol";
 
-/// Device party of the MPC reference.
+/// Device algebra the RV32 interpreter calls.
 ///
-/// This contract holds one XOR share. The server share never enters it.
-/// Openings travel through `pipe`, a sentinel whose native is the byte pipe.
-/// A send is direction 1 and a receive is direction 0. Each call moves one
-/// 32-byte word. XOR is local. AND and OR consume one bitwise Beaver triple
-/// and fold the public `d AND e` into this share. Field multiplication is
-/// carryless multiply modulo the pin's polynomial. The DPF is the reference
-/// depth-4 mixer: a scan XORs `Eval` into every word of `ramWords()`.
-contract Driver {
+/// One XOR share lives here for the duration of a call. The server share never
+/// does. A Beaver product opens two masks on `pipe` (direction 1 sends, direction
+/// 0 receives) and folds `d AND e` into this share. Field multiplication and the
+/// depth-4 DPF stay in this contract; the interpreter does not reimplement them.
+contract Protocol {
     uint256 constant M128 = (uint256(1) << 128) - 1;
     uint256 constant MIX = 0x9E3779B97F4A7C15;
     uint256 constant NOISE = 0xA5A5A5A5A5A5A5A5;
 
     /// Tag when `keccak256` of the committed guest matches the pin. Zero otherwise.
     function pinned() external pure returns (uint256) {
-        if (keccak256(DriverPin.guest()) != DriverPin.pin()) return 0;
-        if (DriverPin.ramWords() == 0 || DriverPin.irreducible() == 0) return 0;
-        return DriverPin.tag();
+        if (keccak256(ProtocolPin.guest()) != ProtocolPin.pin()) return 0;
+        if (ProtocolPin.ramWords() == 0 || ProtocolPin.irreducible() == 0) return 0;
+        return ProtocolPin.tag();
     }
 
     function tripleBase() external pure returns (uint256) {
-        return DriverPin.tripleSlot();
+        return ProtocolPin.tripleSlot();
+    }
+
+    function xorShare(uint256 x, uint256 y) external pure returns (uint256) {
+        return x ^ y;
+    }
+
+    /// Send this party's masked word, receive the other party's, and XOR them.
+    function openWord(address pipe, uint256 session, uint256 mine) public returns (uint256) {
+        exchange(pipe, 1, session, mine);
+        return mine ^ exchange(pipe, 0, session, 0);
+    }
+
+    /// Bitwise Beaver product of two device shares. One triple, two openings.
+    function beaverAnd(
+        address pipe,
+        uint256 session,
+        uint256 x,
+        uint256 y,
+        uint256 a,
+        uint256 b,
+        uint256 c
+    ) external returns (uint256) {
+        uint256 d = openWord(pipe, session, x ^ a);
+        uint256 e = openWord(pipe, session, y ^ b);
+        return c ^ (d & b) ^ (e & a) ^ (d & e);
     }
 
     /// Carryless product in `GF(2^256)`.
     function fieldMul(uint256 x, uint256 y) external pure returns (uint256 z) {
-        uint256 irr = DriverPin.irreducible();
+        uint256 irr = ProtocolPin.irreducible();
         uint256 a = x;
         uint256 b = y;
         for (uint256 i = 0; i < 256; i++) {
@@ -42,8 +64,7 @@ contract Driver {
         }
     }
 
-    /// Clear-index Floram write. Every word is visited. The indexed word is
-    /// XORed with `payload`; the others are XORed with zero.
+    /// Clear-index Floram write. Every word is visited.
     function scan(
         uint256 w0,
         uint256 w1,
@@ -52,7 +73,7 @@ contract Driver {
         uint256 index,
         uint256 payload
     ) external pure returns (uint256 word, uint256 touched) {
-        uint256 n = DriverPin.ramWords();
+        uint256 n = ProtocolPin.ramWords();
         require(n <= 4 && index < n);
         uint256[4] memory w;
         w[0] = w0;
@@ -67,40 +88,6 @@ contract Driver {
         word = w[index];
     }
 
-    /// One RV32 R-type on device shares of `rs1` and `rs2`.
-    ///
-    /// `funct3` 4 is XOR. `funct3` 6 is OR, which is `x XOR y XOR (x AND y)`.
-    /// `funct3` 7 is AND. `rd` 0 returns the zero share. AND and OR each open
-    /// two masks on the pipe.
-    function step(
-        address pipe,
-        uint256 session,
-        uint256 insn,
-        uint256 rs1,
-        uint256 rs2,
-        uint256 a,
-        uint256 b,
-        uint256 c
-    ) external returns (uint256) {
-        uint256 opcode = insn & 0x7f;
-        uint256 rd = (insn >> 7) & 0x1f;
-        uint256 funct3 = (insn >> 12) & 7;
-        uint256 funct7 = (insn >> 25) & 0x7f;
-        require(opcode == 0x33 && funct7 == 0);
-        if (rd == 0) return 0;
-        if (funct3 == 4) return rs1 ^ rs2;
-        if (funct3 == 6) {
-            uint256 both = beaverAnd(pipe, session, rs1, rs2, a, b, c);
-            return rs1 ^ rs2 ^ both;
-        }
-        require(funct3 == 7);
-        return beaverAnd(pipe, session, rs1, rs2, a, b, c);
-    }
-
-    /// Device DPF key at domain point `x`. `seed` and each correction are the
-    /// low 128 bits, as integers (the reference's little-endian `u128`).
-    /// `advice` packs the control bit in bit 0 and, for level `i`, `t_l` in
-    /// bit `1 + 2i` and `t_r` in bit `2 + 2i`. `last` is the raw leaf word.
     function evalAt(
         uint256 seed,
         uint256 cw0,
@@ -114,7 +101,6 @@ contract Driver {
         return evalKey(seed, cw0, cw1, cw2, cw3, advice, last, x);
     }
 
-    /// XOR of `Eval` at `0 .. ramWords()`. The loop touches every pinned word.
     function dpfScan(
         uint256 seed,
         uint256 cw0,
@@ -124,31 +110,11 @@ contract Driver {
         uint256 advice,
         uint256 last
     ) external pure returns (uint256 acc, uint256 touched) {
-        uint256 n = DriverPin.ramWords();
+        uint256 n = ProtocolPin.ramWords();
         for (uint256 i = 0; i < n; i++) {
             touched += 1;
             acc ^= evalKey(seed, cw0, cw1, cw2, cw3, advice, last, i);
         }
-    }
-
-    function beaverAnd(
-        address pipe,
-        uint256 session,
-        uint256 x,
-        uint256 y,
-        uint256 a,
-        uint256 b,
-        uint256 c
-    ) internal returns (uint256) {
-        uint256 d = openWord(pipe, session, x ^ a);
-        uint256 e = openWord(pipe, session, y ^ b);
-        return c ^ (d & b) ^ (e & a) ^ (d & e);
-    }
-
-    /// Send this party's masked word, receive the other party's, and XOR them.
-    function openWord(address pipe, uint256 session, uint256 mine) internal returns (uint256) {
-        exchange(pipe, 1, session, mine);
-        return mine ^ exchange(pipe, 0, session, 0);
     }
 
     function exchange(address pipe, uint256 dir, uint256 session, uint256 word) internal returns (uint256 reply) {

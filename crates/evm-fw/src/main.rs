@@ -35,10 +35,12 @@ mod fw {
     const RAW_ADDR: [u8; 20] = raw_addr(1);
     const CUSTOM_ADDR: [u8; 20] = raw_addr(2);
     const PIPE_ADDR: [u8; 20] = raw_addr(3);
-    const DRIVER_ADDR: [u8; 20] = raw_addr(4);
+    const PROTO_ADDR: [u8; 20] = raw_addr(4);
+    const RV_ADDR: [u8; 20] = raw_addr(5);
     /// Native id 2. The contract calls this sentinel to move one pipe frame.
     const PIPE_CODE: [u8; 8] = [0xFE, b'S', b'N', b'T', 0x00, 0x00, 0x00, 0x02];
-    const DRIVER_CODE: &[u8] = include_bytes!("../../../fixtures/Driver.bin");
+    const PROTO_CODE: &[u8] = include_bytes!("../../../fixtures/Protocol.bin");
+    const RV_CODE: &[u8] = include_bytes!("../../../fixtures/Rv.bin");
     const SHA256_EMPTY: [u8; 32] = [
         0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9,
         0x24, 0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52,
@@ -97,7 +99,7 @@ mod fw {
     }
 
     struct World {
-        codes: [CodeEnt; 14],
+        codes: [CodeEnt; 16],
         store: [StoreEnt; 40],
         reads: u32,
         bad_proof: bool,
@@ -105,7 +107,7 @@ mod fw {
 
     impl World {
         const EMPTY: Self = Self {
-            codes: [CodeEnt::EMPTY; 14],
+            codes: [CodeEnt::EMPTY; 16],
             store: [StoreEnt::EMPTY; 40],
             reads: 0,
             bad_proof: false,
@@ -739,7 +741,12 @@ mod fw {
 
     fn drive(m: &mut Machine, sig: &str, words: &[[u8; 32]]) -> Outcome {
         let cd = calldata(sig, words);
-        m.transact(&alice(), &DRIVER_ADDR, Word::ZERO, cd.as_slice(), false)
+        m.transact(&alice(), &PROTO_ADDR, Word::ZERO, cd.as_slice(), false)
+    }
+
+    fn rv_drive(m: &mut Machine, sig: &str, words: &[[u8; 32]]) -> Outcome {
+        let cd = calldata(sig, words);
+        m.transact(&alice(), &RV_ADDR, Word::ZERO, cd.as_slice(), false)
     }
 
     fn link() -> &'static mut evm_pipe::Duplex<512> {
@@ -757,36 +764,497 @@ mod fw {
         Ok(())
     }
 
-    /// Device driver: pin, local XOR, Beaver AND over the pipe, field
-    /// reduction, the clear-index scan, and the DPF.
+    const RV_BEGIN: &str = "begin(address,address,uint256,uint256,uint256,uint256,uint256)";
+    const RV_FEED: &str = "feed(address,address,uint256,uint256,uint256,uint256)";
+
+    struct Ex {
+        n: u8,
+        send: [u32; 4],
+        reply: [u32; 4],
+    }
+
+    struct Trip {
+        rd: u32,
+        pc: u32,
+        done: u32,
+    }
+
+    fn ex_new() -> Ex {
+        Ex { n: 0, send: [0; 4], reply: [0; 4] }
+    }
+
+    fn ex_push(e: &mut Ex, send: u32, reply: u32) {
+        e.send[e.n as usize] = send;
+        e.reply[e.n as usize] = reply;
+        e.n += 1;
+    }
+
+    /// All-ones device triple, zero server triple. Returns `(device, server)` product.
+    fn beaver(xd: u32, xs: u32, yd: u32, ys: u32, e: &mut Ex) -> (u32, u32) {
+        let sd = xd ^ 0xffff_ffff;
+        let se = yd ^ 0xffff_ffff;
+        ex_push(e, sd, xs);
+        ex_push(e, se, ys);
+        let od = sd ^ xs;
+        let oe = se ^ ys;
+        let out = 0xffff_ffff ^ od ^ oe ^ (od & oe);
+        (out, 0)
+    }
+
+    fn bit(w: u32, i: u32) -> u32 {
+        (w >> i) & 1
+    }
+
+    fn enc_r(f7: u32, rs2: u32, rs1: u32, f3: u32, rd: u32, op: u32) -> u32 {
+        (f7 << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | op
+    }
+
+    fn enc_i(imm: i32, rs1: u32, f3: u32, rd: u32, op: u32) -> u32 {
+        let imm = (imm as u32) & 0xfff;
+        (imm << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | op
+    }
+
+    fn enc_b(imm: i32, rs2: u32, rs1: u32, f3: u32) -> u32 {
+        let imm = imm as u32;
+        let b12 = (imm >> 12) & 1;
+        let b10_5 = (imm >> 5) & 0x3f;
+        let b4_1 = (imm >> 1) & 0xf;
+        let b11 = (imm >> 11) & 1;
+        (b12 << 31) | (b10_5 << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (b4_1 << 8) | (b11 << 7) | 0x63
+    }
+
+    fn enc_u(imm20: u32, rd: u32, op: u32) -> u32 {
+        (imm20 << 12) | (rd << 7) | op
+    }
+
+    fn enc_j(imm: i32, rd: u32) -> u32 {
+        let imm = imm as u32;
+        let b20 = (imm >> 20) & 1;
+        let b10_1 = (imm >> 1) & 0x3ff;
+        let b11 = (imm >> 11) & 1;
+        let b19_12 = (imm >> 12) & 0xff;
+        (b20 << 31) | (b10_1 << 21) | (b11 << 20) | (b19_12 << 12) | (rd << 7) | 0x6f
+    }
+
+    fn imm_b(inst: u32) -> u32 {
+        let imm = ((inst & 0x8000_0000) >> 19) | ((inst & 0x80) << 4) | ((inst >> 20) & 0x7e0) | ((inst >> 7) & 0x1e);
+        ((imm as i32) << 19 >> 19) as u32
+    }
+
+    fn begin_words(pc: u32, insn: u32, rs1: u32, rs2: u32) -> [[u8; 32]; 7] {
+        [
+            word::address_word(&PROTO_ADDR).0,
+            word::address_word(&PIPE_ADDR).0,
+            word_u(7).0,
+            word_u(pc as u64).0,
+            word_u(insn as u64).0,
+            word_u(rs1 as u64).0,
+            word_u(rs2 as u64).0,
+        ]
+    }
+
+    fn feed_words() -> [[u8; 32]; 6] {
+        [
+            word::address_word(&PROTO_ADDR).0,
+            word::address_word(&PIPE_ADDR).0,
+            word_u(7).0,
+            word_u(0xffff_ffff).0,
+            word_u(0xffff_ffff).0,
+            word_u(0xffff_ffff).0,
+        ]
+    }
+
+    fn low32(w: &[u8]) -> Result<u32, &'static str> {
+        if w.len() != 32 || w[..28].iter().any(|b| *b != 0) {
+            return Err("rv-wide");
+        }
+        Ok(u32::from_be_bytes([w[28], w[29], w[30], w[31]]))
+    }
+
+    fn trip_of(o: &Outcome) -> Result<Trip, &'static str> {
+        if o.status != Status::Success || o.output_len != 96 {
+            dump("rv-call", o);
+            return Err("rv-call");
+        }
+        Ok(Trip {
+            rd: low32(&o.output[0..32])?,
+            pc: low32(&o.output[32..64])?,
+            done: low32(&o.output[64..96])?,
+        })
+    }
+
+    fn check_trip(tag: &'static str, t: &Trip, rd: u32, pc: u32, done: u32) -> Result<(), &'static str> {
+        if t.rd != rd || t.pc != pc || t.done != done {
+            let _ = hprintln!("{} rd {:x} pc {:x} done {} want {:x} {:x} {}", tag, t.rd, t.pc, t.done, rd, pc, done);
+            return Err(tag);
+        }
+        Ok(())
+    }
+
+    fn take_frame(expect: u32) -> Result<(), &'static str> {
+        let mut session = 0u32;
+        let mut out = [0u8; 32];
+        let mut len = 0u32;
+        let rc = link().server_recv(&mut session, &mut out, &mut len);
+        let want = word_u(expect as u64).0;
+        if rc != evm_pipe::OK || session != 7 || len != 32 || out != want {
+            let got = u32::from_be_bytes([out[28], out[29], out[30], out[31]]);
+            let _ = hprintln!("frame rc {} sess {} len {} got {:08x} want {:08x}", rc, session, len, got, expect);
+            return Err("rv-frame");
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn play(m: &mut Machine, begin: bool, words: &[[u8; 32]], ex: &Ex) -> Result<Trip, &'static str> {
+        link().clear();
+        for i in 0..ex.n as usize {
+            if link().server_send(7, &word_u(ex.reply[i] as u64).0) != evm_pipe::OK {
+                return Err("rv preload");
+            }
+        }
+        let o = rv_drive(m, if begin { RV_BEGIN } else { RV_FEED }, words);
+        let t = trip_of(&o)?;
+        for i in 0..ex.n as usize {
+            take_frame(ex.send[i])?;
+        }
+        let mut session = 0u32;
+        let mut buf = [0u8; 32];
+        let mut len = 0u32;
+        if link().server_recv(&mut session, &mut buf, &mut len) != evm_pipe::PENDING {
+            return Err("rv-pipe");
+        }
+        Ok(t)
+    }
+
+    fn local(m: &mut Machine, tag: &'static str, pc: u32, insn: u32, rs1: u32, rs2: u32, rd: u32, npc: u32) -> Result<(), &'static str> {
+        let words = begin_words(pc, insn, rs1, rs2);
+        let t = play(m, true, &words, &ex_new())?;
+        check_trip(tag, &t, rd, npc, 1)
+    }
+
+    /// One ripple feed. `invert_y` is set for every kind except ADD.
+    fn ripple_bit(xd: u32, xs: u32, yd: u32, ys: u32, i: u32, cin_d: &mut u32, cin_s: &mut u32, acc_d: &mut u32, acc_s: &mut u32, invert_y: bool, e: &mut Ex) {
+        let xb = bit(xd, i);
+        let xsb = bit(xs, i);
+        let mut yb = bit(yd, i);
+        let ysb = bit(ys, i);
+        if invert_y {
+            yb ^= 1;
+        }
+        let anded = beaver(xb ^ *cin_d, xsb ^ *cin_s, yb ^ *cin_d, ysb ^ *cin_s, e);
+        *acc_d |= ((xb ^ yb ^ *cin_d) & 1) << i;
+        *acc_s |= ((xsb ^ ysb ^ *cin_s) & 1) << i;
+        let cd = *cin_d;
+        let cs = *cin_s;
+        *cin_d = (anded.0 ^ cd) & 1;
+        *cin_s = (anded.1 ^ cs) & 1;
+    }
+
+    fn run_ripple(
+        m: &mut Machine,
+        tag: &'static str,
+        pc: u32,
+        insn: u32,
+        mut xd: u32,
+        xs: u32,
+        mut yd: u32,
+        ys: u32,
+        kind: u8,
+        f3: u32,
+        expect_clear: u32,
+    ) -> Result<(), &'static str> {
+        let start = begin_words(pc, insn, xd, yd);
+        let t = play(m, true, &start, &ex_new())?;
+        let next = pc.wrapping_add(4);
+        check_trip(tag, &t, 0, next, 0)?;
+        if kind == 4 || (kind == 10 && (f3 == 4 || f3 == 5)) {
+            xd ^= 0x8000_0000;
+            yd ^= 0x8000_0000;
+        }
+        let invert_y = kind != 1;
+        let mut cin_d: u32 = if kind == 1 { 0 } else { 1 };
+        let mut cin_s = 0u32;
+        let mut acc_d = 0u32;
+        let mut acc_s = 0u32;
+        let feed = feed_words();
+        for i in 0..32 {
+            let mut e = ex_new();
+            ripple_bit(xd, xs, yd, ys, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, invert_y, &mut e);
+            let (rd, npc, done) = if i < 31 {
+                (0, next, 0)
+            } else if kind == 10 {
+                let lt_d = cin_d ^ 1;
+                let lt_s = cin_s;
+                let mut pred_d = lt_d;
+                let pred_s = lt_s;
+                if f3 == 5 || f3 == 7 {
+                    pred_d ^= 1;
+                }
+                ex_push(&mut e, pred_d, pred_s);
+                let opened = (pred_d ^ pred_s) & 1;
+                let imm = imm_b(insn);
+                let target = if opened == 1 { pc.wrapping_add(imm) } else { next };
+                ex_push(&mut e, target, 0);
+                (0, target, 1)
+            } else if kind == 3 || kind == 4 {
+                (cin_d ^ 1, next, 1)
+            } else {
+                (acc_d, next, 1)
+            };
+            let t = play(m, false, &feed, &e)?;
+            check_trip(tag, &t, rd, npc, done)?;
+        }
+        let (got_d, got_s) = if kind == 3 || kind == 4 {
+            (cin_d ^ 1, cin_s)
+        } else {
+            (acc_d, acc_s)
+        };
+        if kind != 10 && got_d ^ got_s != expect_clear {
+            let _ = hprintln!("{} open {:x} want {:x}", tag, got_d ^ got_s, expect_clear);
+            return Err(tag);
+        }
+        Ok(())
+    }
+
+    fn run_mul(m: &mut Machine, tag: &'static str, xd: u32, xs: u32, yd: u32, ys: u32, expect: u32) -> Result<(), &'static str> {
+        let insn = enc_r(1, 2, 1, 0, 1, 0x33);
+        let start = begin_words(0, insn, xd, yd);
+        let t = play(m, true, &start, &ex_new())?;
+        check_trip(tag, &t, 0, 4, 0)?;
+        let feed = feed_words();
+        let mut acc_d = 0u32;
+        let mut acc_s = 0u32;
+        for idx in 0..32 {
+            let mut e = ex_new();
+            let mask_d = if bit(yd, idx) == 1 { 0xffff_ffff } else { 0 };
+            let mask_s = if bit(ys, idx) == 1 { 0xffff_ffff } else { 0 };
+            let shifted_d = xd << idx;
+            let shifted_s = xs << idx;
+            let term = beaver(shifted_d, shifted_s, mask_d, mask_s, &mut e);
+            let t = play(m, false, &feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+            let term_d = term.0;
+            let term_s = term.1;
+            let mut cin_d = 0u32;
+            let mut cin_s = 0u32;
+            let mut aux_d = 0u32;
+            let mut aux_s = 0u32;
+            for bit_i in 0..32 {
+                let mut e = ex_new();
+                ripple_bit(acc_d, acc_s, term_d, term_s, bit_i, &mut cin_d, &mut cin_s, &mut aux_d, &mut aux_s, false, &mut e);
+                let last = idx == 31 && bit_i == 31;
+                let rd = if last { aux_d } else { 0 };
+                let done = if last { 1 } else { 0 };
+                let t = play(m, false, &feed, &e)?;
+                check_trip(tag, &t, rd, 4, done)?;
+            }
+            acc_d = aux_d;
+            acc_s = aux_s;
+        }
+        if acc_d ^ acc_s != expect {
+            let _ = hprintln!("{} open {:x} want {:x}", tag, acc_d ^ acc_s, expect);
+            return Err(tag);
+        }
+        Ok(())
+    }
+
+    fn run_div(m: &mut Machine, tag: &'static str, n_d: u32, n_s: u32, d_d: u32, d_s: u32, remu: bool, expect: u32) -> Result<(), &'static str> {
+        let insn = enc_r(1, 2, 1, if remu { 7 } else { 5 }, 1, 0x33);
+        let start = begin_words(0, insn, n_d, d_d);
+        let t = play(m, true, &start, &ex_new())?;
+        check_trip(tag, &t, 0, 4, 0)?;
+        let feed = feed_words();
+        let mut rem_d = 0u32;
+        let mut rem_s = 0u32;
+        let mut q_d = 0u32;
+        let mut q_s = 0u32;
+        for step in (0..32).rev() {
+            let hi_d = bit(rem_d, 31);
+            let hi_s = bit(rem_s, 31);
+            let lo_d = (rem_d << 1) | bit(n_d, step);
+            let lo_s = (rem_s << 1) | bit(n_s, step);
+            let mut diff_d = 0u32;
+            let mut diff_s = 0u32;
+            let mut cin_d = 1u32;
+            let mut cin_s = 0u32;
+            for bit_i in 0..32 {
+                let mut e = ex_new();
+                ripple_bit(lo_d, lo_s, d_d, d_s, bit_i, &mut cin_d, &mut cin_s, &mut diff_d, &mut diff_s, true, &mut e);
+                let t = play(m, false, &feed, &e)?;
+                check_trip(tag, &t, 0, 4, 0)?;
+            }
+            let mut e = ex_new();
+            let both = beaver(hi_d, hi_s, cin_d, cin_s, &mut e);
+            let ge_d = (hi_d ^ cin_d ^ (both.0 & 1)) & 1;
+            let ge_s = (hi_s ^ cin_s ^ (both.1 & 1)) & 1;
+            let t = play(m, false, &feed, &e)?;
+            check_trip(tag, &t, 0, 4, 0)?;
+            let mut e = ex_new();
+            let spread_d = if ge_d == 1 { 0xffff_ffff } else { 0 };
+            let spread_s = if ge_s == 1 { 0xffff_ffff } else { 0 };
+            let picked = beaver(lo_d ^ diff_d, lo_s ^ diff_s, spread_d, spread_s, &mut e);
+            rem_d = lo_d ^ picked.0;
+            rem_s = lo_s ^ picked.1;
+            q_d |= ge_d << step;
+            q_s |= ge_s << step;
+            let last = step == 0;
+            let (rd, done) = if last {
+                (if remu { rem_d } else { q_d }, 1)
+            } else {
+                (0, 0)
+            };
+            let t = play(m, false, &feed, &e)?;
+            check_trip(tag, &t, rd, 4, done)?;
+        }
+        let (got_d, got_s) = if remu { (rem_d, rem_s) } else { (q_d, q_s) };
+        if got_d ^ got_s != expect {
+            let _ = hprintln!("{} open {:x} want {:x}", tag, got_d ^ got_s, expect);
+            return Err(tag);
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn rv_suite(m: &mut Machine) -> Result<(), &'static str> {
+        step("rv-xor");
+        local(m, "rv-xor", 0, enc_r(0, 2, 1, 4, 1, 0x33), 0x0f, 0xf0, 0xff, 4)?;
+        step("rv-x0");
+        local(m, "rv-x0", 0, enc_r(0, 2, 1, 4, 0, 0x33), 0x0f, 0xf0, 0, 4)?;
+        step("rv-xori");
+        local(m, "rv-xori", 0, enc_i(0xf0, 1, 4, 1, 0x13), 0x0f, 0, 0xff, 4)?;
+        step("rv-ori");
+        local(m, "rv-ori", 0, enc_i(0xf0, 1, 6, 1, 0x13), 0x0f, 0, 0xff, 4)?;
+        step("rv-andi");
+        local(m, "rv-andi", 0, enc_i(0x0f, 1, 7, 1, 0x13), 0xff, 0, 0x0f, 4)?;
+        step("rv-slli");
+        local(m, "rv-slli", 0, enc_i(4, 1, 1, 1, 0x13), 1, 0, 16, 4)?;
+        step("rv-srli");
+        local(m, "rv-srli", 0, enc_i(4, 1, 5, 1, 0x13), 0xf0, 0, 0x0f, 4)?;
+        step("rv-srai");
+        local(m, "rv-srai", 0, enc_i(0x404, 1, 5, 1, 0x13), 0x8000_000f, 0, 0xf800_0000, 4)?;
+        step("rv-lui");
+        local(m, "rv-lui", 0, enc_u(0x12345, 1, 0x37), 0, 0, 0x1234_5000, 4)?;
+        step("rv-auipc");
+        local(m, "rv-auipc", 0x100, enc_u(0x10, 1, 0x17), 0, 0, 0x1_0100, 0x104)?;
+
+        step("rv-jal");
+        let jal = enc_j(8, 1);
+        let words = begin_words(16, jal, 0, 0);
+        let mut e = ex_new();
+        ex_push(&mut e, 24, 0);
+        let t = play(m, true, &words, &e)?;
+        check_trip("rv-jal", &t, 20, 24, 1)?;
+
+        step("rv-jalr");
+        let jalr = enc_i(5, 1, 0, 1, 0x67);
+        let words = begin_words(0x100, jalr, 0x211, 0);
+        let mut e = ex_new();
+        ex_push(&mut e, 0x211, 0x11);
+        ex_push(&mut e, 0x204, 0);
+        let t = play(m, true, &words, &e)?;
+        check_trip("rv-jalr", &t, 0x104, 0x204, 1)?;
+
+        step("rv-beq");
+        let beq = enc_b(8, 2, 1, 0);
+        let words = begin_words(0x40, beq, 0x10, 0x11);
+        let mut e = ex_new();
+        ex_push(&mut e, 0x01, 0x01);
+        ex_push(&mut e, 0x48, 0);
+        let t = play(m, true, &words, &e)?;
+        check_trip("rv-beq", &t, 0, 0x48, 1)?;
+
+        step("rv-bne");
+        let bne = enc_b(8, 2, 1, 1);
+        let words = begin_words(0x40, bne, 1, 2);
+        let mut e = ex_new();
+        ex_push(&mut e, 3, 0);
+        ex_push(&mut e, 0x48, 0);
+        let t = play(m, true, &words, &e)?;
+        check_trip("rv-bne", &t, 0, 0x48, 1)?;
+
+        step("rv-bad");
+        let o = rv_drive(m, RV_BEGIN, &begin_words(0, 0, 0, 0));
+        expect_status("rv-bad", &o, Status::Revert)?;
+        step("rv-divs");
+        let divs = enc_r(1, 2, 1, 4, 1, 0x33);
+        let o = rv_drive(m, RV_BEGIN, &begin_words(0, divs, 1, 1));
+        expect_status("rv-divs", &o, Status::Revert)?;
+
+        step("rv-and");
+        let insn = enc_r(0, 2, 1, 7, 1, 0x33);
+        let start = begin_words(0, insn, 0xfc, 0x0a);
+        let t = play(m, true, &start, &ex_new())?;
+        check_trip("rv-and", &t, 0, 4, 0)?;
+        let mut e = ex_new();
+        let both = beaver(0xfc, 0x03, 0x0a, 0x05, &mut e);
+        let t = play(m, false, &feed_words(), &e)?;
+        check_trip("rv-and", &t, both.0, 4, 1)?;
+        if both.0 ^ both.1 != 0x0f {
+            return Err("rv-and");
+        }
+
+        step("rv-or");
+        let insn = enc_r(0, 2, 1, 6, 1, 0x33);
+        let start = begin_words(0, insn, 0x0f ^ 0x03, 0xf0 ^ 0x05);
+        let t = play(m, true, &start, &ex_new())?;
+        check_trip("rv-or", &t, 0, 4, 0)?;
+        let mut e = ex_new();
+        let both = beaver(0x0f ^ 0x03, 0x03, 0xf0 ^ 0x05, 0x05, &mut e);
+        let rd = (0x0f ^ 0x03) ^ (0xf0 ^ 0x05) ^ both.0;
+        let t = play(m, false, &feed_words(), &e)?;
+        check_trip("rv-or", &t, rd, 4, 1)?;
+        if rd ^ (0x03 ^ 0x05 ^ both.1) != 0xff {
+            return Err("rv-or");
+        }
+
+        step("rv-add");
+        run_ripple(m, "rv-add", 0, enc_r(0, 2, 1, 0, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 1, 0, 12)?;
+        step("rv-addi");
+        run_ripple(m, "rv-addi", 0, enc_i(-1, 1, 0, 1, 0x13), 5 ^ 0x11, 0x11, 0xffff_ffff, 0, 1, 0, 4)?;
+        step("rv-sub");
+        run_ripple(m, "rv-sub", 0, enc_r(0x20, 2, 1, 0, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 2, 0, 0xffff_fffe)?;
+        step("rv-slt");
+        run_ripple(m, "rv-slt", 0, enc_r(0, 2, 1, 3, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 3, 0, 1)?;
+        step("rv-slts");
+        run_ripple(
+            m,
+            "rv-slts",
+            0,
+            enc_r(0, 2, 1, 2, 1, 0x33),
+            0xffff_ffff ^ 0x11,
+            0x11,
+            1 ^ 0x22,
+            0x22,
+            4,
+            0,
+            1,
+        )?;
+        step("rv-blt");
+        run_ripple(m, "rv-blt", 0x80, enc_b(16, 2, 1, 4), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 10, 4, 0)?;
+
+        step("rv-mul");
+        run_mul(m, "rv-mul", 6 ^ 0x03, 0x03, 7 ^ 0x05, 0x05, 42)?;
+        step("rv-divu");
+        run_div(m, "rv-divu", 20 ^ 0x09, 0x09, 3 ^ 0x06, 0x06, false, 6)?;
+        step("rv-remu");
+        run_div(m, "rv-remu", 20 ^ 0x09, 0x09, 3 ^ 0x06, 0x06, true, 2)?;
+        Ok(())
+    }
+
+    /// Protocol plus the RV32 interpreter: pin, Beaver AND, field, scan, DPF,
+    /// then secret add, multiply, divide, jumps, and immediates.
     #[inline(never)]
     fn mpc_driver(m: &mut Machine) -> Result<(), &'static str> {
         upsert(PIPE_ADDR, PIPE_CODE.as_ptr(), PIPE_CODE.len(), &[]);
-        upsert(DRIVER_ADDR, DRIVER_CODE.as_ptr(), DRIVER_CODE.len(), &[]);
+        upsert(PROTO_ADDR, PROTO_CODE.as_ptr(), PROTO_CODE.len(), &[]);
+        upsert(RV_ADDR, RV_CODE.as_ptr(), RV_CODE.len(), &[]);
         m.clear_code_cache();
 
         step("mpc-pin");
         expect_word("mpc-pin", &drive(m, "pinned()", &[]), &word_u(11))?;
         step("mpc-slot");
         expect_word("mpc-slot", &drive(m, "tripleBase()", &[]), &word_u(1))?;
-
-        let step_sig = "step(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)";
-        let mut op = [
-            word::address_word(&PIPE_ADDR).0,
-            word_u(7).0,
-            word_u(0x0031_40B3).0,
-            word_u(0x0f).0,
-            word_u(0xf0).0,
-            [0u8; 32],
-            [0u8; 32],
-            [0u8; 32],
-        ];
-        step("mpc-xor");
-        expect_word("mpc-xor", &drive(m, step_sig, &op), &word_u(0xff))?;
-
-        step("mpc-x0");
-        op[2] = word_u(0x0031_4033).0;
-        expect_word("mpc-x0", &drive(m, step_sig, &op), &word_u(0))?;
 
         step("mpc-and");
         link().clear();
@@ -796,13 +1264,20 @@ mod fw {
         if link().server_send(7, &word_u(0x5d).0) != evm_pipe::OK {
             return Err("mpc preload");
         }
-        op[2] = word_u(0x0031_70B3).0;
-        op[3] = word_u(0xa5).0;
-        op[4] = word_u(0xa5).0;
-        op[5] = word_u(0x03).0;
-        op[6] = word_u(0x0c).0;
-        op[7] = word_u(0x10).0;
-        expect_word("mpc-and", &drive(m, step_sig, &op), &word_u(0x18))?;
+        let and = [
+            word::address_word(&PIPE_ADDR).0,
+            word_u(7).0,
+            word_u(0xa5).0,
+            word_u(0xa5).0,
+            word_u(0x03).0,
+            word_u(0x0c).0,
+            word_u(0x10).0,
+        ];
+        expect_word(
+            "mpc-and",
+            &drive(m, "beaverAnd(address,uint256,uint256,uint256,uint256,uint256,uint256)", &and),
+            &word_u(0x18),
+        )?;
         pop_frame(7, &word_u(0xa6).0)?;
         pop_frame(7, &word_u(0xa9).0)?;
         let mut session = 0u32;
@@ -811,23 +1286,6 @@ mod fw {
         if link().server_recv(&mut session, &mut buf, &mut len) != evm_pipe::PENDING {
             return Err("mpc pipe idle");
         }
-
-        step("mpc-or");
-        link().clear();
-        if link().server_send(7, &word_u(0xa8).0) != evm_pipe::OK {
-            return Err("mpc preload");
-        }
-        if link().server_send(7, &word_u(0x5d).0) != evm_pipe::OK {
-            return Err("mpc preload");
-        }
-        op[2] = word_u(0x0031_60B3).0;
-        expect_word("mpc-or", &drive(m, step_sig, &op), &word_u(0x18))?;
-        pop_frame(7, &word_u(0xa6).0)?;
-        pop_frame(7, &word_u(0xa9).0)?;
-
-        step("mpc-bad");
-        op[2] = [0u8; 32];
-        expect_status("mpc-bad", &drive(m, step_sig, &op), Status::Revert)?;
 
         step("mpc-field");
         let prod = [word_u(0x13).0, word_u(0x2a).0];
@@ -896,6 +1354,7 @@ mod fw {
             &key,
         );
         expect_pair("mpc-dpf", &o, &SCAN, &word_u(4).0)?;
+        rv_suite(m)?;
         Ok(())
     }
 

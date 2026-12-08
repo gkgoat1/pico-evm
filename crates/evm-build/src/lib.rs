@@ -514,33 +514,46 @@ contract Tiny {
     }
 
     #[test]
-    fn driver_pin_matches_the_committed_library() {
-        let text = pin_library("Driver", 11, &driver_pin()).unwrap();
-        let committed = fs::read_to_string(repo_root().join("contracts/DriverPin.sol")).unwrap();
+    fn protocol_pin_matches_the_committed_library() {
+        let text = pin_library("Protocol", 11, &driver_pin()).unwrap();
+        let committed = fs::read_to_string(repo_root().join("contracts/ProtocolPin.sol")).unwrap();
         assert_eq!(text, committed);
         assert!(!text.contains("assembly"));
     }
 
     #[test]
     #[cfg(feature = "solar")]
-    fn solar_compiles_the_driver_under_the_code_cap() {
+    fn solar_compiles_protocol_and_rv_under_the_code_cap() {
         let root = repo_root();
-        let source = fs::read_to_string(root.join("contracts/Driver.sol")).unwrap();
-        let dir = std::env::temp_dir().join(format!("evm-build-driver-{}", std::process::id()));
+        let protocol = fs::read_to_string(root.join("contracts/Protocol.sol")).unwrap();
+        let rv = fs::read_to_string(root.join("contracts/Rv.sol")).unwrap();
+        assert!(!protocol.contains("assembly"));
+        assert!(!rv.contains("assembly"));
+        let dir = std::env::temp_dir().join(format!("evm-build-rv-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
+        let pin = driver_pin();
         let built = build_set(
-            &[Item {
-                name: "Driver".into(),
-                tag: 11,
-                pin: driver_pin(),
-                source: Source::Solidity(source),
-            }],
+            &[
+                Item {
+                    name: "Protocol".into(),
+                    tag: 11,
+                    pin: pin.clone(),
+                    source: Source::Solidity(protocol),
+                },
+                Item {
+                    name: "Rv".into(),
+                    tag: 12,
+                    pin,
+                    source: Source::Solidity(rv),
+                },
+            ],
             &dir,
         )
         .unwrap();
         assert!(built.blobs[0].1.len() <= MAX_CODE);
-        let committed = fs::read(root.join("fixtures/Driver.bin")).unwrap();
-        assert_eq!(built.blobs[0].1, committed);
+        assert!(built.blobs[1].1.len() <= MAX_CODE);
+        assert_eq!(built.blobs[0].1, fs::read(root.join("fixtures/Protocol.bin")).unwrap());
+        assert_eq!(built.blobs[1].1, fs::read(root.join("fixtures/Rv.bin")).unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -119,27 +119,34 @@ Addresses use `fixtures::tagged`: byte 0 is `0xE1`, byte 1 is `0x7C`, byte 19 is
 Two host crates exist so a later proof has something to extract. They do not claim equivalence.
 
 - `crates/evm-ref`. A pointer-free opcode step. No raw pointers and no `extern` function pointers, so a later Hax run has a chance. Host tests cover `PUSH1`, `ADD`, `SUB`, `MUL`, `XOR`, `JUMPI`, and a pending `SLOAD`. `model_matches_thumb` returns `None`. Matching the step to `crates/evm-fw/asm/evm.S` waits on a Thumb or EVM model. None is finalized. The public ARM models are still the HOL4 Cortex-M0 and A-profile Sail. When a model for this Thumb subset or for the EVM appears, the tests adopt it instead of growing a private semantics.
-- `crates/mpc-ref`. XOR shares, field and bitwise Beaver products, a Boyle-Gilboa-Ishai DPF, Floram read/write/stash, and an RV32IM step (`crates/mpc-ref/src/rv32.rs`) over those shares. Secret ADD uses a ripple of bitwise triples. Loads and stores scan the Floram RAM; a secret address is refused. `model_matches_evm` returns `None`. Sail RISC-V, including the Lean export used by xv6iris, is still the public model to adopt once this step stops moving. The baseline does not vendor Sail. `image_pin` is a host stand-in; the Solidity driver pins with keccak.
+- `crates/mpc-ref`. XOR shares, field and bitwise Beaver products, a Boyle-Gilboa-Ishai DPF, Floram read/write/stash, and an RV32IM step (`crates/mpc-ref/src/rv32.rs`) over those shares. Secret ADD uses a ripple of bitwise triples. Loads and stores scan the Floram RAM; a secret address is refused. `model_matches_evm` returns `None`. Sail RISC-V, including the Lean export used by xv6iris, is still the public model to adopt once this step stops moving. The baseline does not vendor Sail. `image_pin` is a host stand-in; Protocol.sol pins with keccak.
 
 `libOTe` is not a dependency of either baseline.
 
 ## 8. Solidity driver
 
-`contracts/Driver.sol` is the device party. It imports `DriverPin.sol`, which `evm-build` generates from `contracts/rv32-guest.bin` (one RV32 `xor`), tag 11, the field polynomial, a 4-word RAM bound, and triple-slot base 1. `pinned` returns the tag only when `keccak256` of those guest bytes equals the pin. The contract does not hardcode those values.
+The device party is two contracts. `contracts/Protocol.sol` is the algebra. `contracts/Rv.sol` is the RV32 interpreter and calls Protocol for each Beaver triple and each opening. Call depth is the top-level interpreter, then Protocol, then the pipe sentinel. `evm-rt` still has no pipe or MPC code.
 
-The runtime is Solar `BinRuntime`, Shanghai, checked Solidity, no `assembly`. It is 1242 bytes. The build fails above `MAX_CODE` (4096). The blob is `fixtures/Driver.bin`. It is not one of the ten solc leaves, so `fixtures/ROOT.bin` is unchanged. The QEMU suite installs it under custom verification.
+Protocol imports `ProtocolPin.sol`, which `evm-build` generates from `contracts/rv32-guest.bin` (one RV32 `xor`), tag 11, the field polynomial, a 4-word RAM bound, and triple-slot base 1. `pinned` returns the tag only when `keccak256` of those guest bytes equals the pin. Neither contract hardcodes those values.
 
-What the contract does:
+Both runtimes are Solar `BinRuntime`, Shanghai, checked Solidity, no `assembly`. Protocol is 1219 bytes. Rv is 3226 bytes. The build fails above `MAX_CODE` (4096). The blobs are `fixtures/Protocol.bin` and `fixtures/Rv.bin`. They are not among the ten solc leaves, so `fixtures/ROOT.bin` is unchanged. The QEMU suite installs both under custom verification.
 
-- XOR is local. `step` decodes an RV32 R-type: funct3 4 is XOR, funct3 6 is OR (`x XOR y XOR (x AND y)`), funct3 7 is AND. `rd` 0 stays the zero share. Anything else reverts.
-- AND and OR open the two Beaver masks on the pipe. Direction 1 sends this party's masked word. Direction 0 receives the server's. The public `d AND e` is folded into this share once. The server share is never stored here.
-- The pipe is native id 2, sentinel `FE 53 4E 54` plus that id. The native calls `evm_pipe::io_poll` on the firmware duplex. `evm-rt` still has no pipe or MPC code. A missing frame reverts the call. The suite preloads the server masks, then checks the device frames the server side receives.
-- `fieldMul` is carryless multiply modulo the pin's polynomial, a 256-step shift and XOR.
-- `scan` is the clear-index Floram write: every pinned word is visited, and the indexed word is XORed with the payload.
-- `evalAt` and `dpfScan` are the depth-4 DPF. The mixer matches `mpc-ref`'s `prg`. The scan XORs `Eval` across `ramWords()` and does not return early.
+Protocol:
 
-Secret add, multiply, and divide stay in `crates/mpc-ref`. Each bit of a secret add needs fresh triples, and an 8-word call cannot carry them. The Rust guest still has the full RV32IM step. `model_matches_evm` stays `None`.
+- `xorShare` is local. `openWord` sends this party's word (direction 1) and XORs it with the word it receives (direction 0).
+- `beaverAnd` opens `x XOR a` and `y XOR b`, then folds `d AND e` into this share. The server share is never stored here.
+- The pipe is native id 2, sentinel `FE 53 4E 54` plus that id. The native calls `evm_pipe::io_poll` on the firmware duplex. A missing frame reverts the call. The suite preloads the server masks, then checks the device frames.
+- `fieldMul` is carryless multiply modulo the pin's polynomial. `scan` is the clear-index Floram write. `evalAt` and `dpfScan` are the depth-4 DPF. The mixer matches `mpc-ref`'s `prg`. The scan does not return early.
+
+Rv keeps the running sum, carry, and bit index in its own storage. `begin` decodes one instruction. `feed` consumes one triple. An 8-word call cannot carry a multiply's triples, so a multiply is 1056 calls and an unsigned divide is 1088.
+
+- XOR, LUI, AUIPC, and the immediate XOR/OR/AND/shifts finish in `begin`. A shift touches only this party's share.
+- ADD, SUB, SLT, SLTU, AND, OR, MUL, DIVU, and REMU run to completion. Each secret op always walks all 32 bits. `slt` returns a share and does not open it.
+- JAL, JALR, and every branch open the destination. An ordered branch opens the one-bit predicate and then the chosen target. Equality branches open `rs1 XOR rs2` and then the target.
+- Signed DIV and REM revert. Their absolute-value prefix is another 165 triples on top of the unsigned loop, and that code does not fit in the remaining runtime. Unsigned restoring division is the divide this interpreter runs.
+
+`model_matches_evm` stays `None`.
 
 ## 9. What this document leaves undone
 
-Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. A full RV32IM interpreter inside the 4096-byte driver (secret add, multiply, and divide stay in the Rust guest). The yield, the duplex pipe, the DPF, Floram's stash, the RV32IM step, and the device driver are in the tree.
+Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. Loads and stores (a secret address is still refused in the Rust guest). Secret barrel shifts. Signed DIV and REM inside the 4096-byte interpreter. The yield, the duplex pipe, the DPF, Floram's stash, the RV32IM Rust guest, and the two-contract device driver are in the tree.

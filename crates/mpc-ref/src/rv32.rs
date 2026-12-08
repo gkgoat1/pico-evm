@@ -841,7 +841,7 @@ fn div_shares(
 
 /// Host stand-in for the guest image pin.
 ///
-/// The Solidity driver pins the guest image with keccak. This mixer is not
+/// Protocol.sol pins the guest image with keccak. This mixer is not
 /// keccak and is not a cryptographic hash. It only gives the host baseline a
 /// stable 32-byte fingerprint so [`accept_image`] can refuse a flipped byte.
 pub fn image_pin(image: &[u8]) -> [u8; 32] {
