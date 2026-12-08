@@ -1163,8 +1163,13 @@ dependencies = [
  "cortex-m-rt",
  "cortex-m-semihosting",
  "embedded-alloc",
+ "evm-pipe",
  "evm-rt",
 ]
+
+[[package]]
+name = "evm-pipe"
+version = "0.1.0"
 
 [[package]]
 name = "evm-ref"

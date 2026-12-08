@@ -51,6 +51,9 @@ pub enum Status {
     Halt(u32),
     BadCode,
     InsufficientBalance,
+    /// The interpreter parked at a host call. The firmware completes that call
+    /// and resumes. This does not leave `transact`.
+    Pending,
 }
 
 pub struct Outcome {
@@ -81,6 +84,9 @@ pub struct ExecPool {
     pub scratch: [[u8; SCRATCH_BYTES]; MAX_DEPTH],
     pub aux: [[u8; AUX_BYTES]; MAX_DEPTH],
     pub jumpdest: [[u8; JUMPDEST_BYTES]; MAX_DEPTH],
+    /// Live across a yield. The Rust stack frame is not.
+    pub frames: [EvmFrame; MAX_DEPTH],
+    pub hosts: [EvmHost; MAX_DEPTH],
 }
 
 pub struct CodeArena {
@@ -167,6 +173,39 @@ struct Inner {
     len: usize,
 }
 
+/// What the firmware writes before `evm_resume`. `out` points at the interpreter scratch.
+#[derive(Clone, Copy)]
+pub struct PendingIo {
+    pub tag: u32,
+    pub addr: [u8; 20],
+    pub slot: [u8; 32],
+    pub out: *mut u8,
+    pub len: u32,
+}
+
+pub type FulfillFn = fn(*mut c_void, &PendingIo);
+
+#[derive(Clone, Copy)]
+struct Act {
+    used: bool,
+    pending: bool,
+    out: *mut u8,
+    out_cap: usize,
+    req: *mut EvmCallRequest,
+    level: usize,
+    split: usize,
+}
+
+const ACT_EMPTY: Act = Act {
+    used: false,
+    pending: false,
+    out: core::ptr::null_mut(),
+    out_cap: 0,
+    req: core::ptr::null_mut(),
+    level: 0,
+    split: 0,
+};
+
 pub struct Machine {
     pool: *mut ExecPool,
     codes: *mut CodeArena,
@@ -197,6 +236,12 @@ pub struct Machine {
     trace_on: bool,
     trace_hook: Option<TraceHook>,
     empty_hash: [u8; 32],
+    yield_reads: bool,
+    yield_req: *mut EvmCallRequest,
+    pending_io: Option<PendingIo>,
+    fulfill: Option<FulfillFn>,
+    fulfill_user: *mut c_void,
+    acts: [Act; MAX_DEPTH],
 }
 
 impl Machine {
@@ -272,7 +317,30 @@ impl Machine {
             trace_on: false,
             trace_hook: None,
             empty_hash: keccak(b""),
+            yield_reads: false,
+            yield_req: core::ptr::null_mut(),
+            pending_io: None,
+            fulfill: None,
+            fulfill_user: core::ptr::null_mut(),
+            acts: [ACT_EMPTY; MAX_DEPTH],
         }
+    }
+
+    /// The next cache-missing `SLOAD` returns pending instead of reading.
+    /// A cache hit still completes. The flag clears when a read is parked.
+    pub fn set_yield_reads(&mut self, on: bool) {
+        self.yield_reads = on;
+    }
+
+    /// Called on the firmware thread, never from inside the host callback.
+    pub fn set_io_fulfill(&mut self, fulfill: Option<FulfillFn>, user: *mut c_void) {
+        self.fulfill = fulfill;
+        self.fulfill_user = user;
+    }
+
+    pub fn note_loaded(&mut self, addr: &[u8; 20], slot: &[u8; 32], val: &[u8; 32]) {
+        let key = storage::map_key(addr, slot);
+        self.cache_put(key, *val);
     }
 
     pub fn set_mode(&mut self, mode: VerifyMode, custom: Option<CustomVerify>) {
@@ -348,6 +416,9 @@ impl Machine {
         self.fault = Fault::None;
         self.log_len = 0;
         self.depth = 0;
+        self.pending_io = None;
+        self.yield_req = core::ptr::null_mut();
+        self.acts = [ACT_EMPTY; MAX_DEPTH];
         let spec = CallSpec {
             code_addr: *to,
             storage_addr: *to,
@@ -360,7 +431,15 @@ impl Machine {
             transfer: !is_static,
         };
         let mut out = [0u8; RET_BYTES];
-        let inner = self.exec(spec, &mut out);
+        let mut inner = self.exec(spec, &mut out);
+        #[cfg(target_arch = "arm")]
+        while matches!(inner.status, Status::Pending) {
+            if !self.service_pending() {
+                inner = Inner { status: Status::Halt(ST_HOST), len: 0 };
+                break;
+            }
+            inner = self.resume_deepest();
+        }
         Outcome {
             status: inner.status,
             output: out,
@@ -404,6 +483,13 @@ impl Machine {
             Resolve::Code(slot) => self.run_bytecode(slot, &spec, out),
         };
 
+        if matches!(inner.status, Status::Pending) {
+            return inner;
+        }
+        self.finish(level, inner)
+    }
+
+    fn finish(&mut self, level: usize, inner: Inner) -> Inner {
         let failed = !matches!(inner.status, Status::Success);
         if failed {
             self.rollback(level);
@@ -511,7 +597,7 @@ impl Machine {
                 status: 0,
                 pc: 0,
                 static_flag: if spec.is_static { 1 } else { 0 },
-                _pad: 0,
+                _pad: level as u32,
                 address: spec.storage_addr,
                 caller: spec.caller,
                 origin: spec.origin,
@@ -526,8 +612,7 @@ impl Machine {
             frame.returndata = unsafe { pool.ret[level].as_mut_ptr().add(split) };
             frame.returndata_cap = split as u32;
 
-            let saved = self.active;
-            self.active = &mut frame;
+            let req = self.yield_req;
             let host = EvmHost {
                 sload: ffi_sload,
                 sstore: ffi_sstore,
@@ -538,17 +623,36 @@ impl Machine {
                 trace: if self.trace_on { ffi_trace as usize } else { 0 },
                 user: self as *mut Machine as *mut c_void,
             };
-            let st = unsafe { evm_exec(&mut frame, &host) };
+            let saved = self.active;
+            let st = unsafe {
+                let pool = &mut *self.pool;
+                pool.frames[level] = frame;
+                pool.hosts[level] = host;
+                let fp = pool.frames.as_mut_ptr().add(level);
+                let hp = pool.hosts.as_ptr().add(level);
+                self.active = fp;
+                evm_exec(fp, hp)
+            };
             self.active = saved;
-            let n = frame.ret_len as usize;
+            if st == ST_PENDING {
+                self.acts[level] = Act {
+                    used: true,
+                    pending: true,
+                    out: out.as_mut_ptr(),
+                    out_cap: out.len(),
+                    req,
+                    level,
+                    split,
+                };
+                return Inner { status: Status::Pending, len: 0 };
+            }
+            self.acts[level].used = false;
+            self.acts[level].pending = false;
+            let n = unsafe { (*self.pool).frames[level].ret_len as usize };
             let n = core::cmp::min(n, out.len());
             let n = core::cmp::min(n, split);
-            out[..n].copy_from_slice(&pool.ret[level][..n]);
-            let status = match st {
-                ST_OK => Status::Success,
-                ST_REVERT => Status::Revert,
-                other => Status::Halt(other),
-            };
+            out[..n].copy_from_slice(unsafe { &(*self.pool).ret[level][..n] });
+            let status = map_status(st);
             let len = if matches!(status, Status::Success | Status::Revert) { n } else { 0 };
             Inner { status, len }
         }
@@ -914,9 +1018,125 @@ enum Resolve {
     Code(usize),
 }
 
+fn map_status(st: u32) -> Status {
+    match st {
+        ST_OK => Status::Success,
+        ST_REVERT => Status::Revert,
+        ST_PENDING => Status::Pending,
+        other => Status::Halt(other),
+    }
+}
+
+#[cfg(target_arch = "arm")]
+#[repr(C)]
+struct YieldSlot {
+    tag: u32,
+    pc: u32,
+    depth: u32,
+    _pad: u32,
+    frame: u32,
+    host: u32,
+    _pad2: u32,
+    _pad3: u32,
+}
+
 #[cfg(target_arch = "arm")]
 extern "C" {
     fn evm_exec(frame: *mut EvmFrame, host: *const EvmHost) -> u32;
+    fn evm_resume(frame: *mut EvmFrame, host: *const EvmHost) -> u32;
+    static evm_yield: [YieldSlot; MAX_DEPTH];
+}
+
+#[cfg(target_arch = "arm")]
+impl Machine {
+    fn deepest_pending(&self) -> Option<usize> {
+        (0..MAX_DEPTH).rev().find(|&i| self.acts[i].used && self.acts[i].pending)
+    }
+
+    fn service_pending(&mut self) -> bool {
+        let Some(level) = self.deepest_pending() else {
+            return false;
+        };
+        let tag = unsafe { evm_yield[level].tag };
+        if tag == YIELD_CALL {
+            return true;
+        }
+        if tag != YIELD_SLOAD {
+            return false;
+        }
+        let Some(io) = self.pending_io else {
+            return false;
+        };
+        if let Some(fill) = self.fulfill {
+            let user = self.fulfill_user;
+            fill(user, &io);
+            let mut word = [0u8; 32];
+            unsafe { core::ptr::copy_nonoverlapping(io.out, word.as_mut_ptr(), 32) };
+            self.note_loaded(&io.addr, &io.slot, &word);
+            self.pending_io = None;
+            return true;
+        }
+        match self.load_plain(&io.addr, &io.slot) {
+            Ok(v) => {
+                unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), io.out, 32) };
+                self.pending_io = None;
+                true
+            }
+            Err(()) => false,
+        }
+    }
+
+    fn resume_deepest(&mut self) -> Inner {
+        let Some(level) = self.deepest_pending() else {
+            return Inner { status: Status::Halt(ST_HOST), len: 0 };
+        };
+        let st = unsafe {
+            let pool = &mut *self.pool;
+            let fp = pool.frames.as_mut_ptr().add(level);
+            let hp = pool.hosts.as_ptr().add(level);
+            self.active = fp;
+            evm_resume(fp, hp)
+        };
+        self.harvest(level, st)
+    }
+
+    fn harvest(&mut self, level: usize, st: u32) -> Inner {
+        if st == ST_PENDING {
+            return Inner { status: Status::Pending, len: 0 };
+        }
+        let act = self.acts[level];
+        let n = unsafe { (*self.pool).frames[level].ret_len as usize };
+        let n = n.min(act.out_cap).min(act.split);
+        if n > 0 && !act.out.is_null() {
+            unsafe {
+                core::ptr::copy_nonoverlapping((*self.pool).ret[level].as_ptr(), act.out, n);
+            }
+        }
+        let status = map_status(st);
+        let len = if matches!(status, Status::Success | Status::Revert) { n } else { 0 };
+        self.acts[level].used = false;
+        self.acts[level].pending = false;
+        let inner = self.finish(act.level, Inner { status, len });
+        if !act.req.is_null() {
+            let success = matches!(inner.status, Status::Success);
+            let nlen = if matches!(inner.status, Status::Success | Status::Revert) {
+                inner.len
+            } else {
+                0
+            };
+            unsafe {
+                (*act.req).success = if success { 1 } else { 0 };
+                (*act.req).ret_len = nlen as u32;
+                if act.level > 0 {
+                    (*self.pool).frames[act.level - 1].returndata_len = nlen as u32;
+                }
+            }
+        }
+        if self.deepest_pending().is_some() {
+            return Inner { status: Status::Pending, len: 0 };
+        }
+        inner
+    }
 }
 
 extern "C" fn ffi_sload(user: *mut c_void, addr: *const u8, slot: *const u8, out: *mut u8) -> i32 {
@@ -926,6 +1146,22 @@ extern "C" fn ffi_sload(user: *mut c_void, addr: *const u8, slot: *const u8, out
     unsafe {
         core::ptr::copy_nonoverlapping(addr, a.as_mut_ptr(), 20);
         core::ptr::copy_nonoverlapping(slot, s.as_mut_ptr(), 32);
+    }
+    if m.yield_reads {
+        let key = storage::map_key(&a, &s);
+        if let Some(v) = m.cache_get(&key) {
+            unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), out, 32) };
+            return 0;
+        }
+        m.yield_reads = false;
+        m.pending_io = Some(PendingIo {
+            tag: YIELD_SLOAD,
+            addr: a,
+            slot: s,
+            out,
+            len: 32,
+        });
+        return 1;
     }
     match m.load_plain(&a, &s) {
         Ok(v) => {
@@ -1000,7 +1236,13 @@ extern "C" fn ffi_call(user: *mut c_void, req: *mut EvmCallRequest) -> i32 {
     let ret_buf = unsafe { (*req).ret_buf };
     let ret_cap = unsafe { (*req).ret_cap } as usize;
     let out = unsafe { core::slice::from_raw_parts_mut(ret_buf, ret_cap) };
+    let saved_req = m.yield_req;
+    m.yield_req = req;
     let inner = m.exec(spec, out);
+    m.yield_req = saved_req;
+    if matches!(inner.status, Status::Pending) {
+        return 1;
+    }
     let success = matches!(inner.status, Status::Success);
     let len = if matches!(inner.status, Status::Success | Status::Revert) {
         inner.len

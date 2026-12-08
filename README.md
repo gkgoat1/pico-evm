@@ -13,6 +13,7 @@ The opcode interpreter is ARM Thumb assembly so it can be proved later. Keccak, 
 | `crates/evm-rt` | Host: ABI, keccak, Merkle proofs, storage, precompiles, the machine |
 | `crates/bn254` | BN254 field arithmetic for the alt-bn128 precompiles, built for Thumb |
 | `crates/evm-fw` | Firmware image. On the device it runs the suite; on the host it is a stub |
+| `crates/evm-pipe` | Session frames, a duplex buffer, and the ingress queue |
 | `crates/evm-build` | Host builder. Writes a Solidity pin library and, with Solar, runtime bytecode |
 | `crates/evm-ref` | WIP pointer-free opcode step. Not claimed equivalent to the assembly |
 | `crates/mpc-ref` | WIP XOR-share and RV32IM step. Not claimed equivalent to the EVM |
@@ -103,7 +104,7 @@ New contracts go through `crates/evm-build`. It writes a Solidity library that h
 
 ## Plan
 
-[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction: a pending-status interpreter, events over small resumption records, and a two-party RV32IM guest whose shares live in sealed storage. The yield, the pipe, and Floram are specified there and are not implemented. `crates/evm-ref` and `crates/mpc-ref` are unfinished Rust baselines. They return `None` from the equivalence hooks until a Thumb, EVM, or MPC model exists. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
+[docs/plans/state-machine-and-mpc.md](docs/plans/state-machine-and-mpc.md) is the accepted direction. The interpreter can park on a host call and resume (`ST_PENDING`). The QEMU suite includes a parked `SLOAD` that the firmware fills from the in-image store, including one inside a nested `CALL`. `crates/evm-pipe` frames session bytes; the image ingress reads them and does not enter the interpreter. `crates/mpc-ref` steps an RV32IM guest on XOR shares, with Floram as the RAM. Equivalence hooks still return `None`. RISC-V already has a public Sail model. Adopting it waits until the guest in this repo stops moving.
 
 ## Sketches
 

@@ -18,7 +18,7 @@ Suspend rule:
 - Resume reloads `r4`–`r7` from the saved frame and host pointers and dispatches on the tag. Nested `CALL` is another record in the depth stack, not a C frame that has to stay live. `ffi_call` returns pending upward instead of blocking inside the child.
 - Fetch and storage callbacks still must not call `evm_exec`. Resume runs in thread mode, never from an interrupt.
 
-First implementation milestone, not done: on the current QEMU image, one `sload` returns pending, the firmware fills the word from the in-image store, resumes, and the existing opcode and Solidity suite still prints `ok`.
+Implemented. On the QEMU image, `sload-pending` parks one `SLOAD`, the firmware fills the word from the in-image store, and `evm_resume` continues. `sload-pending-call` does the same inside a nested `CALL`: `ffi_call` returns pending upward, the child is resumed first, then the parent. The opcode and Solidity suite still prints `ok`. A host callback result of `1` is pending. `ST_PENDING` is 9. The record is `evm_yield`, one 32-byte slot per depth, and the saved stack pointer is per depth so a nested `evm_exec` can unwind without discarding the parent. Fetch and storage still do not call `evm_exec`. Resume runs on the firmware thread.
 
 ## 2. Events, and two ways to run more than one machine
 
@@ -76,7 +76,7 @@ Sealing a slot at the guest's logical address is not oblivious. The external sto
 
 The first RAM is the Floram shape (Doerner and shelat, CCS 2017, eprint 2017/827). Each party already holds XOR shares of every word. A read or a write is a distributed point function that the party expands locally, then a linear scan of its own shares: a write XORs the expanded function into every word, a read combines the scan with a small stash. The scan touches every sealed slot, so the access pattern the store sees does not depend on the address. `O(n)` local work per access is acceptable because the guest runs rarely. `n` is a committed bound small enough that one scan can finish in a session.
 
-`crates/mpc-ref` implements the scan shape on one party's shares: every word is visited, and only the addressed word changes. It does not implement a cryptographic DPF. That replacement has to keep the full scan.
+`crates/mpc-ref` now has that DPF. `dpf_write` XORs the expanded point function into every word, `dpf_read` scans the array and a four-slot stash, and `refresh` folds the stash back with the same write. The older `floram_write` remains the clear-index scan the first baseline tested. The share layout is still one XOR share per word, so a later Duoram swap does not need a new on-disk format.
 
 Duoram (Vadapalli, Henry, and Goldberg, USENIX Security 2023) is the later communication cut, not the first implementation. It keeps the same XOR-shared layout and the same `O(n)` local scan, and cuts communication from Floram's `O(m sqrt(n))` across `m` accesses to `O(m log n)`, with `O(1)` online words per access. Its two-party read uses single-server symmetric PIR. The on-disk share layout must not grow a Floram-only format that would block that swap. Floram's stash refresh stays. Duoram's three-party mode does not apply to this device-plus-server pair.
 
@@ -84,9 +84,9 @@ A handle plus ciphertext outside `MEM_BYTES` remains available for a blob that i
 
 ## 5. Pipe crate
 
-Native attack surface on the device stays the byte pipe. The driver contract does sharing, Beaver multiplication, the DPF scan, and instruction dispatch. `evm-rt` does not. The pipe crate is not in the tree yet.
+Native attack surface on the device stays the byte pipe. The driver contract does sharing, Beaver multiplication, the DPF scan, and instruction dispatch. `evm-rt` does not. The pipe crate is `crates/evm-pipe`.
 
-- `FnIo(user, req) -> i32` uses the same `0` / `1` / negative convention as the other host callbacks in `crates/evm-rt/src/abi.rs`. The request is a direction, a session id, a pointer, and a length.
+- `FnIo(user, req) -> i32` uses the same `0` / `1` / negative convention as the other host callbacks. The request is a direction, a session id, a pointer, and a length. The type lives in `crates/evm-pipe` so `evm-rt` does not depend on the pipe.
 - The crate is `no_std`. It frames bytes and exposes poll-style `send` and `recv`. It does not depend on embassy, the interpreter, a radio, or the guest ISA. Firmware adapters sit outside it. The first adapter is a duplex buffer for QEMU. UART and a Pico W stack are later adapters. The ingress task owns the adapter.
 - `evm-fw` is one image that wires the pool, the interpreter, and one adapter. Another firmware can link the pipe crate and a different adapter without that image.
 
@@ -119,10 +119,10 @@ Addresses use `fixtures::tagged`: byte 0 is `0xE1`, byte 1 is `0x7C`, byte 19 is
 Two host crates exist so a later proof has something to extract. They do not claim equivalence.
 
 - `crates/evm-ref`. A pointer-free opcode step. No raw pointers and no `extern` function pointers, so a later Hax run has a chance. Host tests cover `PUSH1`, `ADD`, `SUB`, `MUL`, `XOR`, `JUMPI`, and a pending `SLOAD`. `model_matches_thumb` returns `None`. Matching the step to `crates/evm-fw/asm/evm.S` waits on a Thumb or EVM model. None is finalized. The public ARM models are still the HOL4 Cortex-M0 and A-profile Sail. When a model for this Thumb subset or for the EVM appears, the tests adopt it instead of growing a private semantics.
-- `crates/mpc-ref`. The same algebra the driver will perform: XOR shares, one field Beaver product, one bitwise Beaver product, one RV32IM `xor` and one `and`, and one Floram-shaped scan over a tiny memory. Host tests check the algebra against itself. `model_matches_evm` returns `None`. Matching it to EVM execution waits until the driver exists and until an MPC model exists. RV32IM is the exception that already has a public model (Sail RISC-V, including the Lean export used by xv6iris). Adopting that model is later work, after the guest semantics in this repo stop moving. The baseline does not vendor Sail.
+- `crates/mpc-ref`. XOR shares, field and bitwise Beaver products, a Boyle-Gilboa-Ishai DPF, Floram read/write/stash, and an RV32IM step (`crates/mpc-ref/src/rv32.rs`) over those shares. Secret ADD uses a ripple of bitwise triples. Loads and stores scan the Floram RAM; a secret address is refused. `model_matches_evm` returns `None`. Sail RISC-V, including the Lean export used by xv6iris, is still the public model to adopt once this step stops moving. The baseline does not vendor Sail. `image_pin` is a host stand-in; the Solidity driver pins with keccak.
 
 `libOTe` is not a dependency of either baseline.
 
 ## 8. What this document leaves undone
 
-Fibers and `PSP` switching. Implementing the yield, `FnIo`, the pipe crate, a real DPF, Floram's stash, or the guest. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof.
+Fibers and `PSP` switching. Native OT in the firmware. TFHE-rs, Concrete, OpenFHE, and SEAL linked into the image. Duoram as the first RAM. Bumping the firmware toolchain for Solar's sake. A finished equivalence proof. A Solidity driver that itself interprets RV32IM inside the 4096-byte code cap. The yield, the duplex pipe, the DPF, Floram's stash, and the RV32IM step are in the tree.

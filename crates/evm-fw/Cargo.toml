@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 evm-rt = { path = "../evm-rt" }
+evm-pipe = { path = "../evm-pipe" }
 
 [target.'cfg(target_arch = "arm")'.dependencies]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }

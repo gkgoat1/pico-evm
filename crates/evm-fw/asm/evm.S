@@ -42,6 +42,16 @@
     .ltorg
 .endm
 
+@ r0 is the host result. 1 parks at `tag` and returns ST_PENDING from evm_exec.
+@ Label 90 is reserved for this macro.
+.macro PEND tag
+    cmp r0, #1
+    bne 90f
+    movs r0, #\tag
+    bl evm_pend
+90:
+.endm
+
 .macro BINOP fn
     ldr r0, =\fn
     movs r1, #1
@@ -385,6 +395,7 @@ FN evm_exec
     PRO
     mov r4, r0
     mov r5, r1
+    bl evm_save_sp
     ldr r6, [r4, #0]
     movs r7, #0
     bl evm_build_jd
@@ -420,6 +431,148 @@ evm_implicit_stop:
 evm_halt:
     str r0, [r4, #80]
     EPI
+
+@ r0 = tag. Longjmp back to this depth's evm_exec frame and return ST_PENDING.
+FN evm_pend
+    ldr r1, [r4, #92]
+    lsls r2, r1, #5
+    ldr r3, =evm_yield
+    adds r3, r3, r2
+    str r0, [r3, #0]
+    str r7, [r3, #4]
+    str r1, [r3, #8]
+    str r4, [r3, #16]
+    str r5, [r3, #20]
+    lsls r1, r1, #2
+    ldr r0, =evm_exec_sp
+    ldr r0, [r0, r1]
+    mov sp, r0
+    movs r0, #9
+    ldr r1, =evm_halt+1
+    bx r1
+    .ltorg
+
+@ Save SP just after PRO, indexed by frame depth at offset 92.
+FN evm_save_sp
+    mov r0, sp
+    ldr r2, [r4, #92]
+    lsls r2, r2, #2
+    ldr r1, =evm_exec_sp
+    adds r1, r1, r2
+    str r0, [r1]
+    bx lr
+    .ltorg
+
+@ r0 frame, r1 host. Both outlive this call. Dispatch on the saved tag.
+FN evm_resume
+    PRO
+    mov r4, r0
+    mov r5, r1
+    bl evm_save_sp
+    ldr r6, [r4, #0]
+    ldr r2, [r4, #92]
+    lsls r2, r2, #5
+    ldr r1, =evm_yield
+    adds r1, r1, r2
+    ldr r7, [r1, #4]
+    ldr r0, [r1, #0]
+    movs r3, #0
+    str r3, [r1, #0]
+    cmp r0, #1
+    blo resume_bad
+    cmp r0, #7
+    bhi resume_bad
+    subs r0, #1
+    lsls r0, r0, #2
+    ldr r1, =resume_table
+    ldr r0, [r1, r0]
+    bx r0
+    .ltorg
+resume_bad:
+    movs r0, #8
+    ldr r1, =evm_halt+1
+    bx r1
+    .ltorg
+
+resume_sload:
+    ldr r0, [r4, #48]
+    adds r0, #32
+    bl push_word
+    b resume_next
+
+resume_keccak:
+    ldr r0, [r4, #48]
+    bl push_word
+    b resume_next
+
+resume_query:
+    ldr r0, [r4, #76]
+    adds r0, #40
+    bl push_word
+    b resume_next
+
+resume_sstore:
+resume_copy:
+resume_log:
+    ldr r0, =evm_loop+1
+    bx r0
+    .ltorg
+
+resume_call:
+    ldr r2, [r4, #76]
+    ldr r0, [r2, #88]
+    ldr r1, [r4, #48]
+    adds r1, #240
+    ldr r1, [r1]
+    cmp r0, r1
+    bls 1f
+    mov r0, r1
+1:
+    cmp r0, #0
+    beq 2f
+    mov r3, r0
+    ldr r0, [r4, #16]
+    ldr r1, [r4, #48]
+    adds r1, #236
+    ldr r1, [r1]
+    adds r0, r0, r1
+    ldr r1, [r4, #64]
+    mov r2, r3
+    bl evm_memcpy
+2:
+    ldr r0, [r4, #76]
+    ldr r0, [r0, #4]
+    bl evm_push_u32
+    b resume_next
+    .ltorg
+
+resume_next:
+    cmp r0, #0
+    bne 1f
+    ldr r0, =evm_loop+1
+    bx r0
+1:
+    ldr r1, =evm_halt+1
+    bx r1
+    .ltorg
+
+.align 2
+resume_table:
+    .word resume_sload+1
+    .word resume_sstore+1
+    .word resume_keccak+1
+    .word resume_query+1
+    .word resume_copy+1
+    .word resume_log+1
+    .word resume_call+1
+
+.align 2
+.global evm_yield
+evm_yield:
+    .space 128
+.global evm_exec_sp
+evm_exec_sp:
+    .word 0, 0, 0, 0
 
 @ r0 = arith fn(dst, top, second). Entered by bx.
 evm_binop:
@@ -1141,6 +1294,7 @@ op_sload:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 1
     cmp r0, #0
     bne 2f
     ldr r0, [r4, #48]
@@ -1176,6 +1330,7 @@ op_sstore:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 2
     cmp r0, #0
     beq 1f
     negs r1, r0
@@ -1237,6 +1392,7 @@ op_sha3:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 3
     cmp r0, #0
     bne 4f
     ldr r0, [r4, #48]
@@ -1284,6 +1440,7 @@ FN evm_query_word
     blx r6
     add sp, #4
     pop {r6}
+    PEND 4
     cmp r0, #0
     bne 2f
     ldr r0, [r4, #76]
@@ -1451,6 +1608,7 @@ op_extcodecopy:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 5
     cmp r0, #0
     beq 1f
     movs r0, #8
@@ -1666,6 +1824,7 @@ dcs7:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 7
     cmp r0, #0
     beq 13f
     negs r1, r0
@@ -1905,6 +2064,7 @@ op_log:
     blx r6
     add sp, #4
     pop {r6}
+    PEND 6
     cmp r0, #0
     beq 4f
     negs r1, r0

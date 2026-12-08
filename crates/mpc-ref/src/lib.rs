@@ -15,6 +15,12 @@
 
 #![cfg_attr(not(test), no_std)]
 
+mod floram;
+mod rv32;
+
+pub use floram::{dpf_eval, dpf_gen, dpf_read, dpf_write, refresh, stash_write, Ram};
+pub use rv32::{accept_image, image_pin, step as rv32_step, Cpu, StepError, TriplePool};
+
 /// `x^256 + x^10 + x^5 + x^2 + 1`, with the `x^256` term left implicit.
 pub const IRREDUCIBLE: [u8; 32] = {
     let mut w = [0u8; 32];

@@ -38,3 +38,15 @@ pub const ST_OOM: u32 = 5;
 pub const ST_BAD_JUMP: u32 = 6;
 pub const ST_STATIC: u32 = 7;
 pub const ST_HOST: u32 = 8;
+/// Host callback returned pending. Not a revert and not a fault.
+pub const ST_PENDING: u32 = 9;
+
+/// Suspend sites. The assembly writes one of these into `evm_yield` and a
+/// later `evm_resume` dispatches on it. `1` is not [`ST_REVERT`].
+pub const YIELD_SLOAD: u32 = 1;
+pub const YIELD_SSTORE: u32 = 2;
+pub const YIELD_KECCAK: u32 = 3;
+pub const YIELD_QUERY: u32 = 4;
+pub const YIELD_COPY: u32 = 5;
+pub const YIELD_LOG: u32 = 6;
+pub const YIELD_CALL: u32 = 7;

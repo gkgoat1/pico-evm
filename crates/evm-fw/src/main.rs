@@ -55,6 +55,7 @@ mod fw {
     static mut CODES: MaybeUninit<CodeArena> = MaybeUninit::uninit();
     static mut MACH: MaybeUninit<Machine> = MaybeUninit::uninit();
     static mut RAW: [u8; 512] = [0; 512];
+    static mut CALLEE: [u8; 128] = [0; 128];
     static mut STEP: &'static str = "boot";
 
     struct CodeEnt {
@@ -128,6 +129,7 @@ mod fw {
             Status::Halt(c) => hprintln!("FAIL {} halt {} len {}", tag, c, o.output_len),
             Status::BadCode => hprintln!("FAIL {} bad code", tag),
             Status::InsufficientBalance => hprintln!("FAIL {} balance", tag),
+            Status::Pending => hprintln!("FAIL {} pending", tag),
         };
         let n = o.output_len.min(32);
         if n == 0 {
@@ -349,6 +351,29 @@ mod fw {
                 let _ = hprintln!("abi[{}] {} != {}", i, got, off);
                 return Err("abi table");
             }
+        }
+        Ok(())
+    }
+
+    fn check_pipe() -> Result<(), &'static str> {
+        step("pipe");
+        let mut duplex = evm_pipe::Duplex::<128>::new();
+        let mut ingress = evm_pipe::Ingress::<4>::new();
+        if duplex.server_send(11, b"slot") != evm_pipe::OK {
+            return Err("pipe send");
+        }
+        if ingress.poll(&mut duplex) != evm_pipe::OK {
+            return Err("pipe poll");
+        }
+        let ev = match ingress.pop() {
+            Some(ev) => ev,
+            None => return Err("pipe empty"),
+        };
+        if ev.session != 11 || &ev.data[..ev.len as usize] != b"slot" {
+            return Err("pipe event");
+        }
+        if ingress.poll(&mut duplex) != evm_pipe::PENDING {
+            return Err("pipe idle");
         }
         Ok(())
     }
@@ -582,6 +607,45 @@ mod fw {
         b.len = 0;
         b.push1(0).op(0x54).ret_top();
         expect_word("store-kept", &run_bc(m, &b, &[], Word::ZERO), &word_u(7))?;
+
+        step("sload-pending");
+        m.clear_slot_cache();
+        let before = world().reads;
+        m.set_io_fulfill(Some(fill_from_store), core::ptr::null_mut());
+        m.set_yield_reads(true);
+        b.len = 0;
+        b.push1(0).op(0x54).ret_top();
+        expect_word("sload-pending", &run_bc(m, &b, &[], Word::ZERO), &word_u(7))?;
+        m.set_yield_reads(false);
+        if world().reads != before + 1 {
+            let _ = hprintln!("reads {}", world().reads);
+            return Err("sload-pending reads");
+        }
+
+        step("sload-pending-call");
+        {
+            let mut callee = Bc::new();
+            callee.push1(9).push1(0).op(0x55).push1(0).op(0x54).ret_top();
+            unsafe {
+                let buf = &mut *core::ptr::addr_of_mut!(CALLEE);
+                buf[..callee.len].copy_from_slice(callee.as_slice());
+                let ptr = buf.as_ptr();
+                let n = callee.len;
+                upsert(CUSTOM_ADDR, ptr, n, &[]);
+            }
+            m.clear_code_cache();
+            let o = m.transact(&alice(), &CUSTOM_ADDR, Word::ZERO, &[], false);
+            expect_word("callee.store", &o, &word_u(9))?;
+            m.clear_slot_cache();
+            m.set_yield_reads(true);
+            b.len = 0;
+            b.push1(32).push1(0).push1(0).push1(0).push1(0);
+            b.push_word(&word::address_word(&CUSTOM_ADDR).0);
+            b.push1(0).op(0xf1).op(0x50).push1(32).push1(0).op(0xf3);
+            expect_word("sload-pending-call", &run_bc(m, &b, &[], Word::ZERO), &word_u(9))?;
+            m.set_yield_reads(false);
+            m.set_io_fulfill(None, core::ptr::null_mut());
+        }
 
         step("static-store");
         b.len = 0;
@@ -828,6 +892,28 @@ mod fw {
         Ok(())
     }
 
+    fn fill_from_store(_user: *mut c_void, io: &evm_rt::machine::PendingIo) {
+        let key = evm_rt::storage::map_key(&io.addr, &io.slot);
+        let w = world();
+        w.reads = w.reads.wrapping_add(1);
+        let mut plain = [0u8; 32];
+        for ent in &w.store {
+            if ent.used && ent.key == key {
+                if let Ok(p) = evm_rt::storage::open(
+                    None,
+                    &key,
+                    &io.addr,
+                    &io.slot,
+                    &ent.data[..ent.len as usize],
+                ) {
+                    plain = p;
+                }
+                break;
+            }
+        }
+        unsafe { core::ptr::copy_nonoverlapping(plain.as_ptr(), io.out, 32) };
+    }
+
     fn accept_all(_: &[u8; 20], _: &[u8], _: &[u8]) -> bool {
         true
     }
@@ -839,6 +925,7 @@ mod fw {
     fn boot() -> Result<(), &'static str> {
         check_abi()?;
         check_add_primitive()?;
+        check_pipe()?;
         step("machine");
         if fixtures::fixture_root() != CODE_ROOT {
             return Err("root mismatch");
