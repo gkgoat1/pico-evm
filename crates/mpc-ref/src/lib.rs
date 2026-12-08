@@ -6,20 +6,21 @@
 //! Bitwise triples multiply with AND, 256 independent `GF(2)` products in one
 //! word. The two kinds are not interchangeable.
 //!
-//! The Floram-shaped scan visits every share. It is not a cryptographic
-//! distributed point function. RV32IM here is `xor` and `and` on eight
-//! registers. Sail is not vendored.
+//! [`floram`] is a depth-4 distributed point function and a 16-word Floram
+//! RAM with a 4-slot stash. [`floram_write`] is the original clear-index scan
+//! and stays in place for the older tests. [`rv32`] steps a baseline RV32IM
+//! guest on these shares. Sail is not vendored.
 //!
 //! [`model_matches_evm`] stays `None` until the driver exists and an MPC model
 //! is adopted.
 
 #![cfg_attr(not(test), no_std)]
 
-mod floram;
-mod rv32;
+pub mod floram;
+pub mod rv32;
 
-pub use floram::{dpf_eval, dpf_gen, dpf_read, dpf_write, refresh, stash_write, Ram};
-pub use rv32::{accept_image, image_pin, step as rv32_step, Cpu, StepError, TriplePool};
+pub use floram::{dpf_eval, dpf_gen, prg, DpfKey, Floram, ReadOut, WriteTouch};
+pub use rv32::{accept_image, image_pin, RvGuest, StepError};
 
 /// `x^256 + x^10 + x^5 + x^2 + 1`, with the `x^256` term left implicit.
 pub const IRREDUCIBLE: [u8; 32] = {
