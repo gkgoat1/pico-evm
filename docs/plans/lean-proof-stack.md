@@ -146,11 +146,15 @@ Both statements are forward simulations over the correspondence in `formal-model
 
 ### 3.2 Part (b): the MPC, ideally set up, is complete and private
 
-The protocol (from `state-machine-and-mcp.md` §3–4): two parties (device + server), semi-honest, XOR shares of 256-bit words over GF(2^256) (field = carryless multiply mod x^256+x^10+x^5+x^2+1), Beaver triples for field products and for bitwise AND (256 parallel GF(2) products), triples refilled by a committed OT-extension program (Keller–Orsini–Scholl, eprint 2015/901), Floram-shape DPF-ORAM for shared RAM, key derivation as device-private input, server I/O as server-private input/output.
+The protocol (from `state-machine-and-mpc.md` §3–4): two parties (device + server), semi-honest, XOR shares of 256-bit words over GF(2^256) (field = carryless multiply mod x^256+x^10+x^5+x^2+1), Beaver triples for field products and for bitwise AND (256 parallel GF(2) products), triples refilled by a committed OT-extension program (Keller–Orsini–Scholl, eprint 2015/901), Floram-shape DPF-ORAM for shared RAM, key derivation as device-private input, server I/O as server-private input/output.
 
-**Scope change (2026-12): the first proof assumes ideal triples.** Proving the OT-extension refill correct is real work with no Lean precedent; it is deferred. The base theorem is: **given triples that are uniform and correctly shared, does the MPC machine execute RISC-V programs with correctness and the necessary privacy notions?** This makes the first deliverable a two-party MPC interpreter proof, self-contained, whose only cryptographic assumption is the triple idealization. The refill/OT reduction proves the assumption is realizable and lands afterwards, on its own timeline, without touching anything above it.
+**Scope change (2026-12): the first proof assumes ideal triples.** Proving the OT-extension refill correct is real work with no Lean precedent; it is deferred. The base theorem is: **given triples that are uniform and correctly shared, does the MPC machine execute RISC-V programs with correctness and the necessary privacy notions?** Ideal triples do not by themselves cover memory privacy, observable control flow, or transport. The refill/OT reduction proves the assumption is realizable and lands afterwards, on its own timeline, without touching anything above it.
 
-The ideal-triples assumption, formalized: the proof is parameterized by a `TripleGen` interface that emits shares `(a₀, b₀, c₀), (a₁, b₁, c₁)` such that `a = a₀ ⊕ a₁` and `b = b₀ ⊕ b₁` are uniform and `c = a · b` in the field (and the bitwise variant with `·` = AND). Both triple kinds (field product, bitwise AND) come from the same interface. This is exactly the idealization the MitH EasyCrypt formalization makes of its MPC component — the cut is a known, publishable shape, not an ad hoc hole.
+The planned `TripleGen` interface samples fresh independent uniform `a` and `b` on each request and sets
+`c = a · b`. It XOR-shares all three words using fresh independent uniform share masks, sending each
+party only its own shares. The product type distinguishes field multiplication from bitwise AND.
+Algebraic correctness only needs the reconstructed triple equation; privacy also needs the sampling
+and visibility conditions. The implemented opening lemma covers one gate under those conditions.
 
 #### Phase B1 (first): interpreter correctness + privacy under ideal triples
 
@@ -162,7 +166,9 @@ The ideal-triples assumption, formalized: the proof is parameterized by a `Tripl
 
 **The lemmas, each modular, in proof order:**
 
-1. **Share algebra:** XOR sharing over GF(2^256) is a valid additive secret sharing; the field (carryless multiply mod x^256+x^10+x^5+x^2+1) is actually a field (irreducibility — known result, provable in Lean directly); Beaver multiplication is correct: opening `e = (x⊕a)·(y⊕b)`-shares reconstructs `z = x·y` for all inputs. The bitwise-AND triple kind is the degenerate case (GF(2)^256). `mpc-ref` already checks this algebra against itself in tests; the proof replaces those tests.
+1. **Share algebra:** For bitwise triples, open the two masks `e = x ⊕ a` and `f = y ⊕ b` separately.
+   The output shares reconstruct `x AND y` over the product ring `(GF(2))^256`. Carryless field
+   multiplication modulo `x^256 + x^10 + x^5 + x^2 + 1` needs a separate proof.
 2. **Per-opcode lifting:** each guest instruction, executed on shares with the local/Beaver decomposition (public values local; secret sums XOR; secret products via triples; shifts and XOR by public amounts local), produces shares of the correct result. This is the instruction-level induction that connects to workstream 2's RV32IM model: the lifted semantics must match the same RV32IM semantics `mpc-ref::rv32` was proved against.
 3. **Composition:** induction over the program: the shared machine after n steps is a valid sharing of the plaintext machine after n steps (completeness), and the message transcript is simulatable (privacy). The Floram/ORAM interaction composes through lemma 1 plus the access-pattern lemma.
 
@@ -186,9 +192,22 @@ The ideal-triples assumption, formalized: the proof is parameterized by a `Tripl
 
 ## 4. Sequencing and dependencies
 
-Progress record (2026-12-13): Phase 0 done — workspace on Rust 1.100.1, QEMU suite ok, Solar workaround removed. Phase 1+2 done — `cargo hax into lean` extracts `evm-ref` and `mpc-ref` into `crates/*/proofs/lean/`, both Lake packages `lake build` clean on Lean v4.35.0 (aeneas build-2b9e3ea, hax-lean v0.3.41). Extraction-forcing Rust rewrites are recorded in the commit history: `Debug` derives dropped (hax 0.5 fmt-axiom skew), `iter_mut().enumerate()` and array-`IntoIterator` loops rewritten as index loops, and signed compare/shift/divide moved to sign-bit and magnitude forms because the core model types `i32` comparisons as `Prop` and lacks `wrapping_div`/`wrapping_rem`. Phase 3 core done — `EvmModel.lean` fixes the caps configuration, the six host-op axioms, `refine_step` (wired to the extracted `EvmRef.step`), and the refinement statement; `push1_spec` is the first Hoare triple over the extracted model, with one tracked `sorry` awaiting the Phase 6 step-chain discharge. Phase 8a lemma 1 done — `MpcRef/Verification/Algebra.lean` proves `share_open` and `beaver_open` (Beaver consumption reconstructs `x AND y` exactly) by `bv_decide`, zero `sorry`, zero custom axioms. Next: Phase 8a lemma 2 (per-opcode lifting), Phase 4 (RV32IM Lean model), Phase 5 (Thumb fragment).
+Progress (2026-12-13; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
-```text → 1.100.1                                (days)
+- Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
+- Phase 3: Firmware caps are recorded; guillotine-mini is not yet imported.
+- Phase 8a: Checked bitwise Beaver reconstruction, ideal single-gate opening privacy, and local extracted
+  RV32 XOR and register-read lemmas. Corrected signed BGE in the Rust baseline. Interpreter privacy is open.
+- Phase 4: Pinned Sail RV32 export recipe and extracted signed comparison proof. Sail is not installed on
+  this host; generation and the Sail refinement are unverified.
+- Phases 5–7: Checked the Thumb STOP mnemonic handler and its agreement with the extracted reference.
+  The extracted run loop's terminal STOP case is checked. The remaining handlers and firmware loop are open.
+
+Run `scripts/check-lean-proofs.sh` to build both packages, check the STOP source, and audit the finished claims.
+The packages do not contain the old admitted PUSH1 statement or the self-equality presented as refinement.
+
+```text
+Phase 0   Rust 1.85 → 1.100.1                                (days)
 Phase 1   Lean toolchain + workspace scaffold (proofs/lean/)  (days)
 Phase 2   Hax extraction of evm-ref + mpc-ref                 (days–weeks; unblocks everything below)
 Phase 3   Adopt EVM model (guillotine-mini) + config fork     (weeks)
@@ -220,7 +239,7 @@ Parallelism: Phase 8a is independent of 3–7 until the final composition, and i
 
 The six open questions from the review draft are resolved as follows. They are kept here as a decision record, not as open items.
 
-1. **EVM model choice — guillotine-mini's `spec/lean` (§2.2).** Adopted as the EVM ground truth: executable small-step, per-fork, Std-only, 210 kernel-checked theorems covering the journal/revert, EIP-150, and STATICCALL structure the firmware implements. Pin at a commit as a Lake dependency; powdr's `evm-semantics` stays the named fallback if the simulation fights its structure.
+1. **EVM model choice — guillotine-mini's `spec/lean` (§2.2).** Selected but not yet integrated: executable small-step, per-fork, Std-only, 210 kernel-checked theorems covering the journal/revert, EIP-150, and STATICCALL structure the firmware implements. Pin at a commit as a Lake dependency; powdr's `evm-semantics` stays the named fallback if the simulation fights its structure.
 2. **Thumb semantics — mnemonic-level fragment (§2.2).** A project-owned Lean semantics over the ~30 instruction forms `formal-models.md` §3 lists, validated three ways (QEMU differential steps, Fox's HOL4 `NextStateM0` as oracle, DDI0419 spec review). Frozen-encodings-from-disassembly remains an optional later upgrade, not the baseline.
 3. **MPC phasing — B1 first, B2 later (§3.2).** Confirmed. The first MPC deliverable is the two-party interpreter proved correct and private under the `TripleGen` idealization; the OT-extension refill reduction follows on its own timeline. Cut depth for B2: stop at the **OT interface as the permanent idealization** (recommended); going into IKNP/base-OTs is optional further work, not committed.
 4. **`evm-ref` completion — confirmed.** `crates/evm-ref` grows to cover all implemented opcodes, including sentinel dispatch, rather than spawning a second baseline. It remains the single extraction target for the EVM handler proofs.
