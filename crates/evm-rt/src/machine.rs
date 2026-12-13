@@ -695,10 +695,10 @@ impl Machine {
             }
             self.acts[level].used = false;
             self.acts[level].pending = false;
-            let n = unsafe { (*self.pool).frames[level].ret_len as usize };
+            let n = pool.frames[level].ret_len as usize;
             let n = core::cmp::min(n, out.len());
             let n = core::cmp::min(n, split);
-            out[..n].copy_from_slice(unsafe { &(*self.pool).ret[level][..n] });
+            out[..n].copy_from_slice(&pool.ret[level][..n]);
             let status = map_status(st);
             let len = if matches!(status, Status::Success | Status::Revert) { n } else { 0 };
             Inner { status, len }
@@ -1356,11 +1356,12 @@ impl Machine {
             return Inner { status: Status::Pending, len: 0 };
         }
         let act = self.acts[level];
-        let n = unsafe { (*self.pool).frames[level].ret_len as usize };
+        let pool = unsafe { &mut *self.pool };
+        let n = pool.frames[level].ret_len as usize;
         let n = n.min(act.out_cap).min(act.split);
         if n > 0 && !act.out.is_null() {
             unsafe {
-                core::ptr::copy_nonoverlapping((*self.pool).ret[level].as_ptr(), act.out, n);
+                core::ptr::copy_nonoverlapping(pool.ret[level].as_ptr(), act.out, n);
             }
         }
         let status = map_status(st);
