@@ -20,6 +20,8 @@ Overall risk profile: item 1 is a day of work. Item 2's EVM and RISC-V halves ar
 
 ### 1.1 Current state
 
+Superseded: the upgrade is done (see decision 5 and the commit history). Kept for the record — `rust-toolchain.toml` was pinned at 1.85.0, and the `+stable` Solar workaround in `docs/plans/state-machine-and-mpc.md` §6 was removed as part of the upgrade. The compat items below remain the checklist the upgrade was executed against.
+
 - `rust-toolchain.toml`: `channel = "1.85.0"`, `targets = ["thumbv6m-none-eabi"]`.
 - Host default: stable (currently tracks 1.100.x).
 - `docs/plans/state-machine-and-mpc.md` §6: Solar (`=0.3.1`, `codegen` feature) is built with an explicit newer toolchain via `cargo +stable test -p evm-build --features solar`; the doc explicitly says **do not** move `rust-toolchain.toml` off 1.85 to satisfy Solar.

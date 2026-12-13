@@ -16,7 +16,11 @@ use alloc::vec::Vec;
 /// Interpreter status for this baseline. `Pending` is the yield the assembly
 /// does not implement yet. `Halted` uses the same small codes as `limits.rs`
 /// where the step actually produces them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// No `Debug` derive: the extraction is a verified-semantics target, and the
+/// generated `fmt` axiom does not typecheck against the Aeneas Lean backend's
+/// `core.fmt.Debug` (hax 0.5 skew). Host-side tests use their own printer.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Running,
     Stop,
@@ -25,7 +29,9 @@ pub enum Status {
     Pending,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Pointer-free interpreter state. No `Debug` derive, for the same reason as
+/// [`Status`].
+#[derive(Clone, PartialEq, Eq)]
 pub struct Machine {
     pub code: Vec<u8>,
     pub pc: usize,
@@ -226,6 +232,21 @@ pub fn model_matches_thumb(_code: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // assert_eq! needs Debug on both sides; the crate drops the derive so the
+    // Lean extraction typechecks. This printer covers the tests below.
+    impl core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            let name = match self {
+                Status::Running => "Running",
+                Status::Stop => "Stop",
+                Status::Invalid => "Invalid",
+                Status::Underflow => "Underflow",
+                Status::Pending => "Pending",
+            };
+            f.write_str(name)
+        }
+    }
 
     #[test]
     fn push_and_add() {

@@ -1,0 +1,15 @@
+# Proof scenarios for the Lean proof stack (docs/plans/lean-proof-stack.md).
+# Extraction targets: crates/evm-ref (EVM opcode baseline) and crates/mpc-ref
+# (XOR-share algebra + RV32IM guest baseline). crates/evm-rt is NOT extracted:
+# abi.rs's raw pointers and extern "C" fn pointers are outside the Aeneas
+# fragment; the host operations become opaque Lean constants in Assumptions/.
+
+[scenario.evm-ref]
+backend = "lean"
+package = "evm-ref"
+output-dir = "proofs/lean/evm-ref"
+
+[scenario.mpc-ref]
+backend = "lean"
+package = "mpc-ref"
+output-dir = "proofs/lean/mpc-ref"

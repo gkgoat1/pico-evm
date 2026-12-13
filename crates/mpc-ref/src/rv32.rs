@@ -16,7 +16,7 @@ use crate::floram::Floram;
 use crate::{beaver, open, Mul, Share, Triple};
 
 /// Failure of one guest step. The register file is left unchanged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum StepError {
     /// Opcode or funct field outside the RV32IM subset stepped here.
     UnknownOpcode,
@@ -31,7 +31,7 @@ pub enum StepError {
 }
 
 /// Joint two-party guest. Both XOR shares live here, as in the original [`crate::Guest`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RvGuest {
     pub regs: [Share; 32],
     pub pc: u32,
@@ -135,8 +135,10 @@ impl RvGuest {
         let take = match funct3(inst) {
             0 => eq,
             1 => !eq,
-            4 => (av as i32) < (bv as i32),
-            5 => (av as i32) >= (bv as i32),
+            // Signed compares via the sign bit, not `as i32` casts: the Lean
+            // core model types `i32` `<` as Prop and refuses the extraction.
+            4 => signed_lt(av, bv),
+            5 => !signed_lt(bv, av),
             6 => av < bv,
             7 => av >= bv,
             _ => return Err(StepError::UnknownOpcode),
@@ -610,11 +612,8 @@ fn slt_shares(a: Share, b: Share, signed: bool, pool: &mut Pool<'_>) -> Result<S
     if is_public(&a) && is_public(&b) {
         let av = clear_u32(&a);
         let bv = clear_u32(&b);
-        let lt = if signed {
-            (av as i32) < (bv as i32)
-        } else {
-            av < bv
-        };
+        // Sign-bit form: see `signed_lt` and the branch-dispatch comment.
+        let lt = if signed { signed_lt(av, bv) } else { unsigned_lt(av, bv) };
         return Ok(public_u32(u32::from(lt)));
     }
     let (a, b) = if signed {
@@ -663,9 +662,39 @@ fn or_regs(a: Share, b: Share, pool: &mut Pool<'_>) -> Result<Share, StepError> 
     Ok(xor_regs(a, xor_regs(b, both)))
 }
 
+/// Unsigned less-than through a named helper: inline in a branch whose other
+/// arm is `signed_lt` makes hax type the comparison as `Prop` on one side and
+/// `Bool` on the other, which the Lean core model refuses.
+fn unsigned_lt(a: u32, b: u32) -> bool {
+    a < b
+}
+
+/// Signed `u32`-encoded less-than: compare on the sign bit, then unsigned
+/// order. Equivalent to `(a as i32) < (b as i32)`, which the Lean core model
+/// refuses to extract (`i32` `<` is typed as `Prop` there).
+fn signed_lt(a: u32, b: u32) -> bool {
+    let sa = a & 0x8000_0000;
+    let sb = b & 0x8000_0000;
+    if sa != sb {
+        sa > sb
+    } else {
+        a < b
+    }
+}
+
 fn sra32(v: u32, sh: u32) -> u32 {
     let sh = sh & 31;
-    ((v as i32) >> sh) as u32
+    // Arithmetic shift via the sign-bit mask, not an `i32` cast: the Lean
+    // core model refuses `(v as i32) >> sh` (same skew as the compares).
+    if sh == 0 {
+        return v;
+    }
+    let mask = if v & 0x8000_0000 != 0 {
+        u32::MAX << (32 - sh)
+    } else {
+        0
+    };
+    (v >> sh) | mask
 }
 
 fn apply_shift(val: Share, amount: u32, kind: ShiftKind) -> Share {
@@ -807,12 +836,20 @@ fn div_clear(a: u32, b: u32, signed: bool, rem: bool) -> u32 {
     if b == 0 {
         return if rem { a } else { u32::MAX };
     }
-    let ia = a as i32;
-    let ib = b as i32;
+    // RISC-V semantics: division of INT_MIN by -1 overflows to INT_MIN, and
+    // division by zero returns -1 (no trap). Magnitude form, `u32` only:
+    // the Lean core model has no wrapping_div / wrapping_rem and types `i32`
+    // comparisons as Prop, so neither extracts.
+    let na = a & 0x8000_0000 != 0;
+    let nb = b & 0x8000_0000 != 0;
+    let mag_a = if na { a.wrapping_neg() } else { a };
+    let mag_b = if nb { b.wrapping_neg() } else { b };
     if rem {
-        ia.wrapping_rem(ib) as u32
+        let r = mag_a % mag_b;
+        if na { r.wrapping_neg() } else { r }
     } else {
-        ia.wrapping_div(ib) as u32
+        let q = mag_a / mag_b;
+        if na != nb { q.wrapping_neg() } else { q }
     }
 }
 
@@ -974,9 +1011,9 @@ mod tests {
     fn pattern(seed: u8) -> [u8; 32] {
         let mut out = [0u8; 32];
         let mut x = u128::from(seed) | (u128::from(seed) << 40) | 0xA5A5_0000;
-        for (i, byte) in out.iter_mut().enumerate() {
+        for i in 0..out.len() {
             x = x.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (i as u128 + 1);
-            *byte = x.to_le_bytes()[0];
+            out[i] = x.to_le_bytes()[0];
         }
         out
     }
@@ -1326,5 +1363,19 @@ mod tests {
         g.regs[6] = secret(3, 0x10);
         g.step(enc_r(0, 6, 4, 0x1, 7, 0x33), &mut slice).unwrap();
         assert_reg(&g, 7, 0b1011_0001 << 3);
+    }
+}
+
+#[cfg(test)]
+impl core::fmt::Debug for StepError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("StepError(..)")
+    }
+}
+
+#[cfg(test)]
+impl core::fmt::Debug for Share {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Share(..)")
     }
 }

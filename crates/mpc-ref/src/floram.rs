@@ -17,7 +17,7 @@ pub const STASH: usize = 4;
 const BITS: usize = 4;
 
 /// One correction on the path. Both parties store the same words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Correction {
     pub seed_cw: [u8; 16],
     /// Advice bit for the left child.
@@ -27,7 +27,7 @@ pub struct Correction {
 }
 
 /// One party's DPF key. Corrections and `last` match the other party.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DpfKey {
     pub seed: [u8; 16],
     /// Initial control bit. Party 0 starts at `false`, party 1 at `true`.
@@ -37,7 +37,7 @@ pub struct DpfKey {
     pub last: [u8; 32],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Expand {
     left: [u8; 16],
     left_bit: bool,
@@ -204,14 +204,14 @@ pub fn dpf_eval(key: &DpfKey, x: u8) -> [u8; 32] {
 }
 
 /// How many memory words a joint write touched. Each party scans all 16.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WriteTouch {
     pub device_words: usize,
     pub server_words: usize,
 }
 
 /// Shares returned by a full-scan read, plus the words and stash slots visited.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ReadOut {
     pub device: [u8; 32],
     pub server: [u8; 32],
@@ -221,7 +221,7 @@ pub struct ReadOut {
     pub stash_slots: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct StashSlot {
     pub addr: u8,
     pub share: [u8; 32],
@@ -238,7 +238,7 @@ impl StashSlot {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PartyRam {
     pub words: [[u8; 32]; WORDS],
     pub stash: [StashSlot; STASH],
@@ -260,7 +260,7 @@ impl Default for PartyRam {
 }
 
 /// Device and server Floram shares. The opened word is `device XOR server`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Floram {
     pub device: PartyRam,
     pub server: PartyRam,
@@ -357,12 +357,14 @@ impl Floram {
             server_words += 1;
         }
         let mut stash_slots = 0;
-        for slot in &self.device.stash {
+        for i in 0..STASH {
+            let slot = &self.device.stash[i];
             let mask = stash_mask(slot, alpha);
             device = xor(device, and(slot.share, mask));
             stash_slots += 1;
         }
-        for slot in &self.server.stash {
+        for i in 0..STASH {
+            let slot = &self.server.stash[i];
             let mask = stash_mask(slot, alpha);
             server = xor(server, and(slot.share, mask));
             stash_slots += 1;
@@ -417,15 +419,15 @@ impl Default for Floram {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FloramError {
     StashFull,
 }
 
 fn xor_key(words: &mut [[u8; 32]; WORDS], key: &DpfKey) -> usize {
     let mut touched = 0;
-    for (i, word) in words.iter_mut().enumerate() {
-        *word = xor(*word, dpf_eval(key, i as u8));
+    for i in 0..WORDS {
+        words[i] = xor(words[i], dpf_eval(key, i as u8));
         touched += 1;
     }
     touched
@@ -607,5 +609,26 @@ mod tests {
         let after = ram.read(4, [8u8; 16], [6u8; 16]);
         assert_eq!(xor(after.device, after.server), clear);
         assert_eq!(after.stash_slots, 8);
+    }
+}
+
+#[cfg(test)]
+impl core::fmt::Debug for Correction {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Correction(..)")
+    }
+}
+
+#[cfg(test)]
+impl core::fmt::Debug for DpfKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("DpfKey(..)")
+    }
+}
+
+#[cfg(test)]
+impl core::fmt::Debug for FloramError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("FloramError(..)")
     }
 }
