@@ -522,16 +522,8 @@ fn beaver_and(a: Share, b: Share, triple: &Triple) -> Share {
 }
 
 fn broadcast(bit: Bit) -> Share {
-    let d = if bit.device & 1 == 1 {
-        0xffff_ffff
-    } else {
-        0
-    };
-    let s = if bit.server & 1 == 1 {
-        0xffff_ffff
-    } else {
-        0
-    };
+    let d = if bit.device & 1 == 1 { 0xffff_ffff } else { 0 };
+    let s = if bit.server & 1 == 1 { 0xffff_ffff } else { 0 };
     from_u32_shares(d, s)
 }
 
@@ -575,7 +567,15 @@ fn add_shares(a: Share, b: Share, pool: &mut Pool<'_>) -> Result<Share, StepErro
     if is_public(&a) && is_public(&b) {
         return Ok(public_u32(clear_u32(&a).wrapping_add(clear_u32(&b))));
     }
-    let (sum, _) = ripple_add(a, b, Bit { device: 0, server: 0 }, pool)?;
+    let (sum, _) = ripple_add(
+        a,
+        b,
+        Bit {
+            device: 0,
+            server: 0,
+        },
+        pool,
+    )?;
     Ok(sum)
 }
 
@@ -590,7 +590,10 @@ fn sub_cout(a: Share, b: Share, pool: &mut Pool<'_>) -> Result<(Share, Bit), Ste
     ripple_add(
         a,
         invert_low32(b),
-        Bit { device: 1, server: 0 },
+        Bit {
+            device: 1,
+            server: 0,
+        },
         pool,
     )
 }
@@ -613,7 +616,11 @@ fn slt_shares(a: Share, b: Share, signed: bool, pool: &mut Pool<'_>) -> Result<S
         let av = clear_u32(&a);
         let bv = clear_u32(&b);
         // Sign-bit form: see `signed_lt` and the branch-dispatch comment.
-        let lt = if signed { signed_lt(av, bv) } else { unsigned_lt(av, bv) };
+        let lt = if signed {
+            signed_lt(av, bv)
+        } else {
+            unsigned_lt(av, bv)
+        };
         return Ok(public_u32(u32::from(lt)));
     }
     let (a, b) = if signed {
@@ -708,14 +715,24 @@ fn apply_shift(val: Share, amount: u32, kind: ShiftKind) -> Share {
     from_u32_shares(d, s)
 }
 
-fn shift_reg(val: Share, shamt: Share, kind: ShiftKind, pool: &mut Pool<'_>) -> Result<Share, StepError> {
+fn shift_reg(
+    val: Share,
+    shamt: Share,
+    kind: ShiftKind,
+    pool: &mut Pool<'_>,
+) -> Result<Share, StepError> {
     if is_public(&shamt) {
         return Ok(apply_shift(val, clear_u32(&shamt), kind));
     }
     barrel(val, shamt, kind, pool)
 }
 
-fn barrel(val: Share, shamt: Share, kind: ShiftKind, pool: &mut Pool<'_>) -> Result<Share, StepError> {
+fn barrel(
+    val: Share,
+    shamt: Share,
+    kind: ShiftKind,
+    pool: &mut Pool<'_>,
+) -> Result<Share, StepError> {
     pool.ensure(5)?;
     let mut cur = mask_low32(val);
     for stage in 0..5u32 {
@@ -784,7 +801,10 @@ fn neg_secret(v: Share, pool: &mut Pool<'_>) -> Result<Share, StepError> {
     let (sum, _) = ripple_add(
         invert_low32(v),
         public_u32(0),
-        Bit { device: 1, server: 0 },
+        Bit {
+            device: 1,
+            server: 0,
+        },
         pool,
     )?;
     Ok(sum)
@@ -810,7 +830,12 @@ fn is_zero_word(s: Share, pool: &mut Pool<'_>) -> Result<Bit, StepError> {
     ))
 }
 
-fn div_signed_secret(a: Share, b: Share, rem: bool, pool: &mut Pool<'_>) -> Result<Share, StepError> {
+fn div_signed_secret(
+    a: Share,
+    b: Share,
+    rem: bool,
+    pool: &mut Pool<'_>,
+) -> Result<Share, StepError> {
     // abs 33, abs 33, zero 31, divu 1088, cond_neg 33, cond_neg 33, mux, mux.
     pool.ensure(1253)?;
     let sign_a = extract_bit(&a, 31);
@@ -846,10 +871,18 @@ fn div_clear(a: u32, b: u32, signed: bool, rem: bool) -> u32 {
     let mag_b = if nb { b.wrapping_neg() } else { b };
     if rem {
         let r = mag_a % mag_b;
-        if na { r.wrapping_neg() } else { r }
+        if na {
+            r.wrapping_neg()
+        } else {
+            r
+        }
     } else {
         let q = mag_a / mag_b;
-        if na != nb { q.wrapping_neg() } else { q }
+        if na != nb {
+            q.wrapping_neg()
+        } else {
+            q
+        }
     }
 }
 

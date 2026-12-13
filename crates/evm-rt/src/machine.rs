@@ -33,16 +33,8 @@ pub enum VerifyMode {
 pub type CustomVerify = fn(addr: &[u8; 20], code: &[u8], proof: &[u8]) -> bool;
 pub type TraceHook = fn(pc: u32, op: u32);
 
-pub type FetchFn = extern "C" fn(
-    *mut c_void,
-    *const u8,
-    *mut u8,
-    u32,
-    *mut u32,
-    *mut u8,
-    u32,
-    *mut u32,
-) -> i32;
+pub type FetchFn =
+    extern "C" fn(*mut c_void, *const u8, *mut u8, u32, *mut u32, *mut u8, u32, *mut u32) -> i32;
 
 pub type StorageReadFn = extern "C" fn(*mut c_void, *const u8, *mut u8, u32, *mut u32) -> i32;
 pub type StorageWriteFn = extern "C" fn(*mut c_void, *const u8, *const u8, u32) -> i32;
@@ -387,7 +379,11 @@ impl Machine {
     pub fn register_native(&mut self, id: u32, func: NativeFn) -> bool {
         for ent in self.natives.iter_mut() {
             if !ent.used || ent.id == id {
-                *ent = NativeEnt { used: true, id, func };
+                *ent = NativeEnt {
+                    used: true,
+                    id,
+                    func,
+                };
                 return true;
             }
         }
@@ -459,18 +455,27 @@ impl Machine {
         #[cfg(target_arch = "arm")]
         while matches!(inner.status, Status::Pending) {
             if !self.service_pending() {
-                inner = Inner { status: Status::Halt(ST_HOST), len: 0 };
+                inner = Inner {
+                    status: Status::Halt(ST_HOST),
+                    len: 0,
+                };
                 break;
             }
             inner = self.resume_deepest();
         }
-        Outcome { status: inner.status, output_len: inner.len }
+        Outcome {
+            status: inner.status,
+            output_len: inner.len,
+        }
     }
 
     fn exec(&mut self, spec: CallSpec, out: &mut [u8]) -> Inner {
         if self.depth >= MAX_DEPTH {
             self.fault = Fault::Resource;
-            return Inner { status: Status::Halt(ST_OOM), len: 0 };
+            return Inner {
+                status: Status::Halt(ST_OOM),
+                len: 0,
+            };
         }
         let level = self.depth;
         self.depth = level + 1;
@@ -480,7 +485,10 @@ impl Machine {
         if spec.transfer && !spec.value.is_zero() {
             if spec.is_static {
                 self.depth = level;
-                return Inner { status: Status::Halt(ST_STATIC), len: 0 };
+                return Inner {
+                    status: Status::Halt(ST_STATIC),
+                    len: 0,
+                };
             }
             if !self.transfer(&spec.caller, &spec.storage_addr, spec.value) {
                 self.rollback(level);
@@ -496,8 +504,14 @@ impl Machine {
 
         let resolved = self.resolve(&spec.code_addr);
         let inner = match resolved {
-            Resolve::Empty => Inner { status: Status::Success, len: 0 },
-            Resolve::Bad => Inner { status: Status::BadCode, len: 0 },
+            Resolve::Empty => Inner {
+                status: Status::Success,
+                len: 0,
+            },
+            Resolve::Bad => Inner {
+                status: Status::BadCode,
+                len: 0,
+            },
             Resolve::Precompile(id) => self.run_precompile(id, &spec, out),
             Resolve::Sentinel(native) => self.run_native(native, &spec, out),
             Resolve::Code(slot) => self.run_bytecode(slot, &spec, out),
@@ -520,12 +534,18 @@ impl Machine {
             self.rollback(level);
             self.log_len = self.log_mark[level];
             self.depth = level;
-            return Inner { status: Status::Halt(ST_OOM), len: 0 };
+            return Inner {
+                status: Status::Halt(ST_OOM),
+                len: 0,
+            };
         }
         self.depth = level;
         // A nested bad proof fails the call instead of aborting the parent.
         if level > 0 && matches!(inner.status, Status::BadCode) {
-            return Inner { status: Status::Revert, len: 0 };
+            return Inner {
+                status: Status::Revert,
+                len: 0,
+            };
         }
         inner
     }
@@ -534,11 +554,22 @@ impl Machine {
         let mut buf = [0u8; 2048];
         let input = match copy_input(spec, &mut buf) {
             Some(s) => s,
-            None => return Inner { status: Status::Halt(ST_OOM), len: 0 },
+            None => {
+                return Inner {
+                    status: Status::Halt(ST_OOM),
+                    len: 0,
+                }
+            }
         };
         match precompiles::run(id, input, out) {
-            PreResult::Ok(n) => Inner { status: Status::Success, len: n },
-            PreResult::Fail => Inner { status: Status::Revert, len: 0 },
+            PreResult::Ok(n) => Inner {
+                status: Status::Success,
+                len: n,
+            },
+            PreResult::Fail => Inner {
+                status: Status::Revert,
+                len: 0,
+            },
         }
     }
 
@@ -547,13 +578,21 @@ impl Machine {
             Some(n) => n.func,
             None => {
                 self.fault = Fault::BadSentinel;
-                return Inner { status: Status::BadCode, len: 0 };
+                return Inner {
+                    status: Status::BadCode,
+                    len: 0,
+                };
             }
         };
         let mut buf = [0u8; 2048];
         let input = match copy_input(spec, &mut buf) {
             Some(s) => s,
-            None => return Inner { status: Status::Halt(ST_OOM), len: 0 },
+            None => {
+                return Inner {
+                    status: Status::Halt(ST_OOM),
+                    len: 0,
+                }
+            }
         };
         let ctx = NativeCtx {
             caller: &spec.caller,
@@ -563,8 +602,14 @@ impl Machine {
             is_static: spec.is_static,
         };
         match func(&ctx, out) {
-            Ok(n) => Inner { status: Status::Success, len: n },
-            Err(()) => Inner { status: Status::Revert, len: 0 },
+            Ok(n) => Inner {
+                status: Status::Success,
+                len: n,
+            },
+            Err(()) => Inner {
+                status: Status::Revert,
+                len: 0,
+            },
         }
     }
 
@@ -572,7 +617,10 @@ impl Machine {
         #[cfg(not(target_arch = "arm"))]
         {
             let _ = (slot, spec, out);
-            return Inner { status: Status::Halt(0xEE), len: 0 };
+            return Inner {
+                status: Status::Halt(0xEE),
+                len: 0,
+            };
         }
         #[cfg(target_arch = "arm")]
         {
@@ -583,7 +631,10 @@ impl Machine {
             let code_ptr = codes.buf[slot].as_ptr();
             let code_len = meta.len as u32;
             if code_len as usize > MAX_CODE {
-                return Inner { status: Status::Halt(ST_OOM), len: 0 };
+                return Inner {
+                    status: Status::Halt(ST_OOM),
+                    len: 0,
+                };
             }
             let jd_len = (code_len as usize + 7) / 8;
             let jd_len = jd_len.min(JUMPDEST_BYTES);
@@ -691,7 +742,10 @@ impl Machine {
                     level,
                     split,
                 };
-                return Inner { status: Status::Pending, len: 0 };
+                return Inner {
+                    status: Status::Pending,
+                    len: 0,
+                };
             }
             self.acts[level].used = false;
             self.acts[level].pending = false;
@@ -700,7 +754,11 @@ impl Machine {
             let n = core::cmp::min(n, split);
             out[..n].copy_from_slice(&pool.ret[level][..n]);
             let status = map_status(st);
-            let len = if matches!(status, Status::Success | Status::Revert) { n } else { 0 };
+            let len = if matches!(status, Status::Success | Status::Revert) {
+                n
+            } else {
+                0
+            };
             Inner { status, len }
         }
     }
@@ -850,7 +908,11 @@ impl Machine {
         }
         for e in row.iter_mut() {
             if !e.used {
-                *e = BalJ { used: true, addr: *addr, prev };
+                *e = BalJ {
+                    used: true,
+                    addr: *addr,
+                    prev,
+                };
                 return true;
             }
         }
@@ -866,7 +928,11 @@ impl Machine {
         }
         for ent in self.bals.iter_mut() {
             if !ent.used {
-                *ent = BalEnt { used: true, addr: *addr, val };
+                *ent = BalEnt {
+                    used: true,
+                    addr: *addr,
+                    val,
+                };
                 return true;
             }
         }
@@ -878,13 +944,24 @@ impl Machine {
         self.load_keyed(&key, addr, slot)
     }
 
-    fn load_keyed(&mut self, key: &[u8; 32], addr: &[u8; 20], slot: &[u8; 32]) -> Result<[u8; 32], ()> {
+    fn load_keyed(
+        &mut self,
+        key: &[u8; 32],
+        addr: &[u8; 20],
+        slot: &[u8; 32],
+    ) -> Result<[u8; 32], ()> {
         if let Some(v) = self.cache_get(key) {
             return Ok(v);
         }
         let mut rec = [0u8; RECORD_SEALED + 8];
         let mut got: u32 = 0;
-        let rc = (self.read)(self.ext, key.as_ptr(), rec.as_mut_ptr(), rec.len() as u32, &mut got);
+        let rc = (self.read)(
+            self.ext,
+            key.as_ptr(),
+            rec.as_mut_ptr(),
+            rec.len() as u32,
+            &mut got,
+        );
         let plain = if rc == 1 {
             [0u8; 32]
         } else if rc != 0 {
@@ -924,7 +1001,11 @@ impl Machine {
         let mut rec = [0u8; RECORD_SEALED];
         let n = storage::seal(self.enc_key.as_ref(), key, addr, slot, val, &mut rec)?;
         let rc = (self.write)(self.ext, key.as_ptr(), rec.as_ptr(), n as u32);
-        if rc != 0 { Err(()) } else { Ok(()) }
+        if rc != 0 {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 
     fn seal_code_tail(&mut self, addr: &[u8; 20], full: &[u8]) -> Result<(), ()> {
@@ -982,7 +1063,12 @@ impl Machine {
             }
         }
         let i = free.unwrap_or(slot);
-        self.slots[i] = SlotEnt { used: true, clock: self.clock, key, val };
+        self.slots[i] = SlotEnt {
+            used: true,
+            clock: self.clock,
+            key,
+            val,
+        };
     }
 
     fn clear_journal(&mut self, level: usize) {
@@ -1025,14 +1111,22 @@ impl Machine {
     fn merge_journal(&mut self, child: usize, parent: usize) -> bool {
         let mut store_need = 0;
         for e in &self.store_j[child] {
-            if e.used && !self.store_j[parent].iter().any(|p| p.used && p.key == e.key) {
+            if e.used
+                && !self.store_j[parent]
+                    .iter()
+                    .any(|p| p.used && p.key == e.key)
+            {
                 store_need += 1;
             }
         }
         let store_free = self.store_j[parent].iter().filter(|e| !e.used).count();
         let mut bal_need = 0;
         for e in &self.bal_j[child] {
-            if e.used && !self.bal_j[parent].iter().any(|p| p.used && p.addr == e.addr) {
+            if e.used
+                && !self.bal_j[parent]
+                    .iter()
+                    .any(|p| p.used && p.addr == e.addr)
+            {
                 bal_need += 1;
             }
         }
@@ -1297,7 +1391,9 @@ impl Machine {
     }
 
     fn deepest_pending(&self) -> Option<usize> {
-        (0..MAX_DEPTH).rev().find(|&i| self.acts[i].used && self.acts[i].pending)
+        (0..MAX_DEPTH)
+            .rev()
+            .find(|&i| self.acts[i].used && self.acts[i].pending)
     }
 
     fn service_pending(&mut self) -> bool {
@@ -1335,7 +1431,10 @@ impl Machine {
 
     fn resume_deepest(&mut self) -> Inner {
         let Some(level) = self.deepest_pending() else {
-            return Inner { status: Status::Halt(ST_HOST), len: 0 };
+            return Inner {
+                status: Status::Halt(ST_HOST),
+                len: 0,
+            };
         };
         self.active_slot = self.code_slot[level];
         let st = unsafe {
@@ -1353,7 +1452,10 @@ impl Machine {
 
     fn harvest(&mut self, level: usize, st: u32) -> Inner {
         if st == ST_PENDING {
-            return Inner { status: Status::Pending, len: 0 };
+            return Inner {
+                status: Status::Pending,
+                len: 0,
+            };
         }
         let act = self.acts[level];
         let pool = unsafe { &mut *self.pool };
@@ -1365,7 +1467,11 @@ impl Machine {
             }
         }
         let status = map_status(st);
-        let len = if matches!(status, Status::Success | Status::Revert) { n } else { 0 };
+        let len = if matches!(status, Status::Success | Status::Revert) {
+            n
+        } else {
+            0
+        };
         self.acts[level].used = false;
         self.acts[level].pending = false;
         let inner = self.finish(act.level, Inner { status, len });
@@ -1385,7 +1491,10 @@ impl Machine {
             }
         }
         if self.deepest_pending().is_some() {
-            return Inner { status: Status::Pending, len: 0 };
+            return Inner {
+                status: Status::Pending,
+                len: 0,
+            };
         }
         inner
     }
@@ -1424,7 +1533,12 @@ extern "C" fn ffi_sload(user: *mut c_void, addr: *const u8, slot: *const u8, out
     }
 }
 
-extern "C" fn ffi_sstore(user: *mut c_void, addr: *const u8, slot: *const u8, val: *const u8) -> i32 {
+extern "C" fn ffi_sstore(
+    user: *mut c_void,
+    addr: *const u8,
+    slot: *const u8,
+    val: *const u8,
+) -> i32 {
     let m = unsafe { &mut *(user as *mut Machine) };
     if !m.active.is_null() && unsafe { (*m.active).static_flag } != 0 {
         return -7;
@@ -1437,7 +1551,11 @@ extern "C" fn ffi_sstore(user: *mut c_void, addr: *const u8, slot: *const u8, va
         core::ptr::copy_nonoverlapping(slot, s.as_mut_ptr(), 32);
         core::ptr::copy_nonoverlapping(val, v.as_mut_ptr(), 32);
     }
-    if m.store_plain(&a, &s, &v).is_err() { -1 } else { 0 }
+    if m.store_plain(&a, &s, &v).is_err() {
+        -1
+    } else {
+        0
+    }
 }
 
 extern "C" fn ffi_keccak(user: *mut c_void, data: *const u8, len: u32, out: *mut u8) -> i32 {
@@ -1574,7 +1692,11 @@ extern "C" fn ffi_query(user: *mut c_void, q: *mut EvmQuery) -> i32 {
         (*q).out_word = word;
         (*q).ok = if ok { 1 } else { 0 };
     }
-    if ok { 0 } else { -1 }
+    if ok {
+        0
+    } else {
+        -1
+    }
 }
 
 extern "C" fn ffi_log(user: *mut c_void, req: *const EvmLogRequest) -> i32 {
@@ -1676,7 +1798,9 @@ impl Machine {
         if precompiles::id_of(addr).is_some() {
             return;
         }
-        let Some(i) = self.ensure_cached(addr) else { return };
+        let Some(i) = self.ensure_cached(addr) else {
+            return;
+        };
         let len = unsafe { (*self.codes).meta[i].len as usize };
         if offset >= len {
             return;
@@ -1835,7 +1959,8 @@ impl Machine {
         let addr = unsafe { (*self.codes).meta[slot].addr };
         let key = storage::code_key(&addr, index);
         let slot_word = storage::page_slot(b"evm.code.v1", index);
-        self.load_keyed(&key, &addr, &slot_word).unwrap_or([0u8; 32])
+        self.load_keyed(&key, &addr, &slot_word)
+            .unwrap_or([0u8; 32])
     }
 
     fn ensure_cached(&mut self, addr: &[u8; 20]) -> Option<usize> {

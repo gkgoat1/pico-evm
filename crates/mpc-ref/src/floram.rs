@@ -107,12 +107,7 @@ fn zero16() -> [u8; 16] {
 /// (`t_lose = t0 XOR t1`). That keeps the on-path control bits opposite, which
 /// is what makes `Eval(k0, x) XOR Eval(k1, x)` a point function. The leaf word
 /// is `Convert(s0) XOR Convert(s1) XOR beta`.
-pub fn dpf_gen(
-    alpha: u8,
-    beta: [u8; 32],
-    seed0: [u8; 16],
-    seed1: [u8; 16],
-) -> (DpfKey, DpfKey) {
+pub fn dpf_gen(alpha: u8, beta: [u8; 32], seed0: [u8; 16], seed1: [u8; 16]) -> (DpfKey, DpfKey) {
     let alpha = alpha & 0x0f;
     let mut s0 = seed0;
     let mut s1 = seed1;
@@ -130,12 +125,24 @@ pub fn dpf_gen(
         let e1 = expand(&s1);
         let (keep0, kt0, lose0, lt0, keep1, kt1, lose1, lt1) = if path_right {
             (
-                e0.right, e0.right_bit, e0.left, e0.left_bit, e1.right, e1.right_bit, e1.left,
+                e0.right,
+                e0.right_bit,
+                e0.left,
+                e0.left_bit,
+                e1.right,
+                e1.right_bit,
+                e1.left,
                 e1.left_bit,
             )
         } else {
             (
-                e0.left, e0.left_bit, e0.right, e0.right_bit, e1.left, e1.left_bit, e1.right,
+                e0.left,
+                e0.left_bit,
+                e0.right,
+                e0.right_bit,
+                e1.left,
+                e1.left_bit,
+                e1.right,
                 e1.right_bit,
             )
         };
@@ -491,10 +498,7 @@ mod tests {
         beta_a[31] = 0x5a;
         let beta_b = [0xffu8; 32];
         let betas = [beta_a, beta_b];
-        let seed_pairs = [
-            (seed0, seed1),
-            ([0x42u8; 16], [0x42u8; 16]),
-        ];
+        let seed_pairs = [(seed0, seed1), ([0x42u8; 16], [0x42u8; 16])];
         for (s0, s1) in seed_pairs {
             for beta in betas {
                 for alpha in 0..16u8 {
@@ -522,9 +526,7 @@ mod tests {
         beta[31] = 0x11;
         beta[30] = 0x22;
         let (k0, _) = dpf_gen(3, beta, seed0, seed1);
-        let nonzero = (0..16u8)
-            .filter(|x| dpf_eval(&k0, *x) != [0u8; 32])
-            .count();
+        let nonzero = (0..16u8).filter(|x| dpf_eval(&k0, *x) != [0u8; 32]).count();
         assert!(nonzero > 1, "party-0 expansion nonzero at {nonzero} points");
         let mut other = [0u8; 32];
         other[4] = 0x7e;
@@ -569,7 +571,10 @@ mod tests {
         let read = ram.read(alpha, [3u8; 16], [9u8; 16]);
         assert_eq!(read.device_words, 16);
         assert_eq!(read.server_words, 16);
-        assert_eq!(xor(read.device, read.server), xor(before[alpha as usize], beta));
+        assert_eq!(
+            xor(read.device, read.server),
+            xor(before[alpha as usize], beta)
+        );
         let other = ram.read(1, [4u8; 16], [5u8; 16]);
         assert_eq!(xor(other.device, other.server), before[1]);
     }
