@@ -186,8 +186,9 @@ The ideal-triples assumption, formalized: the proof is parameterized by a `Tripl
 
 ## 4. Sequencing and dependencies
 
-```
-Phase 0   Rust 1.85 → 1.100.1                                (days)
+Progress record (2026-12-13): Phase 0 done — workspace on Rust 1.100.1, QEMU suite ok, Solar workaround removed. Phase 1+2 done — `cargo hax into lean` extracts `evm-ref` and `mpc-ref` into `crates/*/proofs/lean/`, both Lake packages `lake build` clean on Lean v4.35.0 (aeneas build-2b9e3ea, hax-lean v0.3.41). Extraction-forcing Rust rewrites are recorded in the commit history: `Debug` derives dropped (hax 0.5 fmt-axiom skew), `iter_mut().enumerate()` and array-`IntoIterator` loops rewritten as index loops, and signed compare/shift/divide moved to sign-bit and magnitude forms because the core model types `i32` comparisons as `Prop` and lacks `wrapping_div`/`wrapping_rem`. Phase 3 (adopt the EVM model) is next.
+
+```text → 1.100.1                                (days)
 Phase 1   Lean toolchain + workspace scaffold (proofs/lean/)  (days)
 Phase 2   Hax extraction of evm-ref + mpc-ref                 (days–weeks; unblocks everything below)
 Phase 3   Adopt EVM model (guillotine-mini) + config fork     (weeks)
