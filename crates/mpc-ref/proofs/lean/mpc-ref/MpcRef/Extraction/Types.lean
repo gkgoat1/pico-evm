@@ -51,14 +51,14 @@ structure floram.Expand where
   right_bit : Bool
 
 /-- [mpc_ref::floram::WriteTouch]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 208:0-211:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 215:0-218:1
     Visibility: public -/
 structure floram.WriteTouch where
   device_words : Std.Usize
   server_words : Std.Usize
 
 /-- [mpc_ref::floram::ReadOut]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 215:0-222:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 222:0-229:1
     Visibility: public -/
 structure floram.ReadOut where
   device : Array Std.U8 32#usize
@@ -68,7 +68,7 @@ structure floram.ReadOut where
   stash_slots : Std.Usize
 
 /-- [mpc_ref::floram::StashSlot]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 225:0-229:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 232:0-236:1
     Visibility: public -/
 structure floram.StashSlot where
   addr : Std.U8
@@ -76,21 +76,21 @@ structure floram.StashSlot where
   occupied : Bool
 
 /-- [mpc_ref::floram::PartyRam]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 242:0-245:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 249:0-252:1
     Visibility: public -/
 structure floram.PartyRam where
   words : Array (Array Std.U8 32#usize) 16#usize
   stash : Array floram.StashSlot 4#usize
 
 /-- [mpc_ref::floram::Floram]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 264:0-267:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 271:0-274:1
     Visibility: public -/
 structure floram.Floram where
   device : floram.PartyRam
   server : floram.PartyRam
 
 /-- [mpc_ref::floram::FloramError]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 423:0-425:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 430:0-432:1
     Visibility: public -/
 @[discriminant isize]
 inductive floram.FloramError where

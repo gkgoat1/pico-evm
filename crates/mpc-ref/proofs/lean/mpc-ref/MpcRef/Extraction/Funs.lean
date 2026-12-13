@@ -454,7 +454,7 @@ def xor
   xor_loop { start := 0#usize, «end» := 32#usize } a b out
 
 /-- [mpc_ref::floram::dpf_gen]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 127:4-156:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 122:4-163:5
     Visibility: public -/
 @[rust_loop_body]
 def floram.dpf_gen_loop.body
@@ -509,7 +509,7 @@ def floram.dpf_gen_loop.body
     ok (cont (iter1, s01, s11, kt0 ^^ t_keep, kt1 ^^ t_keep1, a))
 
 /-- [mpc_ref::floram::dpf_gen]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 127:4-156:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 122:4-163:5
     Visibility: public -/
 @[rust_loop]
 def floram.dpf_gen_loop
@@ -525,7 +525,7 @@ def floram.dpf_gen_loop
     (iter, s0, s1, t0, t1, cw)
 
 /-- [mpc_ref::floram::dpf_gen]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 110:0-176:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 110:0-183:1
     Visibility: public -/
 def floram.dpf_gen
   (alpha : Std.U8) (beta : Array Std.U8 32#usize)
@@ -549,7 +549,7 @@ def floram.dpf_gen
     { seed := seed1, control := true, cw := cw1, last })
 
 /-- [mpc_ref::floram::dpf_eval]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 184:4-198:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 191:4-205:5
     Visibility: public -/
 @[rust_loop_body]
 def floram.dpf_eval_loop.body
@@ -588,7 +588,7 @@ def floram.dpf_eval_loop.body
     else ok (cont (iter1, next, nt))
 
 /-- [mpc_ref::floram::dpf_eval]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 184:4-198:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 191:4-205:5
     Visibility: public -/
 @[rust_loop]
 def floram.dpf_eval_loop
@@ -601,7 +601,7 @@ def floram.dpf_eval_loop
     (iter, seed, t)
 
 /-- [mpc_ref::floram::dpf_eval]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 180:0-204:1
+    Source: 'crates/mpc-ref/src/floram.rs', lines 187:0-211:1
     Visibility: public -/
 def floram.dpf_eval
   (key : floram.DpfKey) (x : Std.U8) : RustM (Array Std.U8 32#usize) := do
@@ -615,14 +615,14 @@ def floram.dpf_eval
   else ok out
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::WriteTouch}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:9-207:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:9-214:14
     Visibility: public -/
 def floram.WriteTouch.Insts.CoreCloneClone.clone
   (self : floram.WriteTouch) : RustM floram.WriteTouch := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::WriteTouch}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:9-207:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:9-214:14 -/
 @[reducible]
 impl_def floram.WriteTouch.Insts.CoreCloneClone : core.clone.Clone
   floram.WriteTouch := {
@@ -632,7 +632,7 @@ impl_def floram.WriteTouch.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::WriteTouch}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:16-207:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:16-214:20 -/
 @[reducible]
 def floram.WriteTouch.Insts.CoreMarkerCopy : core.marker.Copy floram.WriteTouch
   := {
@@ -640,14 +640,14 @@ def floram.WriteTouch.Insts.CoreMarkerCopy : core.marker.Copy floram.WriteTouch
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::WriteTouch}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:22-207:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31 -/
 @[reducible]
 def floram.WriteTouch.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.WriteTouch := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::WriteTouch> for mpc_ref::floram::WriteTouch}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:22-207:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31
     Visibility: public -/
 def floram.WriteTouch.Insts.CoreCmpPartialEqWriteTouch.eq
   (self : floram.WriteTouch) (other : floram.WriteTouch) : RustM Bool := do
@@ -656,7 +656,7 @@ def floram.WriteTouch.Insts.CoreCmpPartialEqWriteTouch.eq
   else ok false
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::WriteTouch> for mpc_ref::floram::WriteTouch}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:22-207:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31 -/
 @[reducible]
 impl_def floram.WriteTouch.Insts.CoreCmpPartialEqWriteTouch :
   core.cmp.PartialEq floram.WriteTouch floram.WriteTouch := {
@@ -666,21 +666,21 @@ impl_def floram.WriteTouch.Insts.CoreCmpPartialEqWriteTouch :
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::WriteTouch}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 207:33-207:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 214:33-214:35 -/
 @[reducible]
 def floram.WriteTouch.Insts.CoreCmpEq : core.cmp.Eq floram.WriteTouch := {
   PartialEqInst := floram.WriteTouch.Insts.CoreCmpPartialEqWriteTouch
 }
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::ReadOut}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:9-214:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:9-221:14
     Visibility: public -/
 def floram.ReadOut.Insts.CoreCloneClone.clone
   (self : floram.ReadOut) : RustM floram.ReadOut := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::ReadOut}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:9-214:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:9-221:14 -/
 @[reducible]
 impl_def floram.ReadOut.Insts.CoreCloneClone : core.clone.Clone floram.ReadOut
   := {
@@ -690,21 +690,21 @@ impl_def floram.ReadOut.Insts.CoreCloneClone : core.clone.Clone floram.ReadOut
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::ReadOut}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:16-214:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:16-221:20 -/
 @[reducible]
 def floram.ReadOut.Insts.CoreMarkerCopy : core.marker.Copy floram.ReadOut := {
   cloneCloneInst := floram.ReadOut.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::ReadOut}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:22-221:31 -/
 @[reducible]
 def floram.ReadOut.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.ReadOut := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::ReadOut> for mpc_ref::floram::ReadOut}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:22-221:31
     Visibility: public -/
 def floram.ReadOut.Insts.CoreCmpPartialEqReadOut.eq
   (self : floram.ReadOut) (other : floram.ReadOut) : RustM Bool := do
@@ -728,7 +728,7 @@ def floram.ReadOut.Insts.CoreCmpPartialEqReadOut.eq
   else ok false
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::ReadOut> for mpc_ref::floram::ReadOut}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:22-214:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:22-221:31 -/
 @[reducible]
 impl_def floram.ReadOut.Insts.CoreCmpPartialEqReadOut : core.cmp.PartialEq
   floram.ReadOut floram.ReadOut := {
@@ -738,21 +738,21 @@ impl_def floram.ReadOut.Insts.CoreCmpPartialEqReadOut : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::ReadOut}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 214:33-214:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 221:33-221:35 -/
 @[reducible]
 def floram.ReadOut.Insts.CoreCmpEq : core.cmp.Eq floram.ReadOut := {
   PartialEqInst := floram.ReadOut.Insts.CoreCmpPartialEqReadOut
 }
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::StashSlot}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:9-224:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:9-231:14
     Visibility: public -/
 def floram.StashSlot.Insts.CoreCloneClone.clone
   (self : floram.StashSlot) : RustM floram.StashSlot := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::StashSlot}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:9-224:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:9-231:14 -/
 @[reducible]
 impl_def floram.StashSlot.Insts.CoreCloneClone : core.clone.Clone
   floram.StashSlot := {
@@ -762,7 +762,7 @@ impl_def floram.StashSlot.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::StashSlot}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:16-224:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:16-231:20 -/
 @[reducible]
 def floram.StashSlot.Insts.CoreMarkerCopy : core.marker.Copy floram.StashSlot
   := {
@@ -770,14 +770,14 @@ def floram.StashSlot.Insts.CoreMarkerCopy : core.marker.Copy floram.StashSlot
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::StashSlot}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:22-224:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:22-231:31 -/
 @[reducible]
 def floram.StashSlot.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.StashSlot := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::StashSlot> for mpc_ref::floram::StashSlot}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:22-224:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:22-231:31
     Visibility: public -/
 def floram.StashSlot.Insts.CoreCmpPartialEqStashSlot.eq
   (self : floram.StashSlot) (other : floram.StashSlot) : RustM Bool := do
@@ -791,7 +791,7 @@ def floram.StashSlot.Insts.CoreCmpPartialEqStashSlot.eq
   else ok false
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::StashSlot> for mpc_ref::floram::StashSlot}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:22-224:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:22-231:31 -/
 @[reducible]
 impl_def floram.StashSlot.Insts.CoreCmpPartialEqStashSlot : core.cmp.PartialEq
   floram.StashSlot floram.StashSlot := {
@@ -801,27 +801,27 @@ impl_def floram.StashSlot.Insts.CoreCmpPartialEqStashSlot : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::StashSlot}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 224:33-224:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 231:33-231:35 -/
 @[reducible]
 def floram.StashSlot.Insts.CoreCmpEq : core.cmp.Eq floram.StashSlot := {
   PartialEqInst := floram.StashSlot.Insts.CoreCmpPartialEqStashSlot
 }
 
 /-- [mpc_ref::floram::{mpc_ref::floram::StashSlot}::empty]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 232:4-238:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 239:4-245:5 -/
 def floram.StashSlot.empty : RustM floram.StashSlot := do
   let a ← core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8
   ok { addr := 0#u8, share := a, occupied := false }
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::PartyRam}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:9-241:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:9-248:14
     Visibility: public -/
 def floram.PartyRam.Insts.CoreCloneClone.clone
   (self : floram.PartyRam) : RustM floram.PartyRam := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:9-241:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:9-248:14 -/
 @[reducible]
 impl_def floram.PartyRam.Insts.CoreCloneClone : core.clone.Clone
   floram.PartyRam := {
@@ -831,7 +831,7 @@ impl_def floram.PartyRam.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:16-241:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:16-248:20 -/
 @[reducible]
 def floram.PartyRam.Insts.CoreMarkerCopy : core.marker.Copy floram.PartyRam
   := {
@@ -839,14 +839,14 @@ def floram.PartyRam.Insts.CoreMarkerCopy : core.marker.Copy floram.PartyRam
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:22-241:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:22-248:31 -/
 @[reducible]
 def floram.PartyRam.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.PartyRam := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::PartyRam> for mpc_ref::floram::PartyRam}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:22-241:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:22-248:31
     Visibility: public -/
 def floram.PartyRam.Insts.CoreCmpPartialEqPartyRam.eq
   (self : floram.PartyRam) (other : floram.PartyRam) : RustM Bool := do
@@ -861,7 +861,7 @@ def floram.PartyRam.Insts.CoreCmpPartialEqPartyRam.eq
   else ok false
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::PartyRam> for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:22-241:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:22-248:31 -/
 @[reducible]
 impl_def floram.PartyRam.Insts.CoreCmpPartialEqPartyRam : core.cmp.PartialEq
   floram.PartyRam floram.PartyRam := {
@@ -871,14 +871,14 @@ impl_def floram.PartyRam.Insts.CoreCmpPartialEqPartyRam : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 241:33-241:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 248:33-248:35 -/
 @[reducible]
 def floram.PartyRam.Insts.CoreCmpEq : core.cmp.Eq floram.PartyRam := {
   PartialEqInst := floram.PartyRam.Insts.CoreCmpPartialEqPartyRam
 }
 
 /-- [mpc_ref::floram::{mpc_ref::floram::PartyRam}::new]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 248:4-253:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 255:4-260:5
     Visibility: public -/
 def floram.PartyRam.new : RustM floram.PartyRam := do
   let a ← core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8
@@ -890,14 +890,14 @@ def floram.PartyRam.new : RustM floram.PartyRam := do
   ok { words := a1, stash := a2 }
 
 /-- [mpc_ref::floram::{impl core::default::Default for mpc_ref::floram::PartyRam}::default]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 257:4-259:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 264:4-266:5
     Visibility: public -/
 def floram.PartyRam.Insts.CoreDefaultDefault.default
   : RustM floram.PartyRam := do
   floram.PartyRam.new
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::default::Default for mpc_ref::floram::PartyRam}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 256:0-260:1 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 263:0-267:1 -/
 @[reducible]
 def floram.PartyRam.Insts.CoreDefaultDefault : core.default.Default
   floram.PartyRam := {
@@ -905,14 +905,14 @@ def floram.PartyRam.Insts.CoreDefaultDefault : core.default.Default
 }
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::Floram}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:9-263:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:9-270:14
     Visibility: public -/
 def floram.Floram.Insts.CoreCloneClone.clone
   (self : floram.Floram) : RustM floram.Floram := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:9-263:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:9-270:14 -/
 @[reducible]
 impl_def floram.Floram.Insts.CoreCloneClone : core.clone.Clone floram.Floram
   := {
@@ -922,21 +922,21 @@ impl_def floram.Floram.Insts.CoreCloneClone : core.clone.Clone floram.Floram
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:16-263:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:16-270:20 -/
 @[reducible]
 def floram.Floram.Insts.CoreMarkerCopy : core.marker.Copy floram.Floram := {
   cloneCloneInst := floram.Floram.Insts.CoreCloneClone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:22-263:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:22-270:31 -/
 @[reducible]
 def floram.Floram.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.Floram := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::Floram> for mpc_ref::floram::Floram}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:22-263:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:22-270:31
     Visibility: public -/
 def floram.Floram.Insts.CoreCmpPartialEqFloram.eq
   (self : floram.Floram) (other : floram.Floram) : RustM Bool := do
@@ -948,7 +948,7 @@ def floram.Floram.Insts.CoreCmpPartialEqFloram.eq
   else ok false
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::Floram> for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:22-263:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:22-270:31 -/
 @[reducible]
 impl_def floram.Floram.Insts.CoreCmpPartialEqFloram : core.cmp.PartialEq
   floram.Floram floram.Floram := {
@@ -958,21 +958,21 @@ impl_def floram.Floram.Insts.CoreCmpPartialEqFloram : core.cmp.PartialEq
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 263:33-263:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 270:33-270:35 -/
 @[reducible]
 def floram.Floram.Insts.CoreCmpEq : core.cmp.Eq floram.Floram := {
   PartialEqInst := floram.Floram.Insts.CoreCmpPartialEqFloram
 }
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::new]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 270:4-275:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 277:4-282:5
     Visibility: public -/
 def floram.Floram.new : RustM floram.Floram := do
   let pr ← floram.PartyRam.new
   ok { device := pr, server := pr }
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::opened_word]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 277:4-279:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 284:4-286:5
     Visibility: public -/
 def floram.Floram.opened_word
   (self : floram.Floram) (index : Std.Usize) :
@@ -983,7 +983,7 @@ def floram.Floram.opened_word
   xor a a1
 
 /-- [mpc_ref::floram::xor_key]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 429:4-432:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 436:4-439:5 -/
 @[rust_loop_body]
 def floram.xor_key_loop.body
   (key : floram.DpfKey) (iter : core.ops.range.Range Std.Usize)
@@ -1007,7 +1007,7 @@ def floram.xor_key_loop.body
     ok (cont (iter1, a3, touched1))
 
 /-- [mpc_ref::floram::xor_key]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 429:4-432:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 436:4-439:5 -/
 @[rust_loop]
 def floram.xor_key_loop
   (iter : core.ops.range.Range Std.Usize)
@@ -1021,7 +1021,7 @@ def floram.xor_key_loop
     (iter, words, touched)
 
 /-- [mpc_ref::floram::xor_key]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 427:0-434:1 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 434:0-441:1 -/
 @[reducible]
 def floram.xor_key
   (words : Array (Array Std.U8 32#usize) 16#usize) (key : floram.DpfKey) :
@@ -1031,7 +1031,7 @@ def floram.xor_key
     0#usize
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::write]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 283:4-295:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 290:4-302:5
     Visibility: public -/
 def floram.Floram.write
   (self : floram.Floram) (alpha : Std.U8) (beta : Array Std.U8 32#usize)
@@ -1048,7 +1048,7 @@ def floram.Floram.write
     })
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::slot_for]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 325:8-334:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 332:8-341:5 -/
 @[rust_loop_body]
 def floram.Floram.slot_for_loop.body
   (addr : Std.U8)
@@ -1090,7 +1090,7 @@ def floram.Floram.slot_for_loop.body
         else ok (cont (iter1, free))
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::slot_for]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 325:8-334:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 332:8-341:5 -/
 @[rust_loop]
 def floram.Floram.slot_for_loop
   (iter : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter
@@ -1102,7 +1102,7 @@ def floram.Floram.slot_for_loop
     (iter, free)
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::slot_for]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 323:4-334:5 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 330:4-341:5 -/
 def floram.Floram.slot_for
   (self : floram.Floram) (addr : Std.U8) :
   RustM (core.result.Result Std.Usize floram.FloramError)
@@ -1116,7 +1116,7 @@ def floram.Floram.slot_for
   floram.Floram.slot_for_loop iter addr core.option.Option.None
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::stash_write]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 302:4-321:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 309:4-328:5
     Visibility: public -/
 def floram.Floram.stash_write
   (self : floram.Floram) (addr : Std.U8) (device_share : Array Std.U8 32#usize)
@@ -1193,7 +1193,7 @@ def and
   and_loop { start := 0#usize, «end» := 32#usize } a b out
 
 /-- [mpc_ref::floram::stash_mask]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 438:0-445:1 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 445:0-452:1 -/
 def floram.stash_mask
   (slot : floram.StashSlot) (alpha : Std.U8) :
   RustM (Array Std.U8 32#usize)
@@ -1206,7 +1206,7 @@ def floram.stash_mask
   else core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 352:8-358:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 359:8-365:9
     Visibility: public -/
 @[rust_loop_body]
 def floram.Floram.read_loop0.body
@@ -1242,7 +1242,7 @@ def floram.Floram.read_loop0.body
     ok (cont (iter1, device1, server1, device_words1, server_words1))
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 352:8-358:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 359:8-365:9
     Visibility: public -/
 @[rust_loop]
 def floram.Floram.read_loop0
@@ -1260,7 +1260,7 @@ def floram.Floram.read_loop0
     (iter, device, server, device_words, server_words)
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop body 1:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 360:8-365:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 367:8-372:9
     Visibility: public -/
 @[rust_loop_body]
 def floram.Floram.read_loop1.body
@@ -1285,7 +1285,7 @@ def floram.Floram.read_loop1.body
     ok (cont (iter1, device1, stash_slots1))
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop 1:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 360:8-365:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 367:8-372:9
     Visibility: public -/
 @[rust_loop]
 def floram.Floram.read_loop1
@@ -1299,7 +1299,7 @@ def floram.Floram.read_loop1
     (iter, device, stash_slots)
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop body 2:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 366:8-371:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 373:8-378:9
     Visibility: public -/
 @[rust_loop_body]
 def floram.Floram.read_loop2.body
@@ -1323,7 +1323,7 @@ def floram.Floram.read_loop2.body
     ok (cont (iter1, server1, stash_slots1))
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]: loop 2:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 366:8-371:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 373:8-378:9
     Visibility: public -/
 @[rust_loop]
 def floram.Floram.read_loop2
@@ -1337,7 +1337,7 @@ def floram.Floram.read_loop2
     (iter, server, stash_slots)
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::read]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 344:4-379:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 351:4-386:5
     Visibility: public -/
 def floram.Floram.read
   (self : floram.Floram) (alpha : Std.U8) (seed0 : Array Std.U8 16#usize)
@@ -1367,7 +1367,7 @@ def floram.Floram.read
     }
 
 /-- [mpc_ref::floram::mix_seed]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 447:0-452:1 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 454:0-459:1 -/
 def floram.mix_seed
   (seed : Array Std.U8 16#usize) (salt : Std.U8) :
   RustM (Array Std.U8 16#usize)
@@ -1382,7 +1382,7 @@ def floram.mix_seed
   core.num.U128.to_le_bytes x2
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::refresh]: loop body 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 389:8-408:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 396:8-415:9
     Visibility: public -/
 @[rust_loop_body]
 def floram.Floram.refresh_loop.body
@@ -1433,7 +1433,7 @@ def floram.Floram.refresh_loop.body
     else ok (cont (iter1, self, device_words, server_words))
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::refresh]: loop 0:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 389:8-408:9
+    Source: 'crates/mpc-ref/src/floram.rs', lines 396:8-415:9
     Visibility: public -/
 @[rust_loop]
 def floram.Floram.refresh_loop
@@ -1449,7 +1449,7 @@ def floram.Floram.refresh_loop
     (iter, self, device_words, server_words)
 
 /-- [mpc_ref::floram::{mpc_ref::floram::Floram}::refresh]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 386:4-413:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 393:4-420:5
     Visibility: public -/
 def floram.Floram.refresh
   (self : floram.Floram) (seed0 : Array Std.U8 16#usize)
@@ -1462,13 +1462,13 @@ def floram.Floram.refresh
   ok ({ device_words, server_words }, self1)
 
 /-- [mpc_ref::floram::{impl core::default::Default for mpc_ref::floram::Floram}::default]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 417:4-419:5
+    Source: 'crates/mpc-ref/src/floram.rs', lines 424:4-426:5
     Visibility: public -/
 def floram.Floram.Insts.CoreDefaultDefault.default : RustM floram.Floram := do
   floram.Floram.new
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::default::Default for mpc_ref::floram::Floram}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 416:0-420:1 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 423:0-427:1 -/
 @[reducible]
 def floram.Floram.Insts.CoreDefaultDefault : core.default.Default floram.Floram
   := {
@@ -1476,14 +1476,14 @@ def floram.Floram.Insts.CoreDefaultDefault : core.default.Default floram.Floram
 }
 
 /-- [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::FloramError}::clone]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:9-422:14
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:9-429:14
     Visibility: public -/
 def floram.FloramError.Insts.CoreCloneClone.clone
   (self : floram.FloramError) : RustM floram.FloramError := do
   ok self
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::clone::Clone for mpc_ref::floram::FloramError}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:9-422:14 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:9-429:14 -/
 @[reducible]
 impl_def floram.FloramError.Insts.CoreCloneClone : core.clone.Clone
   floram.FloramError := {
@@ -1493,7 +1493,7 @@ impl_def floram.FloramError.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::Copy for mpc_ref::floram::FloramError}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:16-422:20 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:16-429:20 -/
 @[reducible]
 def floram.FloramError.Insts.CoreMarkerCopy : core.marker.Copy
   floram.FloramError := {
@@ -1501,21 +1501,21 @@ def floram.FloramError.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::marker::StructuralPartialEq for mpc_ref::floram::FloramError}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:22-422:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:22-429:31 -/
 @[reducible]
 def floram.FloramError.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq floram.FloramError := {
 }
 
 /-- [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::FloramError> for mpc_ref::floram::FloramError}::eq]:
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:22-422:31
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:22-429:31
     Visibility: public -/
 def floram.FloramError.Insts.CoreCmpPartialEqFloramError.eq
   (self : floram.FloramError) (other : floram.FloramError) : RustM Bool := do
   ok true
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::PartialEq<mpc_ref::floram::FloramError> for mpc_ref::floram::FloramError}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:22-422:31 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:22-429:31 -/
 @[reducible]
 impl_def floram.FloramError.Insts.CoreCmpPartialEqFloramError :
   core.cmp.PartialEq floram.FloramError floram.FloramError := {
@@ -1525,7 +1525,7 @@ impl_def floram.FloramError.Insts.CoreCmpPartialEqFloramError :
 }
 
 /-- Trait implementation: [mpc_ref::floram::{impl core::cmp::Eq for mpc_ref::floram::FloramError}]
-    Source: 'crates/mpc-ref/src/floram.rs', lines 422:33-422:35 -/
+    Source: 'crates/mpc-ref/src/floram.rs', lines 429:33-429:35 -/
 @[reducible]
 impl_def floram.FloramError.Insts.CoreCmpEq : core.cmp.Eq floram.FloramError
   := {
@@ -2558,7 +2558,7 @@ def rv32.finish
   ok (rv32.Outcome.Write (core.option.Option.Some rd) value pc)
 
 /-- [mpc_ref::rv32::div_clear]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 829:0-854:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 854:0-887:1 -/
 def rv32.div_clear
   (a : Std.U32) (b : Std.U32) (signed : Bool) (rem : Bool) :
   RustM Std.U32
@@ -2700,7 +2700,7 @@ def rv32.extract_bit (s : Share) (i : Std.U32) : RustM rv32.Bit := do
   rv32.bit_at d sv i
 
 /-- [mpc_ref::rv32::is_zero_word]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 801:4-811:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 821:4-831:1 -/
 @[rust_loop_body]
 def rv32.is_zero_word_loop.body
   (s : Share) (iter : core.ops.range.Range Std.U32) (pool : rv32.Pool)
@@ -2729,7 +2729,7 @@ def rv32.is_zero_word_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::is_zero_word]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 801:4-811:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 821:4-831:1 -/
 @[rust_loop]
 def rv32.is_zero_word_loop
   (iter : core.ops.range.Range Std.U32) (s : Share) (pool : rv32.Pool)
@@ -2742,7 +2742,7 @@ def rv32.is_zero_word_loop
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::is_zero_word]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 798:0-811:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 818:0-831:1 -/
 def rv32.is_zero_word
   (s : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result rv32.Bit rv32.StepError) × rv32.Pool)
@@ -2767,7 +2767,7 @@ def rv32.invert_low32 (s : Share) : RustM Share := do
   rv32.from_u32_shares i sv
 
 /-- [mpc_ref::rv32::ripple_add]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 559:4-572:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 551:4-564:1 -/
 @[rust_loop_body]
 def rv32.ripple_add_loop.body
   (ad : Std.U32) (asv : Std.U32) (bd : Std.U32) (bsv : Std.U32)
@@ -2812,7 +2812,7 @@ def rv32.ripple_add_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::ripple_add]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 559:4-572:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 551:4-564:1 -/
 @[rust_loop]
 def rv32.ripple_add_loop
   (iter : core.ops.range.Range Std.U32) (cin : rv32.Bit) (pool : rv32.Pool)
@@ -2826,7 +2826,7 @@ def rv32.ripple_add_loop
     (iter, cin, pool, sum_d, sum_s)
 
 /-- [mpc_ref::rv32::ripple_add]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 548:0-572:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 540:0-564:1 -/
 def rv32.ripple_add
   (a : Share) (b : Share) (cin : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × rv32.Bit) rv32.StepError) × rv32.Pool)
@@ -2846,7 +2846,7 @@ def rv32.ripple_add
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::neg_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 783:0-791:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 800:0-811:1 -/
 def rv32.neg_secret
   (v : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2867,7 +2867,7 @@ def rv32.neg_secret
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::broadcast]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 524:0-536:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 524:0-528:1 -/
 def rv32.broadcast (bit1 : rv32.Bit) : RustM Share := do
   let i ← lift (bit1.device &&& 1#u8)
   let d ← if i = 1#u8
@@ -2927,7 +2927,7 @@ def rv32.mask_low32 (s : Share) : RustM Share := do
   rv32.mask_low32_loop { start := 0#usize, «end» := 28#usize } s
 
 /-- [mpc_ref::rv32::mux]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 538:0-543:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 530:0-535:1 -/
 def rv32.mux
   (keep : Share) (alt : Share) (sel : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2950,7 +2950,7 @@ def rv32.mux
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::cond_neg]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 793:0-796:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 813:0-816:1 -/
 def rv32.cond_neg
   (v : Share) (sign : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2968,7 +2968,7 @@ def rv32.cond_neg
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::sra32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 685:0-698:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 692:0-705:1 -/
 def rv32.sra32 (v : Std.U32) (sh : Std.U32) : RustM Std.U32 := do
   let sh1 ← lift (sh &&& 31#u32)
   if sh1 = 0#u32
@@ -2985,7 +2985,7 @@ def rv32.sra32 (v : Std.U32) (sh : Std.U32) : RustM Std.U32 := do
     ok (i1 ||| mask)
 
 /-- [mpc_ref::rv32::apply_shift]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 700:0-709:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 707:0-716:1 -/
 def rv32.apply_shift
   (val : Share) (amount : Std.U32) (kind : rv32.ShiftKind) : RustM Share := do
   let sh ← lift (amount &&& 31#u32)
@@ -3008,7 +3008,7 @@ def rv32.apply_shift
   rv32.from_u32_shares d1 s1
 
 /-- [mpc_ref::rv32::shl1_insert]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 752:0-756:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 769:0-773:1 -/
 def rv32.shl1_insert (value : Share) (bit1 : rv32.Bit) : RustM Share := do
   let shifted ← rv32.apply_shift value 1#u32 rv32.ShiftKind.Ll
   let (d, s) ← rv32.low32_pair shifted
@@ -3021,7 +3021,7 @@ def rv32.shl1_insert (value : Share) (bit1 : rv32.Bit) : RustM Share := do
   rv32.from_u32_shares i2 i5
 
 /-- [mpc_ref::rv32::sub_cout]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 589:0-596:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 589:0-599:1 -/
 def rv32.sub_cout
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × rv32.Bit) rv32.StepError) × rv32.Pool)
@@ -3030,7 +3030,7 @@ def rv32.sub_cout
   rv32.ripple_add a s { device := 1#u8, server := 0#u8 } pool
 
 /-- [mpc_ref::rv32::divu_secret]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 768:4-781:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 785:4-798:1 -/
 @[rust_loop_body]
 def rv32.divu_secret_loop.body
   (n : Share) (d : Share)
@@ -3091,7 +3091,7 @@ def rv32.divu_secret_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::divu_secret]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 768:4-781:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 785:4-798:1 -/
 @[rust_loop]
 def rv32.divu_secret_loop
   (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Std.U32))
@@ -3104,7 +3104,7 @@ def rv32.divu_secret_loop
     (iter, pool, q, rem)
 
 /-- [mpc_ref::rv32::divu_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 764:0-781:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 781:0-798:1 -/
 def rv32.divu_secret
   (n : Share) (d : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × Share) rv32.StepError) × rv32.Pool)
@@ -3129,7 +3129,7 @@ def rv32.divu_secret
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::div_signed_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 813:0-827:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 833:0-852:1 -/
 def rv32.div_signed_secret
   (a : Share) (b : Share) (rem : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3237,7 +3237,7 @@ def rv32.is_public (s : Share) : RustM Bool := do
     s.server a
 
 /-- [mpc_ref::rv32::div_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 856:0-877:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 889:0-910:1 -/
 def rv32.div_shares
   (a : Share) (b : Share) (signed : Bool) (rem : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3289,7 +3289,7 @@ def rv32.div_shares
         ok (r1, pool1)
 
 /-- [mpc_ref::rv32::and_mask]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 729:0-736:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 746:0-753:1 -/
 def rv32.and_mask
   (val : Share) (bit1 : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3310,7 +3310,7 @@ def rv32.and_mask
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::add_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 574:0-580:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 566:0-580:1 -/
 def rv32.add_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3354,7 +3354,7 @@ def rv32.add_shares
       ok (r1, pool1)
 
 /-- [mpc_ref::rv32::mul_shares]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 745:4-750:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
 @[rust_loop_body]
 def rv32.mul_shares_loop0.body
   (a : Share) (b : Share) (iter : core.ops.range.Range Std.U32)
@@ -3391,7 +3391,7 @@ def rv32.mul_shares_loop0.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::mul_shares]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 745:4-750:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
 @[rust_loop]
 def rv32.mul_shares_loop0
   (iter : core.ops.range.Range Std.U32) (a : Share) (b : Share)
@@ -3404,7 +3404,7 @@ def rv32.mul_shares_loop0
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::mul_shares]: loop body 1:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 745:4-750:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
 @[rust_loop_body]
 def rv32.mul_shares_loop1.body
   (a : Share) (b : Share) (iter : core.ops.range.Range Std.U32)
@@ -3441,7 +3441,7 @@ def rv32.mul_shares_loop1.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::mul_shares]: loop 1:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 745:4-750:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
 @[rust_loop]
 def rv32.mul_shares_loop1
   (iter : core.ops.range.Range Std.U32) (a : Share) (b : Share)
@@ -3454,7 +3454,7 @@ def rv32.mul_shares_loop1
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::mul_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 738:0-750:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 755:0-767:1 -/
 def rv32.mul_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3499,7 +3499,7 @@ def rv32.mul_shares
       ok (r1, pool)
 
 /-- [mpc_ref::rv32::barrel]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 721:4-727:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 738:4-744:1 -/
 @[rust_loop_body]
 def rv32.barrel_loop.body
   (shamt : Share) (kind : rv32.ShiftKind) (iter : core.ops.range.Range Std.U32)
@@ -3528,7 +3528,7 @@ def rv32.barrel_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::barrel]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 721:4-727:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 738:4-744:1 -/
 @[rust_loop]
 def rv32.barrel_loop
   (iter : core.ops.range.Range Std.U32) (shamt : Share) (kind : rv32.ShiftKind)
@@ -3541,7 +3541,7 @@ def rv32.barrel_loop
     (iter, pool, cur)
 
 /-- [mpc_ref::rv32::barrel]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 718:0-727:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 730:0-744:1 -/
 def rv32.barrel
   (val : Share) (shamt : Share) (kind : rv32.ShiftKind) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3559,7 +3559,7 @@ def rv32.barrel
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::shift_reg]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 711:0-716:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 718:0-728:1 -/
 def rv32.shift_reg
   (val : Share) (shamt : Share) (kind : rv32.ShiftKind) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3581,7 +3581,7 @@ def rv32.and_imm (s : Share) (imm : Std.U32) : RustM Share := do
   rv32.from_u32_shares i i1
 
 /-- [mpc_ref::rv32::and_regs]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 635:0-648:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 642:0-655:1 -/
 def rv32.and_regs
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3627,7 +3627,7 @@ def rv32.or_imm (s : Share) (imm : Std.U32) : RustM Share := do
   rv32.from_u32_shares i2 i4
 
 /-- [mpc_ref::rv32::or_regs]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 650:0-663:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 657:0-670:1 -/
 def rv32.or_regs
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3696,7 +3696,7 @@ def rv32.or_regs
           ok (r1, pool1)
 
 /-- [mpc_ref::rv32::signed_lt]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 675:0-683:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 682:0-690:1 -/
 def rv32.signed_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   let sa ← lift (a &&& 2147483648#u32)
   let sb ← lift (b &&& 2147483648#u32)
@@ -3705,19 +3705,19 @@ def rv32.signed_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   else ok (a < b)
 
 /-- [mpc_ref::rv32::unsigned_lt]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 668:0-670:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 675:0-677:1 -/
 def rv32.unsigned_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   ok (a < b)
 
 /-- [mpc_ref::rv32::flip_sign]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 606:0-609:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 609:0-612:1 -/
 def rv32.flip_sign (s : Share) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d ^^^ 2147483648#u32)
   rv32.from_u32_shares i sv
 
 /-- [mpc_ref::rv32::slt_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 611:0-633:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 614:0-640:1 -/
 def rv32.slt_shares
   (a : Share) (b : Share) (signed : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3786,7 +3786,7 @@ def rv32.slt_shares
       ok (r1, pool1)
 
 /-- [mpc_ref::rv32::sub_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 598:0-604:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 601:0-607:1 -/
 def rv32.sub_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -4183,7 +4183,7 @@ def rv32.RvGuest.branch
     ok (core.result.Result.Ok (rv32.Outcome.Write core.option.Option.None s1
       pc))
   | 5#uscalar =>
-    let b1 ← rv32.signed_lt bv av
+    let b1 ← rv32.signed_lt av bv
     let pc ←
       if ¬ b1
       then
@@ -4449,7 +4449,7 @@ def rv32.ShiftKind.Insts.CoreMarkerCopy : core.marker.Copy rv32.ShiftKind := {
 }
 
 /-- [mpc_ref::rv32::image_pin]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 887:4-895:5
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 920:4-928:5
     Visibility: public -/
 @[rust_loop_body]
 def rv32.image_pin_loop.body
@@ -4489,7 +4489,7 @@ def rv32.image_pin_loop.body
     ok (cont (iter1, x5, y2))
 
 /-- [mpc_ref::rv32::image_pin]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 887:4-895:5
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 920:4-928:5
     Visibility: public -/
 @[rust_loop]
 def rv32.image_pin_loop
@@ -4502,7 +4502,7 @@ def rv32.image_pin_loop
     (iter, x, y)
 
 /-- [mpc_ref::rv32::image_pin]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 884:0-901:1
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 917:0-934:1
     Visibility: public -/
 def rv32.image_pin (image : Slice Std.U8) : RustM (Array Std.U8 32#usize) := do
   let i ← core.slice.Slice.len image
@@ -4539,7 +4539,7 @@ def rv32.image_pin (image : Slice Std.U8) : RustM (Array Std.U8 32#usize) := do
   ok (index_mut_back1 s5)
 
 /-- [mpc_ref::rv32::accept_image]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 904:0-906:1
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 937:0-939:1
     Visibility: public -/
 def rv32.accept_image
   (image : Slice Std.U8) (pin : Array Std.U8 32#usize) : RustM Bool := do

@@ -138,7 +138,7 @@ impl RvGuest {
             // Signed compares via the sign bit, not `as i32` casts: the Lean
             // core model types `i32` `<` as Prop and refuses the extraction.
             4 => signed_lt(av, bv),
-            5 => !signed_lt(bv, av),
+            5 => !signed_lt(av, bv),
             6 => av < bv,
             7 => av >= bv,
             _ => return Err(StepError::UnknownOpcode),
