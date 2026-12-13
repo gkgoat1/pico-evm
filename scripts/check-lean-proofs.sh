@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build both proof packages and reject nonstandard axioms in the checked claims.
+set -eu
+cd "$(dirname "$0")/.."
+sh scripts/check-thumb-stop.sh
+
+check() (
+    package=$1
+    shift
+    cd "crates/$package/proofs/lean/$package"
+    lake build
+    {
+        printf 'import %s\nimport Lean\n' "$1"
+        shift
+        for theorem do
+            printf 'run_cmd do\n  let axioms ← Lean.collectAxioms ``%s\n' "$theorem"
+            printf '%s\n' '  for axiomName in axioms do' \
+                '    unless [``propext, ``Quot.sound, ``Classical.choice].contains axiomName do' \
+                '      throwError "Unexpected axiom: {axiomName}"'
+        done
+    } | lake env lean --stdin
+)
+
+check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop
+check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
+    MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
+    MpcRef.Rv32Compare.signed_lt_correct

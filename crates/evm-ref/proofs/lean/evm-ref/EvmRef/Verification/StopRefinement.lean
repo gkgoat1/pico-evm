@@ -1,0 +1,85 @@
+module
+
+public import EvmRef.Assumptions.EvmModel
+public import EvmRef.Extraction
+public import EvmRef.Verification.ThumbStop
+
+@[expose] public section
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open RustM
+open evm_ref
+
+namespace PicoEvm.StopRefinement
+
+private theorem code_index (code : Slice U8) (pc : Usize) (h : pc.val < code.val.length) :
+    alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT U8) code pc =
+      ok code.val[pc.val] := by
+  simp [alloc.vec.Vec.Insts.CoreOpsIndexIndex.index,
+    alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref,
+    alloc.vec.Vec.as_slice, rust_primitives.sequence.seq_to_slice,
+    core.Slice.Insts.CoreOpsIndexIndex.index,
+    core.Usize.Insts.CoreSliceIndexSliceIndexSliceT.get,
+    rust_primitives.slice.slice_length, rust_primitives.slice.slice_index,
+    UScalar.lt_equiv, Slice.index_usize, h]
+
+/-- At a valid STOP byte, the extracted reference halts without modifying
+its code, stack, or PC. The two PCs (bytecode and Thumb) are distinct. -/
+theorem reference_stop (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 0#u8) :
+    evm_ref.step m = ok (Status.Stop, { m with status := .Stop }) := by
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  rfl
+
+/-- When the extracted dispatch loop has fuel and reaches STOP, it returns
+immediately rather than recursing. This is a terminal case, not a loop invariant. -/
+theorem reference_loop_stop (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 0#u8)
+    (iter next : core.ops.range.Range Usize) (tick : Usize)
+    (hfuel : core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter = ok (core.option.Option.Some tick, next)) :
+    evm_ref.run_loop iter m = ok (Status.Stop, { m with status := .Stop }) := by
+  unfold evm_ref.run_loop
+  rw [Aeneas.Std.loop.eq_1]
+  have hterminal : Status.Stop.read_discriminant.val ≠ Status.Running.read_discriminant.val := by
+    simp [Status.read_discriminant]
+  simp [evm_ref.run_loop.body, hfuel, reference_stop m hrun hpc hop,
+    core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq, hterminal]
+
+/-- One-handler agreement from an already-dispatched STOP to halt entry.
+This does not cover dispatch, the write to the frame, or the ABI epilogue. -/
+theorem stop_agrees (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 0#u8)
+    (s : ThumbStop.State) (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (halt : BitVec 32)
+    (hpool : readWord (((s.pc + 2 + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) =
+      some (halt ||| 1)) (halign : halt.getLsbD 0 = false) :
+    ∃ t, ThumbStop.stopHandler readWord poolOffset s = some t ∧ t.pc = halt ∧ t.r0 = 0 ∧
+      evm_ref.step m = ok (Status.Stop, { m with status := .Stop }) := by
+  rw [ThumbStop.stopHandler_correct s readWord poolOffset halt hpool halign]
+  exact ⟨_, rfl, rfl, rfl, reference_stop m hrun hpc hop⟩
+
+/-- The handler and the extracted loop agree at the terminal cutpoint.
+The firmware status is an ABI value, not a Rust enum discriminant. -/
+theorem stop_agrees_with_reference_loop (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 0#u8)
+    (s : ThumbStop.State) (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (halt : BitVec 32)
+    (hpool : readWord (((s.pc + 2 + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) =
+      some (halt ||| 1)) (halign : halt.getLsbD 0 = false)
+    (iter next : core.ops.range.Range Usize) (tick : Usize)
+    (hfuel : core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter = ok (core.option.Option.Some tick, next)) :
+    ∃ t, ThumbStop.stopHandler readWord poolOffset s = some t ∧ t.pc = halt ∧
+      t.r0.toNat = picoevm.ST_OK ∧
+      evm_ref.run_loop iter m = ok (Status.Stop, { m with status := .Stop }) := by
+  obtain ⟨t, hstep, hhalt, hstatus, _⟩ :=
+    stop_agrees m hrun hpc hop s readWord poolOffset halt hpool halign
+  exact ⟨t, hstep, hhalt, by simp [hstatus, picoevm.ST_OK],
+    reference_loop_stop m hrun hpc hop iter next tick hfuel⟩
+
+end PicoEvm.StopRefinement
