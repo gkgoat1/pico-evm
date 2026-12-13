@@ -1162,6 +1162,24 @@ mod tests {
     }
 
     #[test]
+    fn signed_branch_compares_rs1_against_rs2() {
+        for (a, b, blt_taken, bge_taken) in [
+            (u32::MAX, 0, true, false),
+            (0, u32::MAX, false, true),
+            (u32::MAX, u32::MAX, false, true),
+            (0x8000_0000, 0x7fff_ffff, true, false),
+        ] {
+            for (funct3, taken) in [(4, blt_taken), (5, bge_taken)] {
+                let mut g = RvGuest::new();
+                g.regs[1] = secret(a, 0x1234_5678);
+                g.regs[2] = secret(b, 0x8765_4321);
+                g.step(enc_b(8, 2, 1, funct3), &mut &[][..]).unwrap();
+                assert_eq!(g.pc, if taken { 8 } else { 4 }, "funct3={funct3}, a={a:#x}, b={b:#x}");
+            }
+        }
+    }
+
+    #[test]
     fn sw_lw_round_trip_through_floram() {
         let mut g = RvGuest::new();
         let prog = [addi(1, 0, 3), addi(2, 0, 0x135), sw(2, 0, 1), lw(3, 0, 1)];
