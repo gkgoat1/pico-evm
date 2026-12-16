@@ -668,7 +668,7 @@ def step (m : Machine) : RustM (Status × Machine) := do
         | core.result.Result.Ok top =>
           match r1 with
           | core.result.Result.Ok second =>
-            let a ← wrapping_sub second top
+            let a ← wrapping_sub top second
             let m3 ← push m2 a
             let i1 ← m3.pc + 1#usize
             ok (m3.status, { m3 with pc := i1 })

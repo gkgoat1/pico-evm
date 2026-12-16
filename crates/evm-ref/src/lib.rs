@@ -157,7 +157,7 @@ pub fn step(m: &mut Machine) -> Status {
         },
         0x03 => match (pop(m), pop(m)) {
             (Ok(top), Ok(second)) => {
-                push(m, wrapping_sub(second, top));
+                push(m, wrapping_sub(top, second));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn sub_and_xor() {
-        let mut m = Machine::new(vec![0x60, 0x05, 0x60, 0x03, 0x03, 0x60, 0x01, 0x18, 0x00]);
+        let mut m = Machine::new(vec![0x60, 0x03, 0x60, 0x05, 0x03, 0x60, 0x01, 0x18, 0x00]);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(3)]);
     }
