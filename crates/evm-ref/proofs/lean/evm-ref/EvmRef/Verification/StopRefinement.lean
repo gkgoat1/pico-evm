@@ -35,6 +35,16 @@ theorem reference_stop (m : Machine) (hrun : m.status = .Running)
     Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
   rfl
 
+/-- An explicit INVALID byte changes only the reference run status. -/
+theorem reference_invalid (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8) :
+    evm_ref.step m = ok (Status.Invalid, { m with status := .Invalid }) := by
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  rfl
+
 /-- When the extracted dispatch loop has fuel and reaches STOP, it returns
 immediately rather than recursing. This is a terminal case, not a loop invariant. -/
 theorem reference_loop_stop (m : Machine) (hrun : m.status = .Running)
@@ -81,5 +91,19 @@ theorem stop_agrees_with_reference_loop (m : Machine) (hrun : m.status = .Runnin
     stop_agrees m hrun hpc hop s readWord poolOffset halt hpool halign
   exact ⟨t, hstep, hhalt, by simp [hstatus, picoevm.ST_OK],
     reference_loop_stop m hrun hpc hop iter next tick hfuel⟩
+
+/-- Explicit INVALID agrees with `op_invalid` after dispatch. This does not
+cover the special sentinel check performed before interpreter entry. -/
+theorem invalid_agrees (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8)
+    (s : ThumbStop.State) (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (halt : BitVec 32)
+    (hpool : readWord (((s.pc + 2 + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) =
+      some (halt ||| 1)) (halign : halt.getLsbD 0 = false) :
+    ∃ t, ThumbStop.invalidHandler readWord poolOffset s = some t ∧ t.pc = halt ∧ t.r0 = 2 ∧
+      evm_ref.step m = ok (Status.Invalid, { m with status := .Invalid }) := by
+  change ∃ t, ThumbStop.haltHandler 2 readWord poolOffset s = some t ∧ _
+  rw [ThumbStop.haltHandler_correct 2 s readWord poolOffset halt hpool halign]
+  exact ⟨_, rfl, rfl, rfl, reference_invalid m hrun hpc hop⟩
 
 end PicoEvm.StopRefinement

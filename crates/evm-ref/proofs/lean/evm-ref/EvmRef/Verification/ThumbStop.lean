@@ -38,20 +38,28 @@ def step (readWord : BitVec 32 → Option (BitVec 32)) (i : Instr) (s : State) :
   | .bxR1 =>
     if s.r1.getLsbD 0 then some { s with pc := s.r1 &&& 0xfffffffe } else none
 
-/-- `movs r0,#0; ldr r1,=evm_halt+1; bx r1` from `evm.S`.
+/-- Shared `movs r0,#status; ldr r1,=evm_halt+1; bx r1` from `evm.S`.
 The assembler must bind the pseudo-instruction to the supplied literal. -/
-def stopHandler (readWord : BitVec 32 → Option (BitVec 32))
+def haltHandler (status : BitVec 8) (readWord : BitVec 32 → Option (BitVec 32))
     (poolOffset : BitVec 8) (s : State) : Option State := do
-  let s ← step readWord (.movsR0 0) s
+  let s ← step readWord (.movsR0 status) s
   let s ← step readWord (.ldrLiteralR1 poolOffset) s
   step readWord .bxR1 s
 
-theorem stopHandler_correct (s : State) (readWord : BitVec 32 → Option (BitVec 32))
+abbrev stopHandler := haltHandler 0
+abbrev invalidHandler := haltHandler 2
+
+theorem haltHandler_correct (status : BitVec 8) (s : State) (readWord : BitVec 32 → Option (BitVec 32))
     (poolOffset : BitVec 8) (halt : BitVec 32)
     (hpool : readWord (((s.pc + 2 + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) =
       some (halt ||| 1)) (halign : halt.getLsbD 0 = false) :
-    stopHandler readWord poolOffset s =
-      some { s with pc := halt, r0 := 0, r1 := halt ||| 1, n := false, z := true } := by
+    haltHandler status readWord poolOffset s =
+      some { s with
+        pc := halt
+        r0 := status.zeroExtend 32
+        r1 := halt ||| 1
+        n := (status.zeroExtend 32).msb
+        z := status.zeroExtend 32 == 0 } := by
   have hmask : ∀ i : Fin 32, (0xfffffffe#32).getLsbD i = (i.val != 0) := by decide
   have htag : ∀ i : Fin 32, (1#32).getLsbD i = (i.val == 0) := by decide
   have hclear : (halt ||| 1) &&& 0xfffffffe = halt := by
@@ -77,13 +85,20 @@ theorem stopHandler_correct (s : State) (readWord : BitVec 32 → Option (BitVec
     change (halt.getLsbD 0 || (1#32).getLsbD 0) = true
     rw [halign]
     decide
-  unfold stopHandler
+  unfold haltHandler
   simp only [step, Bind.bind, Option.bind, Pure.pure]
   erw [hpool]
   change (if (halt ||| (1 : BitVec 32)).getLsbD 0 then _ else none) = _
   rw [ite_eq_left hbranch]
   erw [hclear]
-  rfl
+
+theorem stopHandler_correct (s : State) (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (halt : BitVec 32)
+    (hpool : readWord (((s.pc + 2 + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) =
+      some (halt ||| 1)) (halign : halt.getLsbD 0 = false) :
+    stopHandler readWord poolOffset s =
+      some { s with pc := halt, r0 := 0, r1 := halt ||| 1, n := false, z := true } :=
+  haltHandler_correct 0 s readWord poolOffset halt hpool halign
 
 example (s : State) (readWord : BitVec 32 → Option (BitVec 32))
     (h : s.r1.getLsbD 0 = false) : step readWord .bxR1 s = none := by
