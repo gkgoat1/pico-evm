@@ -74,6 +74,17 @@ theorem reference_loop_stop (m : Machine) (hrun : m.status = .Running)
   simp [evm_ref.run_loop.body, hfuel, reference_stop m hrun hpc hop,
     core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq, hterminal]
 
+/-- One nonterminal reference step consumes one loop iteration. -/
+theorem reference_loop_continue (m m' : Machine) (hstep : evm_ref.step m = ok (.Running, m'))
+    (iter next : core.ops.range.Range Usize) (tick : Usize)
+    (hfuel : core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter = ok (core.option.Option.Some tick, next)) :
+    evm_ref.run_loop iter m = evm_ref.run_loop next m' := by
+  unfold evm_ref.run_loop
+  rw [Aeneas.Std.loop.eq_1]
+  simp [evm_ref.run_loop.body, hfuel, hstep, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq]
+
 /-- One-handler agreement from an already-dispatched STOP to halt entry.
 This does not cover dispatch, the write to the frame, or the ABI epilogue. -/
 theorem stop_agrees (m : Machine) (hrun : m.status = .Running)

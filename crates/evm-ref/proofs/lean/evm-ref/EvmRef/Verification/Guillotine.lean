@@ -82,4 +82,78 @@ theorem jumpdest_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameM
     rw [RustM.match.isDiv.mp hm] at hspec
     exact (WP.spec_div.mp hspec).elim
 
+/-- There are enough successful iterator advances for the indicated run.
+This is an input condition on the extracted bounded runner, not a claim
+about the firmware's instruction budget. -/
+def HasFuel (iter : CoreModels.core.ops.range.Range Usize) : Nat → Prop
+  | 0 => True
+  | n + 1 => ∃ tick next,
+      CoreModels.core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+        CoreModels.core.Usize.Insts.CoreIterRangeStep iter =
+          ok (CoreModels.core.option.Option.Some tick, next) ∧ HasFuel next n
+
+/-- A straight-line block of JUMPDESTs ending in an explicit STOP. -/
+def StopPrefix (code : List U8) (pc n : Nat) : Prop :=
+  (∀ j < n, code[pc + j]? = some 91#u8) ∧ code[pc + n]? = some 0#u8
+
+private theorem at_byte {code : List U8} {i : Nat} {b : U8}
+    (h : code[i]? = some b) : ∃ hi : i < code.length, code[i]'hi = b := by
+  by_cases hi : i < code.length
+  · exact ⟨hi, Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans h)⟩
+  · simp [List.getElem?_eq_none_iff.mpr (Nat.le_of_not_gt hi)] at h
+
+private theorem model_pc_valid (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hpc : m.pc.val < m.code.val.length) : s.pc < s.code.size := by
+  rw [← _root_.Array.length_toList, h.2.1, List.length_map, h.1]
+  exact hpc
+
+/-- The bounded runners agree on an arbitrary-length JUMPDEST prefix followed
+by STOP. Both advance by `n` bytes; only the Ethereum model charges gas.
+This is bytecode-loop agreement, not a firmware dispatch theorem. -/
+theorem stop_prefix_runs (n : Nat) (m : evm_ref.Machine) (s : EvmSpec.State)
+    (iter : CoreModels.core.ops.range.Range Usize)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hcode : StopPrefix m.code.val m.pc.val n) (hgas : n ≤ s.gas)
+    (hfuel : HasFuel iter (n + 1)) :
+    (∃ pc' : Usize, pc'.val = m.pc.val + n ∧
+      evm_ref.run_loop iter m = ok (.Stop, { m with pc := pc', status := .Stop })) ∧
+    EvmSpec.run (n + 1) s = .ok {
+      status := .stop
+      gasRemaining := s.gas - n
+      refund := s.refund
+      output := #[] } := by
+  induction n generalizing m s iter with
+  | zero =>
+    obtain ⟨tick, next, hnext, _⟩ := hfuel
+    obtain ⟨hpc, hop⟩ := at_byte (by simpa using hcode.2)
+    refine ⟨⟨m.pc, by simp, StopRefinement.reference_loop_stop m hrun hpc hop iter next tick hnext⟩, ?_⟩
+    simp [EvmSpec.run, Nat.not_le.mpr (model_pc_valid m s h hpc),
+      (stop_agreement m s h hrun hpc hop).1, pure, Except.pure]
+  | succ n ih =>
+    obtain ⟨tick, next, hnext, hrest⟩ := hfuel
+    obtain ⟨hpc, hop⟩ := at_byte (by simpa using hcode.1 0 (Nat.zero_lt_succ n))
+    have hcharge : EvmSpec.Gas.jumpdest ≤ s.gas := by simp [EvmSpec.Gas.jumpdest]; omega
+    obtain ⟨p, hev, hstep, hframe⟩ := jumpdest_agreement m s h hrun hpc hop hcharge
+    have hp : p.val = m.pc.val + 1 := by
+      have heq := hframe.1
+      change s.pc + 1 = p.val at heq
+      rw [← heq, h.1]
+    have hprefix : StopPrefix m.code.val p.val n := by
+      refine ⟨fun j hj => ?_, ?_⟩
+      · rw [hp, show m.pc.val + 1 + j = m.pc.val + (j + 1) by omega]
+        exact hcode.1 (j + 1) (by omega)
+      · rw [hp, show m.pc.val + 1 + n = m.pc.val + (n + 1) by omega]
+        exact hcode.2
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.jumpdest }
+    obtain ⟨⟨last, hlast, hl⟩, hr⟩ :=
+      ih { m with pc := p } s' next hframe hrun hprefix
+        (by dsimp [s', EvmSpec.Gas.jumpdest]; omega) hrest
+    change last.val = p.val + n at hlast
+    refine ⟨⟨last, by omega, ?_⟩, ?_⟩
+    · rw [StopRefinement.reference_loop_continue _ _ hstep iter next tick hnext]
+      exact hl
+    · rw [EvmSpec.run]
+      simp only [Nat.not_le.mpr (model_pc_valid m s h hpc), ite_false, hev]
+      simpa only [s', EvmSpec.Gas.jumpdest, Nat.sub_sub, Nat.add_comm 1 n] using hr
+
 end PicoEvm.Guillotine
