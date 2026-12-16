@@ -8,6 +8,8 @@
 backend = "lean"
 package = "evm-ref"
 output-dir = "proofs/lean/evm-ref"
+# Keep the hand-maintained Lake manifest, including the independent model.
+project-files = false
 
 [scenario.mpc-ref]
 backend = "lean"
