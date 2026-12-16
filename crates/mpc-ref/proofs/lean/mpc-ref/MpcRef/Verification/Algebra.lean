@@ -30,7 +30,7 @@ namespace MpcRef.Algebra
 /-! ## Sharing -/
 
 /-- The opened value of an XOR-shared word: the XOR of the two shares. -/
-public def open2 {w : Nat} (s0 s1 : BitVec w) : BitVec w := s0 ^^^ s1
+@[expose] public def open2 {w : Nat} (s0 s1 : BitVec w) : BitVec w := s0 ^^^ s1
 
 /-- Share a clear word: the device share is the mask, the server share makes
 the XOR of the two equal the clear value. -/
@@ -51,7 +51,7 @@ public def beaver_share {w : Nat} (c_i a_i b_i e f : BitVec w) (isP0 : Bool) :
   c_i ^^^ (f &&& a_i) ^^^ (e &&& b_i) ^^^ (if isP0 then e &&& f else 0#w)
 
 /-- The decomposition correctness: with triple shares satisfying
-`c0 ⊕ c1 = a·b` (bitwise AND as the field product's degenerate form), and
+`c0 ⊕ c1 = a·b` (bitwise AND, not field multiplication), and
 opened masks `e = x ⊕ a`, `f = y ⊕ b` (XORs — the mask is the difference
 between the secret and the triple's random value), the opened output shares
 are exactly `x·y`, the AND of the opened inputs.

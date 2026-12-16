@@ -24,7 +24,9 @@ check() (
 check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
     PicoEvm.StopRefinement.invalid_agrees PicoEvm.StopRefinement.stop_returns \
-    PicoEvm.Guillotine.jumpdest_agreement PicoEvm.Guillotine.stop_prefix_runs
+    PicoEvm.Guillotine.jumpdest_agreement PicoEvm.Guillotine.stop_prefix_runs \
+    PicoEvm.ThumbStop.jumpdestHandler_correct
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
-    MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled
+    MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
+    MpcRef.BitwiseCircuit.Expr.shared_correct
