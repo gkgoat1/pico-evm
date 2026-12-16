@@ -50,4 +50,36 @@ theorem invalid_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMa
   simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.unsupportedOpcode]
   rfl
 
+/-- JUMPDEST preserves the frame relation while advancing each bytecode PC.
+The Ethereum side still charges gas; the Pico reference does not. -/
+theorem jumpdest_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 91#u8) (hgas : EvmSpec.Gas.jumpdest ≤ s.gas) :
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.jumpdest }
+    ∃ pc' : Usize, EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, { m with pc := pc' }) ∧
+      FrameMatch { m with pc := pc' } s' := by
+  have hwithin := m.code.property
+  have hspec := Usize.add_bv_spec (x := m.pc) (y := 1#usize) (by scalar_tac)
+  have hbyte : s.code.getD s.pc 0 = 91 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hstep (pc' : Usize) (hnext : m.pc + 1#usize = ok pc') (hval : pc'.val = m.pc.val + 1) :
+      EvmSpec.step s = .ok (.running, { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.jumpdest }) ∧
+      evm_ref.step m = ok (.Running, { m with pc := pc' }) ∧
+      FrameMatch { m with pc := pc' } { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.jumpdest } := by
+    refine ⟨?_, StopRefinement.reference_jumpdest m hrun hpc hop pc' hnext, ?_⟩
+    · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+        EvmSpec.State.next, Nat.not_lt.mpr hgas, pure, Except.pure, Bind.bind, Except.bind]
+    · exact ⟨by change s.pc + 1 = pc'.val; rw [hval, h.1], h.2⟩
+  have heq := UScalar.add_equiv m.pc 1#usize
+  cases hm : (m.pc + 1#usize : RustM Usize).match with
+  | ok pc' =>
+    rw [hm] at heq
+    exact ⟨pc', hstep pc' (RustM.match.isOk.mp hm) (by simpa using heq.2.1)⟩
+  | vis e k =>
+    rw [RustM.match.isVis.mp hm] at hspec
+    exact (WP.spec_vis e k |>.mp hspec).elim
+  | div =>
+    rw [RustM.match.isDiv.mp hm] at hspec
+    exact (WP.spec_div.mp hspec).elim
+
 end PicoEvm.Guillotine

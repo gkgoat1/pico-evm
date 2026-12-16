@@ -35,6 +35,20 @@ theorem reference_stop (m : Machine) (hrun : m.status = .Running)
     Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
   rfl
 
+/-- Extracted JUMPDEST advances the PC and preserves the stack. Its
+instruction-boundary validity is a separate obligation for jump targets. -/
+theorem reference_jumpdest (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 91#u8)
+    (pc' : Usize) (hnext : m.pc + 1#usize = ok pc') :
+    evm_ref.step m = ok (Status.Running, { m with pc := pc' }) := by
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change Aeneas.Std.bind (m.pc + 1#usize)
+    (fun i => ok (Status.Running, { m with pc := i, status := .Running })) = _
+  rw [hnext, Aeneas.Std.bind_ok]
+
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8) :
