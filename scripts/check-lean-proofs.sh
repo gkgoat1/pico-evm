@@ -21,7 +21,8 @@ check() (
     } | lake env lean --stdin
 )
 
-check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop
+check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
+    PicoEvm.Guillotine.stop_agreement
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
-    MpcRef.Rv32Compare.signed_lt_correct
+    MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled

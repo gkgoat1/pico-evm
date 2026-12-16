@@ -15,3 +15,9 @@ subDir = "backends/lean"
 name = "hax"
 git = "https://github.com/cryspen/hax-lean"
 rev = "v0.3.41"
+
+[[require]]
+name = "evm-lean-spec"
+git = "https://github.com/evmts/guillotine-mini.git"
+rev = "c2fed4b3061f6626e73ac26eeedcaf2fba8b286f"
+subDir = "spec/lean"
