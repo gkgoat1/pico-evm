@@ -29,6 +29,19 @@ bxr1"
 check_handler op_stop 0
 check_handler op_invalid 2
 
+check_jumpdest=$(awk '
+    /^op_jumpdest:$/ { inside = 1; next }
+    inside && /^[[:space:]]*\.ltorg[[:space:]]*$/ { exit }
+    inside { sub(/@.*/, ""); gsub(/[[:space:]]/, ""); if (length($0)) print }
+' crates/evm-fw/asm/evm.S)
+expected_jumpdest='ldrr0,=evm_succ
+ldrr0,[r0]
+bxr0'
+if [ "$check_jumpdest" != "$expected_jumpdest" ]; then
+    echo 'Thumb op_jumpdest differs from the proved mnemonic sequence.' >&2
+    exit 1
+fi
+
 check_block() {
     actual=$(awk -v start="$1" -v end="$2" '
         $0 == start { count++; inside = 1; next }

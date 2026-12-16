@@ -21,6 +21,9 @@ structure State where
 inductive Instr where
   | movsR0 (imm : BitVec 8)
   | ldrLiteralR1 (immWords : BitVec 8)
+  | ldrLiteralR0 (immWords : BitVec 8)
+  | ldrR0AtR0
+  | bxR0
   | bxR1
 
 /-- The literal pool is little-endian word memory, supplied by the caller.
@@ -35,6 +38,17 @@ def step (readWord : BitVec 32 → Option (BitVec 32)) (i : Instr) (s : State) :
     let address := ((s.pc + 4) &&& 0xfffffffc) + (immWords.zeroExtend 32 <<< 2)
     let value ← readWord address
     pure { s with pc := s.pc + 2, r1 := value }
+  | .ldrLiteralR0 immWords => do
+    let address := ((s.pc + 4) &&& 0xfffffffc) + (immWords.zeroExtend 32 <<< 2)
+    let value ← readWord address
+    pure { s with pc := s.pc + 2, r0 := value }
+  | .ldrR0AtR0 =>
+    if s.r0.toNat % 4 = 0 then do
+      let value ← readWord s.r0
+      pure { s with pc := s.pc + 2, r0 := value }
+    else none
+  | .bxR0 =>
+    if s.r0.getLsbD 0 then some { s with pc := s.r0 &&& 0xfffffffe } else none
   | .bxR1 =>
     if s.r1.getLsbD 0 then some { s with pc := s.r1 &&& 0xfffffffe } else none
 
@@ -103,5 +117,28 @@ theorem stopHandler_correct (s : State) (readWord : BitVec 32 → Option (BitVec
 example (s : State) (readWord : BitVec 32 → Option (BitVec 32))
     (h : s.r1.getLsbD 0 = false) : step readWord .bxR1 s = none := by
   simp only [step, h, Bool.false_eq_true, ite_false]
+
+/-- `op_jumpdest`: `ldr r0,=evm_succ; ldr r0,[r0]; bx r0`. The bytecode
+PC has already been advanced by dispatch, which is outside this fragment. -/
+def jumpdestHandler (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (s : State) : Option State := do
+  let s ← step readWord (.ldrLiteralR0 poolOffset) s
+  let s ← step readWord .ldrR0AtR0 s
+  step readWord .bxR0 s
+
+theorem jumpdestHandler_correct (s : State) (readWord : BitVec 32 → Option (BitVec 32))
+    (poolOffset : BitVec 8) (succSlot target : BitVec 32)
+    (hpool : readWord (((s.pc + 4) &&& 0xfffffffc) + (poolOffset.zeroExtend 32 <<< 2)) = some succSlot)
+    (halign : succSlot.toNat % 4 = 0) (hsucc : readWord succSlot = some target)
+    (htag : target.getLsbD 0 = true) :
+    jumpdestHandler readWord poolOffset s = some { s with pc := target &&& 0xfffffffe, r0 := target } := by
+  unfold jumpdestHandler
+  simp only [step, Bind.bind, Option.bind, Pure.pure]
+  erw [hpool]
+  change (if succSlot.toNat % 4 = 0 then _ else none).bind _ = _
+  rw [ite_eq_left halign]
+  erw [hsucc]
+  change (if target.getLsbD 0 then _ else none) = _
+  rw [ite_eq_left htag]
 
 end PicoEvm.ThumbStop
