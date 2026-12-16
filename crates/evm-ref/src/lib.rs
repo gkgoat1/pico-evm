@@ -256,6 +256,16 @@ mod tests {
     }
 
     #[test]
+    fn sub_uses_top_as_minuend() {
+        let mut m = Machine::new(vec![0x03]);
+        m.stack.extend([word_u8(5), word_u8(3)]);
+        assert_eq!(step(&mut m), Status::Running);
+        let mut minus_two = [0xff; 32];
+        minus_two[31] = 0xfe;
+        assert_eq!(m.stack, vec![minus_two]);
+    }
+
+    #[test]
     fn sub_and_xor() {
         let mut m = Machine::new(vec![0x60, 0x05, 0x60, 0x03, 0x03, 0x60, 0x01, 0x18, 0x00]);
         assert_eq!(run(&mut m), Status::Stop);
