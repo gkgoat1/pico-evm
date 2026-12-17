@@ -192,7 +192,7 @@ and visibility conditions. The implemented opening lemma covers one gate under t
 
 ## 4. Sequencing and dependencies
 
-Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
+Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
 - Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and ADD

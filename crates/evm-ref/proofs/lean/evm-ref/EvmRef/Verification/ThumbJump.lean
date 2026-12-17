@@ -406,4 +406,45 @@ theorem takeJumpFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 
       rfl
     · rfl
 
+/-- The suffix of `evm_take_jump` after a validated target has been reloaded.
+The jump-map literal is resolved to the address of the global pointer. The
+result gives the status and r7 (a byte PC in byte mode, a stream PC otherwise).
+The threaded frame store assumes write permission. -/
+def routeJump (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot target next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbByteLoop.Memory) := do
+  let map ← ThumbMemory.wordView mem readable mapSlot
+  if map = 0 then some ((0, target), mem) else
+    let entry ← ThumbMemory.wordView mem readable (map + (target <<< 2))
+    if entry = 0 then some ((6, next), mem)
+    else some ((0, entry), ThumbMemory.storeWord mem (frame + 84).toNat target)
+
+theorem routeJump_byte (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot target next : BitVec 32)
+    (hmap : ThumbMemory.wordView mem readable mapSlot = some 0) :
+    routeJump mem readable frame mapSlot target next = some ((0, target), mem) := by
+  unfold routeJump
+  rw [hmap]
+  rfl
+
+theorem routeJump_threaded (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot target next map entry : BitVec 32) (hn : map ≠ 0)
+    (hmap : ThumbMemory.wordView mem readable mapSlot = some map)
+    (hentry : ThumbMemory.wordView mem readable (map + (target <<< 2)) = some entry) :
+    routeJump mem readable frame mapSlot target next =
+      if entry = 0 then some ((6, next), mem)
+      else some ((0, entry), ThumbMemory.storeWord mem (frame + 84).toNat target) := by
+  unfold routeJump
+  rw [hmap]
+  change (if map = 0 then _ else _) = _
+  rw [ite_eq_right hn, hentry]
+  rfl
+
+/-- Without address wrap, the `LSLS #2` indexes the dense word map. -/
+theorem jumpMap_address (map target : BitVec 32)
+    (hfit : map.toNat + 4 * target.toNat < 2^32) :
+    (map + (target <<< 2)).toNat = map.toNat + 4 * target.toNat := by
+  rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  have hs : target.toNat * 2^2 = 4 * target.toNat := by omega
+  rw [hs, Nat.mod_eq_of_lt (show 4 * target.toNat < 2^32 by omega), Nat.mod_eq_of_lt hfit]
+
 end PicoEvm.ThumbJump
