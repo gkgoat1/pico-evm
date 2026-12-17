@@ -255,4 +255,19 @@ theorem step_and_clear (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
     obtain ⟨after, hs, hp, hclear⟩ := lift_result out rest hr hc he
     exact ⟨after, rest, hs, hr, hp, hclear⟩
 
+/-- An empty pool on the private path returns before writeback, with only x0 normalized. -/
+theorem step_and_short (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (h : IsAnd inst) (hz : rv32.zero_share = ok zero) (hempty : ts.val = [])
+    (ha : rv32.is_public (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst 15) = ok false)
+    (hb : rv32.is_public (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst 20) = ok false) :
+    rv32.RvGuest.step g inst ts =
+      ok (.Err .ShortTriples, {g with regs := g.regs.set 0#usize zero}, ts) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let pool : rv32.Pool := ⟨ts, 0#usize⟩
+  have hend : pool.i.val = pool.triples.val.length := by simp [pool, hempty]
+  have he := and_regs_private_end (Rv32Xor.readField before inst 15)
+    (Rv32Xor.readField before inst 20) pool ha hb hend
+  exact Rv32Xor.step_decode_error g inst ts zero .ShortTriples pool hz
+    (decode_and_short before inst pool h he)
+
 end MpcRef.Rv32And
