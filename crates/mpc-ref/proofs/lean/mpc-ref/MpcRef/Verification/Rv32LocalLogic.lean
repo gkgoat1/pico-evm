@@ -94,6 +94,52 @@ theorem step_correct (op : Op) (inst : U32) (valid : op.Matches inst)
 
 abbrev Schedule := List (U32 × Op)
 
+/-- Keep every instruction word and its classification, in fetch order. -/
+def classifySchedule : List U32 → Option Schedule
+  | [] => some []
+  | inst :: tail => do
+    let op ← classify inst
+    let rest ← classifySchedule tail
+    some ((inst, op) :: rest)
+
+/-- The schedule contains exactly the supplied words with valid public labels. -/
+theorem classifySchedule_eq_some (words : List U32) (schedule : Schedule) :
+    classifySchedule words = some schedule ↔
+      schedule.map Prod.fst = words ∧ ∀ x ∈ schedule, x.2.Matches x.1 := by
+  induction words generalizing schedule with
+  | nil => cases schedule <;> simp [classifySchedule]
+  | cons inst tail ih =>
+    cases schedule with
+    | nil =>
+      cases hc : classify inst <;> cases ht : classifySchedule tail <;>
+        simp [classifySchedule, hc, ht]
+    | cons x xs =>
+      obtain ⟨word, op⟩ := x
+      constructor
+      · intro h
+        cases hc : classify inst with
+        | none => simp [classifySchedule, hc] at h
+        | some kind =>
+          cases ht : classifySchedule tail with
+          | none => simp [classifySchedule, hc, ht] at h
+          | some rest =>
+            have he : (inst, kind) :: rest = (word, op) :: xs := by
+              simpa [classifySchedule, hc, ht] using h
+            cases he
+            obtain ⟨hw, hv⟩ := (ih xs).mp ht
+            exact ⟨by simp [hw], by
+              intro y hy
+              rcases List.mem_cons.mp hy with rfl | hy
+              · exact (classify_eq_some _ _).mp hc
+              · exact hv y hy⟩
+      · rintro ⟨hw, hv⟩
+        have he : word = inst ∧ xs.map Prod.fst = tail := by simpa using hw
+        obtain ⟨he, ht⟩ := he
+        subst word
+        have hc := (classify_eq_some inst op).mpr (hv (inst, op) (by simp))
+        have hs := (ih xs).mpr ⟨ht, fun y hy => hv y (List.mem_cons_of_mem _ hy)⟩
+        simp [classifySchedule, hc, hs]
+
 def clearSchedule (schedule : Schedule) (rs : List U32) : List U32 :=
   schedule.foldl (fun acc (inst, op) => op.clear inst acc) rs
 
