@@ -579,4 +579,55 @@ theorem jumpi_dispatch_agrees (m : evm_ref.Machine) (code : EvmSpec.Code)
   rw [hbyte, htarget]
   congr 1
 
+/-- Run the dispatched JUMPDEST body and stop at its continuation. EOF is
+not a dispatch. The body changes CPU state, not the saved byte PC or r7. -/
+def runDispatchedJumpdest (result : Option (BitVec 32 × ThumbDispatch.NextOutcome))
+    (off : BitVec 8) : Option (BitVec 32 × ThumbDispatch.ThreadState) := do
+  let (sp, out) ← result
+  match out with
+  | .eof _ => none
+  | .dispatch t =>
+    let c ← ThumbStop.jumpdestHandler t.mem off t.cpu
+    some (sp, {t with cpu := c})
+
+/-- At the continuation after JUMPDEST, the saved byte PC matches the Rust
+PC after both steps. The caller supplies the dispatch result and resolved
+JUMPDEST literal reads, not the outcome of the JUMPDEST body. -/
+theorem jumpi_jumpdest_agrees (m : evm_ref.Machine) (code : EvmSpec.Code)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val].val = 87)
+    (hstack : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (hcode : code.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Aeneas.Std.Usize.max)
+    (hcond : cond.val.any (fun b => b.val != 0) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b.val != 0) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests code)
+    (result : Option (BitVec 32 × ThumbDispatch.NextOutcome))
+    (sp : BitVec 32) (t : ThumbDispatch.ThreadState)
+    (hdispatch : result = some (sp, .dispatch t))
+    (hbyte : t.mem (t.frame + 84) = some ((StopRefinement.targetLow dest).bv + 1))
+    (off : BitVec 8) (succSlot nextTag : BitVec 32)
+    (hpool : t.mem (((t.cpu.pc + 4) &&& 0xfffffffc) + (off.zeroExtend 32 <<< 2)) = some succSlot)
+    (ha : ThumbReturn.aligned succSlot) (hsucc : t.mem succSlot = some nextTag)
+    (htag : nextTag.getLsbD 0 = true) :
+    ∃ m' m'' u, evm_ref.step m = Aeneas.Std.RustM.ok (.Running, m') ∧
+      evm_ref.step m' = Aeneas.Std.RustM.ok (.Running, m'') ∧
+      m''.status = .Running ∧ m''.code = m.code ∧ m''.stack.val = pre ∧
+      runDispatchedJumpdest result off = some (sp, u) ∧
+      u.cpu.pc = nextTag &&& 0xfffffffe ∧ u.streamPC = t.streamPC ∧
+      u.mem (t.frame + 84) = some (BitVec.ofNat 32 m''.pc.val) := by
+  obtain ⟨m', m'', hfirst, hsecond, hs, hc, hstk, hval⟩ :=
+    ThumbJump.reference_jumpi_jumpdest m hrun hpc (Aeneas.Std.UScalar.eq_of_val_eq hop)
+      pre cond dest hstack code hcode hcap hcond hhigh hdest
+  let u := {t with cpu := {t.cpu with pc := nextTag &&& 0xfffffffe, r0 := nextTag}}
+  refine ⟨m', m'', u, hfirst, hsecond, hs, hc, hstk, ?_, rfl, rfl, ?_⟩
+  · rw [hdispatch]
+    change (ThumbStop.jumpdestHandler t.mem off t.cpu).bind _ = _
+    rw [ThumbStop.jumpdestHandler_correct t.cpu t.mem off succSlot nextTag hpool ha hsucc htag]
+    rfl
+  · change t.mem (t.frame + 84) = _
+    rw [hbyte, hval]
+    congr 1
+
 end PicoEvm.ThreadImage

@@ -90,7 +90,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThreadImage.jumpi_next PicoEvm.ThreadImage.jumpi_next_of_bitmap \
     PicoEvm.ThreadImage.jumpi_nonpaged_of_bitmap PicoEvm.ThreadImage.jumpi_nonpaged_of_stack \
     PicoEvm.ThumbJump.reference_jumpi_taken PicoEvm.ThreadImage.jumpi_dispatch_agrees \
-    PicoEvm.ThumbJump.reference_jumpdest_at_valid_target PicoEvm.ThumbJump.reference_jumpi_jumpdest
+    PicoEvm.ThumbJump.reference_jumpdest_at_valid_target PicoEvm.ThumbJump.reference_jumpi_jumpdest \
+    PicoEvm.ThreadImage.jumpi_jumpdest_agrees
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

@@ -61,7 +61,9 @@ dispatch to the JUMPDEST handler. The live-stack theorem derives the pops, succe
 remaining height from the entry frame and operands. It carries the entry image and map pointer across
 disjoint writes. The resolved `DONE` and `NEXT` reads remain premises. At the JUMPDEST handler entry,
 the dispatch bridge relates the frame PC to the extracted Rust PC plus one: `NEXT` has dispatched
-JUMPDEST, but the Rust step has not executed it. A projected installer writes the contiguous stream
+JUMPDEST, but the Rust step has not executed it. The two-step bridge executes the projected JUMPDEST
+handler and the second Rust step, then matches the saved byte PC at the continuation. A projected installer
+writes the contiguous stream
 and map, establishes the image relation, and leaves unrelated bytes intact. Connecting the actual runtime
 and AOT producers to that relation, paged `NEXT`, and helper stack traffic remain open.
 
