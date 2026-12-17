@@ -1,0 +1,62 @@
+import MpcRef.Verification.Rv32Xor
+
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open RustM
+open mpc_ref
+
+namespace MpcRef.Rv32Immediate
+
+inductive Logic where
+  | xor | or | and
+
+def Logic.funct3 : Logic → U32
+  | .xor => 4#u32
+  | .or => 6#u32
+  | .and => 7#u32
+
+def Logic.eval : Logic → Share → U32 → RustM Share
+  | .xor => rv32.xor_imm
+  | .or => rv32.or_imm
+  | .and => rv32.and_imm
+
+/-- The immediate is the sign-extended high twelve bits of the word. -/
+def immediate (inst : U32) : U32 := ⟨inst.bv.sshiftRight 20⟩
+
+def IsLogic (op : Logic) (inst : U32) : Prop :=
+  inst.bv &&& 127 = 0x13 ∧ (inst.bv >>> 12) &&& 7 = op.funct3.bv
+
+theorem imm_i_correct (inst : U32) :
+    rv32.imm_i inst = ok (⟨(immediate inst).bv⟩ : I32) := by
+  unfold rv32.imm_i
+  rw [show lift (UScalar.hcast .I32 inst) = ok (UScalar.hcast .I32 inst) from rfl, bind_ok]
+  change IScalar.shiftRight_IScalar (UScalar.hcast .I32 inst) 20#i32 = _
+  rw [IScalar.shiftRight_IScalar, ite_eq_left (show 0 ≤ (20#i32).val by decide)]
+  change IScalar.shiftRight (UScalar.hcast .I32 inst) 20 = _
+  rw [IScalar.shiftRight, ite_eq_left (show 20 < IScalarTy.I32.numBits by decide)]
+  congr 2
+
+theorem op_imm_logic (op : Logic) (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool)
+    (h : IsLogic op inst) (out : Share)
+    (he : op.eval (Rv32Xor.readField g inst 15) (immediate inst) = ok out) :
+    rv32.RvGuest.op_imm g inst pool = ok (.Ok out, pool) := by
+  have hb : (Rv32Xor.regField inst 15).val < g.regs.val.length := by simpa using Rv32Xor.regField_lt inst 15
+  have hread : Array.index_usize g.regs (Rv32Xor.regField inst 15) = ok (Rv32Xor.readField g inst 15) := by
+    simp [Array.index_usize, Rv32Xor.readField, List.getElem?_eq_getElem hb]
+  have hshr : (inst >>> 12#i32 : RustM U32) = ok ⟨inst.bv >>> 12⟩ := by
+    change UScalar.shiftRight_IScalar inst 12#i32 = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight]
+  have hf : rv32.funct3 inst = ok op.funct3 := by
+    simp [rv32.funct3, hshr]
+    exact congrArg (@UScalar.mk .U32) h.2
+  have hcast : IScalar.hcast .U32 (⟨(immediate inst).bv⟩ : I32) = immediate inst := by
+    apply UScalar.eq_of_val_eq
+    change (IScalar.hcast .U32 (⟨(immediate inst).bv⟩ : I32)).bv.toNat = _
+    rw [IScalar.hcast_bv_eq]
+    simp
+  cases op <;>
+    simp [rv32.RvGuest.op_imm, Rv32Xor.rs1_of_correct, hread, imm_i_correct, lift, hcast, hf,
+      Logic.funct3, Logic.eval] at he ⊢ <;>
+    rw [he, bind_ok] <;> rfl
+
+end MpcRef.Rv32Immediate
