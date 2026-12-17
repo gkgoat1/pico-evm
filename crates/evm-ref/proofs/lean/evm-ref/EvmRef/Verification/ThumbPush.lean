@@ -124,4 +124,73 @@ theorem push1Bytes_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
     rw [ite_eq_right (Ne.symm h), hz]
     simp [h]
 
+/-- The `LSLS #5; ADDS` in `push_word` uses the pre-push stack height. -/
+def slotAddress (base height : BitVec 32) : BitVec 32 := base + (height <<< 5)
+
+theorem slotAddress_toNat (base height : BitVec 32)
+    (hfit : base.toNat + 32 * height.toNat < 2^32) :
+    (slotAddress base height).toNat = base.toNat + 32 * height.toNat := by
+  unfold slotAddress
+  rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  have hshift : height.toNat * 2^5 < 2^32 := by omega
+  rw [Nat.mod_eq_of_lt hshift]
+  have hs : height.toNat * 2^5 = 32 * height.toNat := by omega
+  rw [hs, Nat.mod_eq_of_lt hfit]
+
+/-- The firmware's live stack stores each reference word in big-endian byte
+order, starting at `base` and with a stride of 32. -/
+def StackMatch (mem : ThumbByteLoop.Memory) (base : Nat)
+    (words : List AddReference.WordBytes) : Prop :=
+  ∀ i w, words[i]? = some w → ∀ j : Fin 32,
+    mem (base + 32 * i + j.val) = (w.val[j.val]'(by simp)).bv
+
+/-- With room for a word and a scratch range disjoint from the live and
+appended slots, the computed destination preserves the entire stack relation.
+This starts after frame loads and immediate fetch and does not model the ABI. -/
+theorem push1_stack_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hi : m.pc.val + 1 < m.code.val.length) (hop : m.code.val[m.pc.val] = 96#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (mem : ThumbByteLoop.Memory) (base height cap : BitVec 32) (scratch : Nat)
+    (hheight : height.toNat = m.stack.val.length) (hroom : height.toNat < cap.toNat)
+    (hfit : base.toNat + 32 * (height.toNat + 1) < 2^32) (hsfit : scratch + 32 < 2^32)
+    (hsep : base.toNat + 32 * (height.toNat + 1) ≤ scratch ∨ scratch + 32 ≤ base.toNat)
+    (hmatch : StackMatch mem base.toNat m.stack.val) :
+    ∃ m', evm_ref.step m = ok (.Running, m') ∧ m'.pc.val = m.pc.val + 2 ∧
+      (height + 1).toNat = m'.stack.val.length ∧
+      StackMatch
+        (push1Bytes mem scratch (slotAddress base height).toNat m.code.val[m.pc.val + 1])
+        base.toNat m'.stack.val := by
+  have hdst := slotAddress_toNat base height (by omega)
+  rw [hheight] at hdst
+  let dst := (slotAddress base height).toNat
+  have hsep' : dst + 32 ≤ scratch ∨ scratch + 32 ≤ dst := by
+    change (slotAddress base height).toNat + 32 ≤ scratch ∨
+      scratch + 32 ≤ (slotAddress base height).toNat
+    omega
+  obtain ⟨m', w, hstep, hpc, hstack, hword⟩ :=
+    push1Bytes_agrees m hrun hi hop hspace mem scratch dst hsep'
+  refine ⟨m', hstep, hpc, ?_, ?_⟩
+  · rw [hstack, List.length_append, BitVec.toNat_add]
+    change (height.toNat + 1) % 2^32 = m.stack.val.length + 1
+    rw [Nat.mod_eq_of_lt (by have := cap.isLt; omega), hheight]
+  · intro i word hword' j
+    rw [hstack] at hword'
+    have he : dst = base.toNat + 32 * m.stack.val.length := hdst
+    change push1Bytes mem scratch dst m.code.val[m.pc.val + 1] _ = _
+    by_cases hold : i < m.stack.val.length
+    · rw [List.getElem?_append_left hold] at hword'
+      rw [push1Bytes_at _ _ _ _ hsep', ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega)]
+      exact hmatch i word hword' j
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt hold)] at hword'
+      have hi' : i = m.stack.val.length := by
+        have := (List.getElem?_eq_some_iff.mp hword').1
+        simp only [List.length_singleton] at this
+        omega
+      subst i
+      simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at hword'
+      subst word
+      rw [← he]
+      exact hword j
+
 end PicoEvm.ThumbPush
