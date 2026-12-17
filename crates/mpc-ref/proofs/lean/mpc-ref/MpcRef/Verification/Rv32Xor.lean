@@ -54,14 +54,9 @@ private theorem index_reg (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
   have h : (regField inst shift).val < g.regs.val.length := by simpa using regField_lt inst shift
   simp [Array.index_usize, readField, List.getElem?_eq_getElem h]
 
-/-- The extracted R-type path reads the encoded source registers, reconstructs
-XOR and leaves its triple pool unchanged. This does not commit the destination. -/
-theorem op_reg_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
-    ∃ (out : Share) (a b : U32),
-      rv32.clear_u32 (readField g inst 15) = ok a ∧
-      rv32.clear_u32 (readField g inst 20) = ok b ∧
-      rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool) ∧
-      rv32.clear_u32 out = ok (a ^^^ b) := by
+private theorem op_reg_xor_eq (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst)
+    (out : Share) (hx : rv32.xor_regs (readField g inst 15) (readField g inst 20) = ok out) :
+    rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool) := by
   have h1 := index_reg g inst 15
   have h2 := index_reg g inst 20
   have h3 : rv32.funct3 inst = ok 4#u32 := by
@@ -70,26 +65,29 @@ theorem op_reg_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor
   have h7 : rv32.funct7 inst = ok 0#u32 := by
     simp [rv32.funct7, shr inst 25#i32 (by decide) (by decide)]
     exact congrArg (@UScalar.mk .U32) h.2.2
-  obtain ⟨out, a, b, ha, hb, hx, ho⟩ := ShareEncoding.xor_regs_open
-    (readField g inst 15) (readField g inst 20)
-  refine ⟨out, a, b, ha, hb, ?_, ho⟩
   simp [rv32.RvGuest.op_reg, rs1_of_correct, rs2_of_correct, h1, h2, h3, h7]
   change (do let x ← rv32.xor_regs _ _; ok (core.result.Result.Ok x, pool)) = _
   rw [hx]
   exact bind_ok _ _
 
-/-- Decode a valid XOR into the exact writeback outcome, without consuming triples. -/
-theorem decode_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
+/-- The extracted R-type path reads the encoded source registers, reconstructs
+XOR and leaves its triple pool unchanged. This does not commit the destination. -/
+theorem op_reg_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
     ∃ (out : Share) (a b : U32),
       rv32.clear_u32 (readField g inst 15) = ok a ∧
       rv32.clear_u32 (readField g inst 20) = ok b ∧
-      rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
-        (g.pc.wrapping_add 4#u32)), pool) ∧
+      rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool) ∧
       rv32.clear_u32 out = ok (a ^^^ b) := by
-  obtain ⟨out, a, b, ha, hb, hreg, ho⟩ := op_reg_xor g inst pool h
+  obtain ⟨out, a, b, ha, hb, hx, ho⟩ := ShareEncoding.xor_regs_open
+    (readField g inst 15) (readField g inst 20)
+  exact ⟨out, a, b, ha, hb, op_reg_xor_eq g inst pool h out hx, ho⟩
+
+private theorem decode_xor_eq (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst)
+    (out : Share) (hreg : rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool)) :
+    rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
+      (g.pc.wrapping_add 4#u32)), pool) := by
   have hop : rv32.opcode inst = ok 51#u32 :=
     congrArg (fun v : BitVec 32 => ok (@UScalar.mk .U32 v)) h.1
-  refine ⟨out, a, b, ha, hb, ?_, ho⟩
   simp [rv32.RvGuest.decode, rd_of_correct, core.num.U32.wrapping_add,
     rust_primitives.arithmetic.wrapping_add_u32, hop]
   change (do
@@ -104,6 +102,17 @@ theorem decode_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor
         rv32.Outcome (core.convert.From.Blanket rv32.StepError) res
       ok (e, p)) = _
   simp [hreg, core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
+
+/-- Decode a valid XOR into the exact writeback outcome, without consuming triples. -/
+theorem decode_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
+    ∃ (out : Share) (a b : U32),
+      rv32.clear_u32 (readField g inst 15) = ok a ∧
+      rv32.clear_u32 (readField g inst 20) = ok b ∧
+      rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
+        (g.pc.wrapping_add 4#u32)), pool) ∧
+      rv32.clear_u32 out = ok (a ^^^ b) := by
+  obtain ⟨out, a, b, ha, hb, hreg, ho⟩ := op_reg_xor g inst pool h
+  exact ⟨out, a, b, ha, hb, decode_xor_eq g inst pool h out hreg, ho⟩
 
 /-- The writeback rule for XOR: x0 discards the result, all other destinations
 write exactly one in-bounds array slot, and both paths advance the PC. -/
@@ -137,6 +146,31 @@ private theorem full_suffix (ts : Slice Triple) :
     core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
     rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice]
 
+private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst)
+    (zero out : Share) (hz : rv32.zero_share = ok zero)
+    (hx : let before := {g with regs := g.regs.set 0#usize zero}
+      rv32.xor_regs (readField before inst 15) (readField before inst 20) = ok out) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let rd := regField inst 7
+    let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+    rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+      regs := regs.set 0#usize zero
+      pc := g.pc.wrapping_add 4#u32 }, ts) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let pool : rv32.Pool := {triples := ts, i := 0#usize}
+  have hdec := decode_xor_eq before inst pool h out (op_reg_xor_eq before inst pool h out hx)
+  let regs := if regField inst 7 = 0#usize then before.regs else before.regs.set (regField inst 7) out
+  let after := {before with regs := regs, pc := g.pc.wrapping_add 4#u32}
+  have hcommit : rv32.RvGuest.commit before (.Write (.Some (regField inst 7)) out
+      (g.pc.wrapping_add 4#u32)) = ok (.Ok (), after) := commit_xor before inst out
+  have hinit := update_reg g 0#usize zero (by decide)
+  have hfinal := update_reg after 0#usize zero (by decide)
+  unfold rv32.RvGuest.step
+  simp [hz, hinit, rv32.Pool.new, hdec, before, pool,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
+    hcommit, rv32.Pool.used, full_suffix, hfinal]
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Complete extracted XOR step, given the shared zero returned by the
 initializer. Read sources after resetting x0, discard a write to x0, and
 leave RAM, seed state and the entire triple slice unchanged. -/
@@ -153,20 +187,9 @@ theorem step_xor (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor 
         regs := regs.set 0#usize zero
         pc := g.pc.wrapping_add 4#u32 }, ts) := by
   let before := {g with regs := g.regs.set 0#usize zero}
-  let pool : rv32.Pool := {triples := ts, i := 0#usize}
-  obtain ⟨out, a, b, ha, hb, hdec, ho⟩ := decode_xor before inst pool h
-  let regs := if regField inst 7 = 0#usize then before.regs else before.regs.set (regField inst 7) out
-  let after := {before with regs := regs, pc := g.pc.wrapping_add 4#u32}
-  have hcommit : rv32.RvGuest.commit before (.Write (.Some (regField inst 7)) out
-      (g.pc.wrapping_add 4#u32)) = ok (.Ok (), after) := commit_xor before inst out
-  refine ⟨out, a, b, ha, hb, ho, ?_⟩
-  have hinit := update_reg g 0#usize zero (by decide)
-  have hfinal := update_reg after 0#usize zero (by decide)
-  unfold rv32.RvGuest.step
-  simp [hz, hinit, rv32.Pool.new, hdec, before, pool,
-    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
-    hcommit, rv32.Pool.used, full_suffix, hfinal]
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨out, a, b, ha, hb, hx, ho⟩ := ShareEncoding.xor_regs_open
+    (readField before inst 15) (readField before inst 20)
+  exact ⟨out, a, b, ha, hb, ho, step_xor_eq g inst ts h zero out hz hx⟩
 
 /-- The shared x0 initializer returns zero in both lanes. -/
 theorem zero_share_correct : ∃ zero : Share, rv32.zero_share = ok zero ∧
@@ -195,5 +218,27 @@ theorem step_xor_total (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : 
           pc := g.pc.wrapping_add 4#u32 }, ts) := by
   obtain ⟨zero, hz, hd, hs⟩ := zero_share_correct
   exact ⟨zero, hd, hs, step_xor g inst ts h zero hz⟩
+
+/-- The exact two lanes survive decode and writeback. If rd is x0 the result
+is discarded, and both lanes of x0 are normalized in either case. -/
+theorem step_xor_encoded (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst) :
+    ∃ zero : Share, zero.device.val = List.replicate 32 (0#u8) ∧
+      zero.server.val = List.replicate 32 (0#u8) ∧
+      let before := {g with regs := g.regs.set 0#usize zero}
+      let a := readField before inst 15
+      let b := readField before inst 20
+      let rd := regField inst 7
+      ∃ out : Share, out.device.val = List.replicate 28 (0#u8) ++
+        ShareEncoding.lowBytes (RegisterLogic.lowWord a.device ^^^ RegisterLogic.lowWord b.device) ∧
+        out.server.val = List.replicate 28 (0#u8) ++
+          ShareEncoding.lowBytes (RegisterLogic.lowWord a.server ^^^ RegisterLogic.lowWord b.server) ∧
+        let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+        rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+          regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, ts) := by
+  obtain ⟨zero, hz, hd, hs⟩ := zero_share_correct
+  let before := {g with regs := g.regs.set 0#usize zero}
+  obtain ⟨out, hx, hdev, hsrv⟩ := ShareEncoding.xor_regs_encoded
+    (readField before inst 15) (readField before inst 20)
+  exact ⟨zero, hd, hs, out, hdev, hsrv, step_xor_eq g inst ts h zero out hz hx⟩
 
 end MpcRef.Rv32Xor
