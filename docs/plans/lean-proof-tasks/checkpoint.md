@@ -27,6 +27,8 @@ The extracted decoder now proves the numeric value of representable targets and 
 The JUMPI step theorem uses that result and the checked jump table: taken branches use the same target rule
 when the code fits in 32 bits, and untaken branches do not decode the target. Both interpreters report
 underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
+The modeled Thumb condition scan and target decoder match the extracted Rust helpers. The destination
+bitmap, operand pops, and handler-level control flow are separate obligations.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

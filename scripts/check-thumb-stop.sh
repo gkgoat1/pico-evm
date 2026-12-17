@@ -201,6 +201,36 @@ movsr0,#0
 2:
 EPI' crates/evm-fw/asm/arith.S
 
+check_block 'FN evm_fit_u32' 'FN evm_push_u32' 'push{r2,r3,r4,lr}
+movr4,r0
+movsr2,#0
+movsr3,#0
+1:
+cmpr2,#28
+beq2f
+ldrbr1,[r4,r2]
+orrsr3,r1
+addsr2,#1
+b1b
+2:
+ldrbr0,[r4,#28]
+lslsr0,r0,#24
+ldrbr1,[r4,#29]
+lslsr1,r1,#16
+orrsr0,r1
+ldrbr1,[r4,#30]
+lslsr1,r1,#8
+orrsr0,r1
+ldrbr1,[r4,#31]
+orrsr0,r1
+movr1,r0
+movsr0,#0
+cmpr3,#0
+beq3f
+movsr0,#1
+3:
+pop{r2,r3,r4,pc}'
+
 check_block '.macro DONE' '.endm' 'cmpr0,#0
 bne9f
 addsp,#4
