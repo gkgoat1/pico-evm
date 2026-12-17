@@ -101,7 +101,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.ShareEncoding.xor_imm_open MpcRef.ShareEncoding.and_imm_open MpcRef.ShareEncoding.or_imm_open \
     MpcRef.Rv32Xor.decode_xor MpcRef.Rv32Xor.step_xor_total MpcRef.Rv32Xor.step_xor_encoded \
     MpcRef.Rv32Xor.simulate_xor_registers MpcRef.Rv32Xor.simulate_xor_lane \
-    MpcRef.Rv32Xor.simulateXorLane_length \
+    MpcRef.Rv32Xor.simulateXorLane_length MpcRef.Rv32Xor.run_supplied_xor_total \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \

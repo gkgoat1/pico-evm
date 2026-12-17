@@ -325,4 +325,37 @@ theorem simulate_xor_lane (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h
   refine ⟨after, hstep, hpc, fun server => ?_⟩
   exact (List.map_inj_right (f := fun a : Array U8 32#usize => a.val) Aeneas.Std.Array.ext).mp (hview server)
 
+/-- Execute a supplied list of instruction words using the extracted step.
+The caller supplies the words: this is not the extracted fetch loop. -/
+def runSupplied (g : rv32.RvGuest) (ts : Slice Triple) : List U32 →
+    RustM (core.result.Result Unit rv32.StepError × rv32.RvGuest × Slice Triple)
+  | [] => ok (.Ok (), g, ts)
+  | inst :: tail => do
+    let (result, next, rest) ← rv32.RvGuest.step g inst ts
+    match result with
+    | .Ok () => runSupplied next rest tail
+    | .Err err => ok (.Err err, next, rest)
+
+/-- Public PC progression with the guest's wrapping RV32 arithmetic. -/
+def advancePC (pc : U32) : Nat → U32
+  | 0 => pc
+  | n + 1 => advancePC (pc.wrapping_add 4#u32) n
+
+/-- A list of valid XOR words runs to completion, advances the PC once per
+word, and never consumes a triple. -/
+theorem run_supplied_xor_total (words : List U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (valid : ∀ inst ∈ words, IsXor inst) :
+    ∃ after, runSupplied g ts words = ok (.Ok (), after, ts) ∧
+      after.pc = advancePC g.pc words.length := by
+  induction words generalizing g with
+  | nil => exact ⟨g, rfl, rfl⟩
+  | cons inst tail ih =>
+    obtain ⟨next, hstep, hpc, _⟩ := simulate_xor_lane g inst ts (valid inst (by simp))
+    obtain ⟨after, hrun, hafter⟩ := ih next (fun word hm => valid word (List.mem_cons_of_mem _ hm))
+    refine ⟨after, ?_, ?_⟩
+    · rw [runSupplied, hstep, bind_ok]
+      exact hrun
+    · rw [hafter, hpc]
+      rfl
+
 end MpcRef.Rv32Xor
