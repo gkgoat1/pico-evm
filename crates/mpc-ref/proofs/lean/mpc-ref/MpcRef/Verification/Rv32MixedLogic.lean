@@ -92,4 +92,81 @@ theorem run_correct (program : Slice U32) (entries : List Entry) (zero : Share)
   refine ⟨after, rest, trace.fetched program 0#usize 0 hcap rfl hpc rfl, ?_, hr, hc⟩
   rw [trace.pc_eq, Rv32Xor.advancePC_val _ _ (by omega), hpc, Nat.zero_add]
 
+abbrev Schedule := List (U32 × Op)
+
+def Op.Matches (op : Op) (word : U32) : Prop :=
+  match op with
+  | .localLogic logic => logic.Matches word
+  | .regAnd => Rv32And.IsAnd word
+
+def Op.reserve : Op → Nat
+  | .localLogic _ => 0
+  | .regAnd => 1
+
+def reserve (schedule : Schedule) : Nat := (schedule.map fun s => s.2.reserve).sum
+
+def clearProgram (schedule : Schedule) (rs : List U32) : List U32 :=
+  schedule.foldl (fun acc (word, op) => (Entry.mk word op 0).clear acc) rs
+
+private theorem budget_from_reserve (word : U32) (op : Op) (zero : Share)
+    (g : rv32.RvGuest) (ts : Slice Triple) (valid : op.Matches word)
+    (hlen : op.reserve ≤ ts.val.length) (hpool : ∀ t ∈ ts.val, Rv32And.ValidTriple t) :
+    ∃ used ≤ op.reserve, (Entry.mk word op used).Budget zero g ts := by
+  cases op with
+  | localLogic op => exact ⟨0, Nat.le_refl _, valid, rfl⟩
+  | regAnd =>
+    have h : 0 < ts.val.length := hlen
+    let t := ts.val[0]
+    have ht : ts.val[0]? = some t := List.getElem?_eq_getElem h
+    let before := {g with regs := g.regs.set 0#usize zero}
+    obtain ⟨used, hused, hb⟩ := Rv32And.budget_of_available
+      (Rv32Xor.readField before word 15) (Rv32Xor.readField before word 20) ts t ht
+      (hpool t (List.mem_of_getElem? ht))
+    exact ⟨used, hused, valid, hb⟩
+
+/-- One valid triple per register AND suffices without knowing its fast-path
+choice in advance. The actual consumption can be smaller than the reserve. -/
+theorem build_reserved_trace (schedule : Schedule) (zero : Share) (g : rv32.RvGuest)
+    (ts : Slice Triple) (hz : rv32.zero_share = ok zero)
+    (valid : ∀ s ∈ schedule, s.2.Matches s.1)
+    (hlen : reserve schedule ≤ ts.val.length) (hpool : ∀ t ∈ ts.val, Rv32And.ValidTriple t) :
+    ∃ (after : rv32.RvGuest) (rest : Slice Triple) (used : Nat),
+      LinearTrace g ts (schedule.map Prod.fst) after rest ∧ used ≤ reserve schedule ∧
+      rest.val = ts.val.drop used ∧ clearRegisters after = clearProgram schedule (clearRegisters g) := by
+  induction schedule generalizing g ts with
+  | nil => exact ⟨g, ts, 0, .nil g ts, Nat.zero_le _, rfl, rfl⟩
+  | cons s tail ih =>
+    have hsum : reserve (s :: tail) = s.2.reserve + reserve tail := rfl
+    obtain ⟨n, hn, hb⟩ := budget_from_reserve s.1 s.2 zero g ts (valid s (by simp)) (by omega) hpool
+    obtain ⟨next, mid, hs, hp, hm, hc⟩ := step_correct ⟨s.1, s.2, n⟩ zero g ts hz hb
+    change mid.val = ts.val.drop n at hm
+    have hmid : reserve tail ≤ mid.val.length := by rw [hm, List.length_drop]; omega
+    have hvalid : ∀ t ∈ mid.val, Rv32And.ValidTriple t := by
+      intro t ht
+      rw [hm] at ht
+      exact hpool t (List.mem_of_mem_drop ht)
+    obtain ⟨after, rest, m, htrace, hused, hr, hclear⟩ := ih next mid
+      (fun w hw => valid w (List.mem_cons_of_mem _ hw)) hmid hvalid
+    refine ⟨after, rest, n + m, .cons hs hp htrace, by omega, ?_, ?_⟩
+    · rw [hr, hm, List.drop_drop]
+    · exact hclear.trans (congrArg (clearProgram tail) hc)
+
+/-- Bounded extracted mixed-logic execution needs only valid instruction
+labels and a valid worst-case reserve, not a state-dependent budget premise. -/
+theorem run_reserved (program : Slice U32) (schedule : Schedule) (g : rv32.RvGuest)
+    (ts : Slice Triple) (hwords : schedule.map Prod.fst = program.val)
+    (hcap : program.val.length ≤ 10000) (hpc : g.pc.val = 0)
+    (valid : ∀ s ∈ schedule, s.2.Matches s.1)
+    (hlen : reserve schedule ≤ ts.val.length) (hpool : ∀ t ∈ ts.val, Rv32And.ValidTriple t) :
+    ∃ (after : rv32.RvGuest) (rest : Slice Triple) (used : Nat),
+      rv32.RvGuest.run g program ts = ok (.Ok (), after, rest) ∧
+      after.pc.val = 4 * program.val.length ∧ used ≤ reserve schedule ∧
+      rest.val = ts.val.drop used ∧ clearRegisters after = clearProgram schedule (clearRegisters g) := by
+  obtain ⟨zero, hz, _, _⟩ := Rv32Xor.zero_share_correct
+  obtain ⟨after, rest, used, trace, hu, hr, hc⟩ :=
+    build_reserved_trace schedule zero g ts hz valid hlen hpool
+  rw [hwords] at trace
+  refine ⟨after, rest, used, trace.fetched program 0#usize 0 hcap rfl hpc rfl, ?_, hu, hr, hc⟩
+  rw [trace.pc_eq, Rv32Xor.advancePC_val _ _ (by omega), hpc, Nat.zero_add]
+
 end MpcRef.Rv32MixedLogic

@@ -116,6 +116,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32LocalLogic.classify_eq_some MpcRef.Rv32LocalLogic.classifySchedule_eq_some \
     MpcRef.Rv32LocalLogic.run_classified \
     MpcRef.Rv32MixedLogic.step_correct MpcRef.Rv32MixedLogic.build_trace MpcRef.Rv32MixedLogic.run_correct \
+    MpcRef.Rv32MixedLogic.build_reserved_trace MpcRef.Rv32MixedLogic.run_reserved \
     MpcRef.Rv32Pool.ensure_eq MpcRef.Rv32Pool.take_at MpcRef.Rv32Pool.take_end MpcRef.Rv32Pool.suffix_at \
     MpcRef.Rv32Xor.step_write_suffix MpcRef.Rv32Xor.step_decode_error \
     MpcRef.Rv32And.and_regs_private MpcRef.Rv32And.and_regs_private_end MpcRef.Rv32And.and_regs_private_correct \
