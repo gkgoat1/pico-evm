@@ -195,4 +195,33 @@ decreasing_by
   change j.val < n.val
   omega
 
+/-- The checked arithmetic used by carry propagation always has a result byte
+and a bounded next carry. -/
+theorem carry_arithmetic (byte : U8) (carry : U32) (hc : carry.val ≤ 255) :
+    ∃ prod next, (UScalar.cast .U32 byte + carry = ok prod) ∧
+      (prod >>> 8#i32 = ok next) ∧ next.val ≤ 255 := by
+  have hb : byte.val < 256 := byte.bv.isLt
+  have hcast : (UScalar.cast .U32 byte).val = byte.val := by
+    rw [UScalar.cast_val_eq]
+    exact Nat.mod_eq_of_lt (by
+      have hpow : 256 < 2^UScalarTy.U32.numBits := by decide
+      omega)
+  have hsum : (UScalar.cast .U32 byte).val + carry.val < 2^32 := by
+    rw [hcast]
+    omega
+  obtain ⟨prod, hp, hpv⟩ := add (UScalar.cast .U32 byte) carry hsum
+  let next : U32 := ⟨prod.bv >>> 8⟩
+  have hs : prod >>> 8#i32 = ok next := by
+    change UScalar.shiftRight_IScalar prod 8#i32 = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight, next]
+  have hnext : next.val = prod.val / 256 := by
+    change (prod.bv >>> 8).toNat = _
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    rfl
+  have hn : next.val ≤ 255 := by
+    rw [hnext]
+    have hpbound : prod.val < 2^32 := prod.bv.isLt
+    omega
+  exact ⟨prod, next, hp, hs, hn⟩
+
 end PicoEvm.MulReference
