@@ -118,6 +118,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32And.and_regs_private MpcRef.Rv32And.and_regs_private_end \
     MpcRef.ByteRange.next_done MpcRef.ByteRange.next_succ \
     MpcRef.Rv32Mask.mask_low32_bytes MpcRef.Rv32Mask.mask_low32_open \
+    MpcRef.ByteLogic.xor_loop_bytes MpcRef.ByteLogic.and_loop_bytes \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
