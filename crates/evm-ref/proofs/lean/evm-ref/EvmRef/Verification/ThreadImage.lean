@@ -48,4 +48,106 @@ decreasing_by all_goals simp only [List.length_cons, List.length_drop]; omega
 example : (walk [0x5f, 0x60, 0x5b, 0x5b, 0x61] 0).map Prod.fst = [0, 1, 3, 4] := by
   simp [walk, EvmSpec.Bytecode.immediateSize]
 
+/-- A recorded instruction always names the original byte at its PC. -/
+theorem walk_fetch (bs : List UInt8) (pc target : Nat) (op : UInt8)
+    (h : (target, op) ∈ walk bs pc) : ∃ j, target = pc + j ∧ bs[j]? = some op := by
+  match bs with
+  | [] => simp [walk] at h
+  | b :: tail =>
+    rw [walk, List.mem_cons] at h
+    rcases h with h | h
+    · cases h
+      exact ⟨0, by simp, rfl⟩
+    · let n := EvmSpec.Bytecode.immediateSize b
+      obtain ⟨j, hp, hb⟩ := walk_fetch (tail.drop n) (pc + 1 + n) target op h
+      rw [List.getElem?_drop] at hb
+      exact ⟨n + j + 1, by omega, hb⟩
+termination_by bs.length
+decreasing_by simp only [List.length_cons, List.length_drop]; omega
+
+/-- The projected dense map is zero at each non-instruction offset. An
+instruction offset holds the address of its corresponding stream word. -/
+def mapWord (starts : List (Nat × UInt8)) (stream : BitVec 32) (pc : Nat) : BitVec 32 :=
+  ((starts.findIdx? fun x => x.1 == pc).map fun i => stream + BitVec.ofNat 32 (4 * i)).getD 0
+
+theorem mapWord_gap (starts : List (Nat × UInt8)) (stream : BitVec 32) (pc : Nat)
+    (h : ∀ op, (pc, op) ∉ starts) : mapWord starts stream pc = 0 := by
+  have hn : (starts.findIdx? fun x => x.1 == pc) = none := by
+    apply List.findIdx?_eq_none_iff.mpr
+    rintro ⟨p, op⟩ hm
+    have hn : p ≠ pc := fun he => h op (he ▸ hm)
+    exact Bool.eq_false_iff.mpr (fun he => hn (beq_iff_eq.mp he))
+  simp [mapWord, hn]
+
+/-- Memory realizes the projected stream and map for one bytecode image.
+This is a postcondition for a producer, not a proof of the unsafe Rust
+writes or the AOT lookup. `handler` is the resolved Thumb table. -/
+structure Matches (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (stream map : BitVec 32) (handler : UInt8 → BitVec 32) : Prop where
+  mapRead : ∀ pc : BitVec 32, pc.toNat < code.size →
+    ThumbMemory.wordView mem readable (map + (pc <<< 2)) =
+      some (mapWord (walk code.toList 0) stream pc.toNat)
+  streamRead : ∀ i p op, (walk code.toList 0)[i]? = some (p, op) →
+    ThumbMemory.wordView mem readable (stream + BitVec.ofNat 32 (4 * i)) = some (handler op)
+  streamNonzero : 0 < stream.toNat
+  streamFits : stream.toNat + 4 * (walk code.toList 0).length ≤ 2^32
+
+/-- Every model JUMPDEST has a nonzero map entry whose stream word is the
+resolved JUMPDEST handler. The image relation supplies the memory reads. -/
+theorem destination (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (stream map pc : BitVec 32) (handler : UInt8 → BitVec 32)
+    (hi : Matches mem readable code stream map handler)
+    (hv : pc.toNat ∈ EvmSpec.Bytecode.validJumpdests code) :
+    ∃ entry : BitVec 32, entry ≠ 0 ∧
+      ThumbMemory.wordView mem readable (map + (pc <<< 2)) = some entry ∧
+      ThumbMemory.wordView mem readable entry = some (handler 0x5b) := by
+  let starts := walk code.toList 0
+  have hmem : (pc.toNat, 0x5b) ∈ starts := by
+    have h : pc.toNat ∈ starts.filterMap (fun (p, op) => if op.toNat = 91 then some p else none) := by
+      rw [walk_jumpdests]; exact hv
+    obtain ⟨⟨p, op⟩, hm, he⟩ := List.mem_filterMap.mp h
+    change (if op.toNat = 91 then some p else none) = some pc.toNat at he
+    by_cases hop : op.toNat = 91
+    · rw [ite_eq_left hop] at he
+      have hp : p = pc.toNat := Option.some.inj he
+      have ho : op = 0x5b := UInt8.toNat_inj.mp hop
+      simpa [hp, ho] using hm
+    · rw [ite_eq_right hop] at he
+      contradiction
+  let i := starts.findIdx (fun x => x.1 == pc.toNat)
+  have hn : (starts.findIdx? fun x => x.1 == pc.toNat) = some i :=
+    List.findIdx?_eq_some_of_exists ⟨(pc.toNat, 0x5b), hmem, by simp⟩
+  obtain ⟨hb, hp, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hn
+  let op := starts[i].2
+  have hx : starts[i]? = some (pc.toNat, op) := by
+    rw [List.getElem?_eq_getElem hb]
+    exact congrArg some (Prod.ext (beq_iff_eq.mp hp) rfl)
+  obtain ⟨j, hj, hcode⟩ := walk_fetch code.toList 0 pc.toNat op (List.mem_of_getElem? hx)
+  obtain ⟨k, hk, hdest⟩ := walk_fetch code.toList 0 pc.toNat 0x5b hmem
+  have hie : j = k := by omega
+  rw [hie, hdest] at hcode
+  have ho : op = 0x5b := (Option.some.inj hcode).symm
+  have hpc : pc.toNat < code.size := by
+    have h := (List.getElem?_eq_some_iff.mp hdest).1
+    simp only [Array.length_toList] at h
+    omega
+  let entry := stream + BitVec.ofNat 32 (4 * i)
+  refine ⟨entry, ?_, ?_, ?_⟩
+  · have hf := hi.streamFits
+    have hpos := hi.streamNonzero
+    change stream.toNat + 4 * starts.length ≤ 2^32 at hf
+    have haddr : entry.toNat = stream.toNat + 4 * i := by
+      simp only [entry, BitVec.toNat_add, BitVec.toNat_ofNat]
+      rw [Nat.mod_eq_of_lt (show 4 * i < 2^32 by omega),
+        Nat.mod_eq_of_lt (show stream.toNat + 4 * i < 2^32 by omega)]
+    intro hz
+    rw [hz] at haddr
+    change 0 = stream.toNat + 4 * i at haddr
+    omega
+  · have hr := hi.mapRead pc hpc
+    change _ = some (mapWord starts stream pc.toNat) at hr
+    simpa [mapWord, hn, entry] using hr
+  · rw [ho] at hx
+    exact hi.streamRead i pc.toNat 0x5b hx
+
 end PicoEvm.ThreadImage
