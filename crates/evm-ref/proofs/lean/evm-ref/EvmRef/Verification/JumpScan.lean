@@ -195,4 +195,41 @@ theorem agrees (code : Slice U8) (target : Usize) (s : EvmSpec.Code)
     simp [evm_ref.is_jumpdest, core.slice.Slice.len, rust_primitives.slice.slice_length,
       UScalar.le_equiv, hlen, Nat.le_of_not_gt ht, hn]
 
+private theorem table_fold (dests : List Nat) (table : _root_.Array Bool) (target : Nat) :
+    (dests.foldl (fun t i => t.setIfInBounds i true) table).getD target false =
+      (table.getD target false || decide (target < table.size ∧ target ∈ dests)) := by
+  induction dests generalizing table with
+  | nil => simp
+  | cons i tail ih =>
+    rw [List.foldl_cons, ih, _root_.Array.size_setIfInBounds]
+    by_cases he : i = target
+    · subst i
+      by_cases h : target < table.size
+      · simp [h, _root_.Array.getD_eq_getD_getElem?]
+      · simp [h, _root_.Array.setIfInBounds_eq_of_size_le (Nat.le_of_not_gt h)]
+    · simp [he, Ne.symm he, _root_.Array.getD_eq_getD_getElem?]
+
+/-- The model's lookup table exposes exactly the destinations in its scan. -/
+theorem table_agrees (code : EvmSpec.Code) (target : Nat) :
+    (EvmSpec.Bytecode.jumpdestTable code).getD target false =
+      decide (target ∈ EvmSpec.Bytecode.validJumpdests code) := by
+  unfold EvmSpec.Bytecode.jumpdestTable
+  rw [table_fold]
+  have hbound (h : target ∈ EvmSpec.Bytecode.validJumpdests code) : target < code.size := by
+    obtain ⟨i, he, hi⟩ := scan_hit code.toList 0 0 target h
+    have ht := List.getElem?_eq_some_iff.mp hi
+    simpa [← he] using ht.1
+  simp only [_root_.Array.getD_eq_getD_getElem?, _root_.Array.size_replicate,
+    _root_.Array.getElem?_replicate]
+  by_cases h : target ∈ EvmSpec.Bytecode.validJumpdests code
+  · simp [h, hbound h]
+  · by_cases ht : target < code.size <;> simp [h, ht]
+
+/-- Bridge the extracted validator to the initialized lookup used by JUMP and JUMPI. -/
+theorem lookup_agrees (code : Slice U8) (target : Usize) (s : EvmSpec.Code)
+    (hcode : s.toList = code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : code.val.length + 32 ≤ Usize.max) :
+    evm_ref.is_jumpdest code target = ok ((EvmSpec.Bytecode.jumpdestTable s).getD target.val false) := by
+  rw [table_agrees, agrees code target s hcode hcap]
+
 end PicoEvm.JumpScan

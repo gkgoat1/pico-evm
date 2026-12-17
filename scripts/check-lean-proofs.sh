@@ -35,7 +35,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.CheckedBlock.prepend_add PicoEvm.Guillotine.CheckedBlock.prepend_jumpdest \
     PicoEvm.StopRefinement.threaded_jumpdest_agrees PicoEvm.Guillotine.eof_runs \
     PicoEvm.Guillotine.truncated_push1_outcomes PicoEvm.StopRefinement.byte_eof_returns \
-    PicoEvm.JumpScan.agrees
+    PicoEvm.JumpScan.agrees PicoEvm.JumpScan.lookup_agrees
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
