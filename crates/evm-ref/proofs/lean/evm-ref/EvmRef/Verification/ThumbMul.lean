@@ -104,4 +104,38 @@ theorem rippleAt_value (bs : List (BitVec 8)) (i c : Nat) (hc : c ≤ 65025) :
 
 example : rippleAt [255, 255] 0 1 = [0, 0] := by decide
 
+/-- One pass of the inner multiplication loop. `i` is the current product
+index, starting at the outer-loop index. The right operand is low byte first. -/
+def productRow (a : BitVec 8) : List (BitVec 8) → List (BitVec 8) → Nat → List (BitVec 8)
+  | [], acc, _ => acc
+  | b :: bs, acc, i => productRow a bs (rippleAt acc i (byteProduct a b)) (i + 1)
+
+@[simp] theorem productRow_length (a : BitVec 8) (bs acc : List (BitVec 8)) (i : Nat) :
+    (productRow a bs acc i).length = acc.length := by
+  induction bs generalizing acc i with
+  | nil => rfl
+  | cons b bs ih => simp [productRow, ih]
+
+/-- One row adds the product of one byte and the entire right operand,
+shifted to the row's starting index. -/
+theorem productRow_value (a : BitVec 8) (bs acc : List (BitVec 8)) (i : Nat) :
+    Nat.ModEq (256 ^ acc.length) (value (productRow a bs acc i))
+      (value acc + 256 ^ i * a.toNat * value bs) := by
+  induction bs generalizing acc i with
+  | nil => simp [productRow, value, Nat.ModEq]
+  | cons b bs ih =>
+    let next := rippleAt acc i (byteProduct a b)
+    have h := ih next (i + 1)
+    have hlen : next.length = acc.length := rippleAt_length ..
+    rw [hlen] at h
+    have hstep := (rippleAt_value acc i (byteProduct a b) (byteProduct_bound a b)).add
+      (Nat.ModEq.refl (256 ^ (i + 1) * a.toNat * value bs))
+    change Nat.ModEq (256 ^ acc.length) (value (productRow a bs next (i + 1))) _
+    refine (h.trans hstep).trans ?_
+    rw [byteProduct_exact, value, Nat.pow_succ]
+    congr 1
+    ring
+
+example : value (productRow 2 [255, 1] [0, 0] 0) = 1022 := by decide
+
 end PicoEvm.ThumbMul
