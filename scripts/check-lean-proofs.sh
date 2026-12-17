@@ -126,7 +126,8 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.ByteRange.next_done MpcRef.ByteRange.next_succ \
     MpcRef.Rv32Mask.mask_low32_bytes MpcRef.Rv32Mask.mask_low32_open MpcRef.Rv32Mask.mask_low32_lanes \
     MpcRef.ByteLogic.xor_loop_bytes MpcRef.ByteLogic.and_loop_bytes \
-    MpcRef.ByteLogic.xor_bytes MpcRef.ByteLogic.and_bytes \
+    MpcRef.ByteLogic.xor_bytes MpcRef.ByteLogic.and_bytes MpcRef.ByteLogic.repeat_zero \
+    MpcRef.Rv32Public.is_public_eq MpcRef.Rv32Public.is_public_true_iff \
     MpcRef.BeaverBytes.beaver_lanes MpcRef.BeaverBytes.beaver_open_bytes MpcRef.BeaverBytes.beaver_open_low32 \
     MpcRef.DealerBytes.lanes_encode MpcRef.DealerBytes.encoded_valid \
     MpcRef.DealerBytes.beaver_matches MpcRef.DealerBytes.beaver_local_result \

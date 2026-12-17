@@ -122,8 +122,10 @@ private theorem repeat_go (s : Slice U8) (n k : Nat)
     rw [List.replicate_succ']
     rfl
 
-private theorem repeat_zero : ∃ out : Bytes,
-    core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8 = ok out := by
+/-- The extracted repeat constructs the canonical all-zero byte array. -/
+theorem repeat_zero : ∃ out : Bytes,
+    core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8 = ok out ∧
+      out.val = List.replicate 32 (0#u8) := by
   have hsize : 32 ≤ Usize.max := by scalar_tac
   let s := Slice.from (List.replicate 32 (0#u8)) (by simpa using hsize)
   have hclone (l : List U8) : l.mapM core.U8.Insts.CoreCloneClone.clone = ok l := by
@@ -136,7 +138,7 @@ private theorem repeat_zero : ∃ out : Bytes,
     simp [rust_primitives.sequence.seq_create, hclone, RustM.match.ok, hsize, s]
     rfl
   obtain ⟨rest, _, hgo⟩ := repeat_go s 32 0 (Slice.from_val _ _)
-  refine ⟨Array.make 32#usize (List.replicate 32 (0#u8)), ?_⟩
+  refine ⟨Array.make 32#usize (List.replicate 32 (0#u8)), ?_, rfl⟩
   rw [core.array.repeat, hcreate]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
   unfold rust_primitives.slice.array_from_fn
@@ -156,7 +158,7 @@ private theorem atByte_outside (op : U8 → U8 → U8) (a b : Bytes) (j : Nat) (
 /-- The full extracted XOR returns the bytewise result at all 32 positions. -/
 theorem xor_bytes (a b : Bytes) :
     ∃ result, mpc_ref.xor a b = ok result ∧ ∀ j : Nat, result.val[j]? = atByte (· ^^^ ·) a b j := by
-  obtain ⟨out, ho⟩ := repeat_zero
+  obtain ⟨out, ho, _⟩ := repeat_zero
   obtain ⟨result, hr, hb⟩ := xor_loop_bytes ⟨0#usize, 32#usize⟩ a b out (by scalar_tac)
   refine ⟨result, by simp only [mpc_ref.xor, ho, bind_ok, hr], fun j => ?_⟩
   have he : result.val[j]? = if j < 32 then atByte (· ^^^ ·) a b j else out.val[j]? := by simpa using hb j
@@ -167,7 +169,7 @@ theorem xor_bytes (a b : Bytes) :
 /-- The full extracted AND returns the bytewise result at all 32 positions. -/
 theorem and_bytes (a b : Bytes) :
     ∃ result, mpc_ref.and a b = ok result ∧ ∀ j : Nat, result.val[j]? = atByte (· &&& ·) a b j := by
-  obtain ⟨out, ho⟩ := repeat_zero
+  obtain ⟨out, ho, _⟩ := repeat_zero
   obtain ⟨result, hr, hb⟩ := and_loop_bytes ⟨0#usize, 32#usize⟩ a b out (by scalar_tac)
   refine ⟨result, by simp only [mpc_ref.and, ho, bind_ok, hr], fun j => ?_⟩
   have he : result.val[j]? = if j < 32 then atByte (· &&& ·) a b j else out.val[j]? := by simpa using hb j
