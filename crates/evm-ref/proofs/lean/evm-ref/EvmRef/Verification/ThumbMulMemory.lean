@@ -1,6 +1,6 @@
 module
 
-public import EvmRef.Verification.ThumbMul
+public import EvmRef.Verification.MulReference
 public import EvmRef.Verification.ThumbByteLoop
 
 @[expose] public section
@@ -315,5 +315,20 @@ theorem lowMem_correct (mem : Memory) (prod dst a b : Nat)
         (BitVec.fromBEBytes (readBytes mem b 32)).setWidth 256 := by
   rw [lowMem_reads mem prod dst a b ha hb hd]
   exact ThumbMul.lowProductBE_correct _ _ (readBytes_length ..) (readBytes_length ..)
+
+/-- The projected Thumb writeback and the extracted Rust word operation agree.
+The destination may alias either input; only the product buffer must be separate. -/
+theorem lowMem_reference (mem : Memory) (prod dst a b : Nat) (x y : AddReference.WordBytes)
+    (hx : readBytes mem a 32 = AddReference.bytes x)
+    (hy : readBytes mem b 32 = AddReference.bytes y)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b)
+    (hd : dst + 32 ≤ prod ∨ prod + 64 ≤ dst) :
+    ∃ out, evm_ref.wrapping_mul x y = Aeneas.Std.RustM.ok out ∧
+      (BitVec.fromBEBytes (readBytes (lowMem mem prod dst a b) dst 32)).setWidth 256 =
+        AddReference.decode out := by
+  obtain ⟨out, hr, hw⟩ := MulReference.wrapping_mul_word x y
+  refine ⟨out, hr, ?_⟩
+  rw [lowMem_correct mem prod dst a b ha hb hd, hx, hy]
+  exact hw.symm
 
 end PicoEvm.ThumbMulMemory

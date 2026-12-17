@@ -12,8 +12,12 @@ checked index decrement, the early exit on zero carry, and the top-byte exit.
 `256^64`. The tighter bound for the next carry after a ripple step is 1.
 `outer_loop_value` composes these results for all rows: with a 64-byte
 accumulator it adds the product of the remaining left prefix and the right
-word at the correct alignment, modulo `256^64`. The wrapper still needs to
-connect its zero initialization and final slice copy to that result.
+word at the correct alignment, modulo `256^64`. `wrapping_mul_slice` verifies
+the extracted wrapper’s zero initialization and final `[32..64]` slice copy.
+`wrapping_mul_word` proves the result is multiplication modulo `2^256`, and
+`ThumbMulMemory.lowMem_reference` relates it to the projected Thumb writeback
+under scratch separation. These are word and projected memory results, not a
+proof of the firmware’s helper ABI or the full opcode handler.
 
 The implementation check uses known results modulo `2^256` rather than comparing
 Rust and firmware against each other. The Rust test and emulated Thumb firmware

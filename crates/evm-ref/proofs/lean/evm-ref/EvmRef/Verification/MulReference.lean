@@ -482,4 +482,178 @@ decreasing_by
   change i.val < n.val
   omega
 
+/-- The low 32 bytes, in big-endian order. -/
+def lowBytes (acc : Acc) : List (BitVec 8) := (acc.val.drop 32).map U8.bv
+
+theorem lowBytes_value (acc : Acc) :
+    ThumbAdd.value (lowBytes acc).reverse = accValue acc % 256 ^ 32 := by
+  have hlen : (acc.val.map U8.bv).length = 64 := by simp
+  unfold lowBytes accValue
+  rw [List.map_drop, List.reverse_drop, hlen]
+  exact ThumbMul.value_take _ 32 (by simp [hlen])
+
+private theorem clone_bytes (l : List U8) :
+    l.mapM core.U8.Insts.CoreCloneClone.clone = ok l := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp [List.mapM_cons, core.U8.Insts.CoreCloneClone.clone, ih]
+    rw [← pure_tc_eq xs, map_pure, pure_tc_eq]
+
+private abbrev RepeatInst (len : Usize) :=
+  core.array.repeat.closure.Insts.CoreOpsFunctionFnMutTupleUsizeT len core.U8.Insts.CoreCloneClone
+
+private theorem repeat_go (len : Usize) (s : Slice U8) (n k : Nat)
+    (hs : s.val = List.replicate (n + k) (0#u8)) :
+    ∃ rest : Slice U8, rest.val = List.replicate k (0#u8) ∧
+      rust_primitives.slice.array_from_fn_go (RepeatInst len) s n = ok (List.replicate n (0#u8), rest) := by
+  induction n generalizing k with
+  | zero => exact ⟨s, by simpa only [Nat.zero_add] using hs, rfl⟩
+  | succ n ih =>
+    obtain ⟨tail, htail, hgo⟩ := ih (k + 1) (by rw [hs, show n + 1 + k = n + (k + 1) by omega])
+    have hk : k ≤ Usize.max := by
+      have hf := tail.property
+      rw [htail, List.length_replicate] at hf
+      omega
+    let rest := Slice.from (List.replicate k (0#u8)) (by simpa using hk)
+    have hpop (i : Usize) : (RepeatInst len).call_mut tail i = ok (0#u8, rest) := by
+      simp [core.array.repeat.closure.Insts.CoreOpsFunctionFnMutTupleUsizeT.call_mut,
+        rust_primitives.sequence.seq_remove, htail, List.replicate_succ, rest]
+      rfl
+    refine ⟨rest, Slice.from_val _ _, ?_⟩
+    simp only [rust_primitives.slice.array_from_fn_go, hgo]
+    refine (bind_ok _ _).trans ?_
+    change (do
+      let q ← (RepeatInst len).call_mut tail ⟨BitVec.ofNat _ n⟩
+      ok (List.replicate n (0#u8) ++ [q.1], q.2)) = _
+    rw [hpop]
+    refine (bind_ok _ _).trans ?_
+    rw [List.replicate_succ']
+    rfl
+
+private theorem repeat_zero (len : Usize) :
+    core.array.repeat len core.U8.Insts.CoreCloneClone 0#u8 =
+      ok (Aeneas.Std.Array.repeat len 0#u8) := by
+  have hsize : len.val ≤ Usize.max := by scalar_tac
+  let s := Slice.from (List.replicate len.val (0#u8)) (by simpa using hsize)
+  have hcreate : rust_primitives.sequence.seq_create core.U8.Insts.CoreCloneClone 0#u8 len = ok s := by
+    by_cases hz : len.val = 0
+    · simp only [rust_primitives.sequence.seq_create, hz, ite_true]
+      apply congrArg (fun x : Slice U8 => ok x)
+      apply Slice.ext
+      simp [s, hz]
+    · have hlt : len.val - 1 < Usize.max := by omega
+      have hs : len.val - 1 + 1 = len.val := by omega
+      simp [rust_primitives.sequence.seq_create, hz, hlt, clone_bytes, RustM.match.ok, s]
+      apply congrArg (fun x : Slice U8 => ok x)
+      apply Slice.ext
+      simp only [Slice.from_val, ← List.replicate_succ', hs]
+  obtain ⟨rest, _, hgo⟩ := repeat_go len s len.val 0 (Slice.from_val _ _)
+  rw [core.array.repeat, hcreate]
+  refine (bind_ok _ _).trans ?_
+  unfold rust_primitives.slice.array_from_fn
+  rw [hgo]
+  refine (bind_ok _ _).trans ?_
+  simp [Aeneas.Std.Array.repeat]
+
+private abbrev lowSliceIndex :=
+  core.Slice.Insts.CoreOpsIndexIndex
+    (core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexSliceSlice U8)
+
+private def lowSlice (acc : Acc) : Slice U8 :=
+  Slice.from (acc.val.drop 32) (by
+    have h : 32 ≤ Usize.max := by scalar_tac
+    simpa using h)
+
+private theorem lowSlice_read (acc : Acc) :
+    core.Array.Insts.CoreOpsIndexIndex.index lowSliceIndex acc
+      { start := 32#usize, «end» := 64#usize } = ok (lowSlice acc) := by
+  have ht : (acc.val.drop 32).take 32 = acc.val.drop 32 := List.take_of_length_le (by simp)
+  simp [core.Array.Insts.CoreOpsIndexIndex.index, core.array.Array.as_slice,
+    rust_primitives.slice.array_as_slice, core.Slice.Insts.CoreOpsIndexIndex.index,
+    core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
+    rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice,
+    UScalar.le_equiv, lowSlice, List.slice, ht]
+
+private theorem lowSlice_copy (out : WordBytes) (acc : Acc) :
+    core.slice.Slice.copy_from_slice core.U8.Insts.CoreMarkerCopy out.to_slice (lowSlice acc) =
+      ok (lowSlice acc) := by
+  have h : (lowSlice acc).val.length = 32 := by simp [lowSlice]
+  simp [core.slice.Slice.copy_from_slice, rust_primitives.slice.slice_clone_from_slice, h]
+  have he := congrArg RustM.match (clone_bytes (lowSlice acc).val)
+  simp only [RustM.match.ok] at he
+  split
+  · rename_i cloned hcase
+    have hv : cloned = (lowSlice acc).val := by
+      rw [hcase] at he
+      cases he
+      rfl
+    apply congrArg (fun x : Slice U8 => ok x)
+    exact Slice.ext _ _ ((Slice.from_val _ _).trans hv)
+  · rename_i hcase
+    rw [hcase] at he
+    cases he
+  · rename_i hcase
+    rw [hcase] at he
+    cases he
+
+/-- The extracted wrapper zeroes the buffer and returns bytes 32 through 63
+of the computed big-endian accumulator. -/
+theorem wrapping_mul_slice (a b : WordBytes) :
+    ∃ out acc, evm_ref.wrapping_mul a b = ok out ∧ out.val = acc.val.drop 32 ∧
+      Nat.ModEq (256 ^ 64) (accValue acc) (prefixValue a 32 * prefixValue b 32) := by
+  let zero : Acc := Aeneas.Std.Array.repeat 64#usize 0#u8
+  obtain ⟨acc, hloop, hv⟩ := outer_loop_value a b 32#usize zero (by simp)
+  have hz : accValue zero = 0 := by
+    have h (n : Nat) : ThumbAdd.value (List.replicate n 0) = 0 := by
+      induction n with
+      | zero => rfl
+      | succ n ih =>
+        rw [List.replicate_succ, ThumbAdd.value, ih]
+        rfl
+    simpa [accValue, zero] using h 64
+  let out := Aeneas.Std.Array.from_slice (Aeneas.Std.Array.repeat 32#usize 0#u8) (lowSlice acc)
+  have hlen : (lowSlice acc).val.length = (32#usize).val := by simp [lowSlice]
+  refine ⟨out, acc, ?_, ?_, ?_⟩
+  · unfold evm_ref.wrapping_mul
+    have he := hloop
+    dsimp only [reverseTo, zero] at he
+    simp [repeat_zero, core.iter.traits.iterator.Iterator.rev.default,
+      core.iter.adapters.rev.Rev.new, he,
+      core.array.Array.as_mut_slice, rust_primitives.slice.array_as_mut_slice,
+      Aeneas.Std.Array.to_slice_mut, lowSlice_read, lowSlice_copy, out]
+  · simpa only [out, lowSlice, Slice.from_val] using
+      Aeneas.Std.Array.from_slice_val (Aeneas.Std.Array.repeat 32#usize 0#u8) (lowSlice acc) hlen
+  · simpa [hz] using hv
+
+private theorem prefix_full (a : WordBytes) :
+    prefixValue a 32 = ThumbAdd.value (AddReference.bytes a).reverse := by
+  unfold prefixValue
+  rw [List.take_of_length_le (by simp [AddReference.bytes])]
+
+/-- The complete extracted Rust multiplication returns the EVM word product. -/
+theorem wrapping_mul_word (a b : WordBytes) :
+    ∃ out, evm_ref.wrapping_mul a b = ok out ∧
+      AddReference.decode out = AddReference.decode a * AddReference.decode b := by
+  obtain ⟨out, acc, hr, hbytes, hv⟩ := wrapping_mul_slice a b
+  have hl : AddReference.bytes out = lowBytes acc := congrArg (List.map U8.bv) hbytes
+  have hmod := hv.of_dvd (Nat.pow_dvd_pow 256 (show 32 ≤ 64 by decide))
+  change accValue acc % 256 ^ 32 = (prefixValue a 32 * prefixValue b 32) % 256 ^ 32 at hmod
+  refine ⟨out, hr, BitVec.eq_of_toNat_eq ?_⟩
+  simp only [AddReference.decode, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.fromBEBytes,
+    BitVec.toNat_cast, AddReference.fromLEBytes_value]
+  rw [hl, lowBytes_value, hmod, prefix_full, prefix_full]
+  change ((ThumbAdd.value (AddReference.bytes a).reverse *
+      ThumbAdd.value (AddReference.bytes b).reverse) % 2^256) % 2^256 = _
+  rw [Nat.mod_mod, Nat.mul_mod]
+
+/-- Rust and the projected Thumb wrapper give the same decoded result. -/
+theorem wrapping_mul_thumb (a b : WordBytes) :
+    ∃ out, evm_ref.wrapping_mul a b = ok out ∧
+      AddReference.decode out =
+        (BitVec.fromBEBytes (ThumbMul.lowProductBE (AddReference.bytes a) (AddReference.bytes b))).setWidth 256 := by
+  obtain ⟨out, hr, hw⟩ := wrapping_mul_word a b
+  exact ⟨out, hr, hw.trans (ThumbMul.lowProductBE_correct _ _
+    (by simp [AddReference.bytes]) (by simp [AddReference.bytes])).symm⟩
+
 end PicoEvm.MulReference

@@ -45,6 +45,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMulMemory.rowMem_outside PicoEvm.ThumbMulMemory.rowMem_reads \
     PicoEvm.ThumbMulMemory.fullMem_reads PicoEvm.ThumbMulMemory.fullMem_outside \
     PicoEvm.ThumbMulMemory.lowMem_reads PicoEvm.ThumbMulMemory.lowMem_correct PicoEvm.ThumbMulMemory.lowMem_outside \
+    PicoEvm.ThumbMulMemory.lowMem_reference \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \
@@ -52,7 +53,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.MulReference.carry_arithmetic PicoEvm.MulReference.carry_body_zero \
     PicoEvm.MulReference.carry_body PicoEvm.MulReference.carry_loop \
     PicoEvm.MulReference.inner_loop_total PicoEvm.MulReference.inner_loop_value \
-    PicoEvm.MulReference.outer_loop_value \
+    PicoEvm.MulReference.outer_loop_value PicoEvm.MulReference.lowBytes_value \
+    PicoEvm.MulReference.wrapping_mul_slice PicoEvm.MulReference.wrapping_mul_word \
+    PicoEvm.MulReference.wrapping_mul_thumb \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
