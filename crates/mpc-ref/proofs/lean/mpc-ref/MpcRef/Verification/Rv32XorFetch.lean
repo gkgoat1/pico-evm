@@ -100,6 +100,28 @@ theorem run_body_fetch (program : Slice U32) (g next : rv32.RvGuest) (ts rest : 
     UScalar.lt_equiv, hend, h, hs, ha, hdiv, hread, hstep,
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, hk]
 
+/-- Successful linear execution of supplied words, threading the triple slice. -/
+inductive LinearTrace : rv32.RvGuest → Slice Triple → List U32 → rv32.RvGuest → Slice Triple → Prop
+  | nil (g : rv32.RvGuest) (ts : Slice Triple) : LinearTrace g ts [] g ts
+  | cons {g next after : rv32.RvGuest} {ts rest final : Slice Triple} {inst : U32} {tail : List U32}
+      (step : rv32.RvGuest.step g inst ts = ok (.Ok (), next, rest))
+      (pc : next.pc = g.pc.wrapping_add 4#u32)
+      (more : LinearTrace next rest tail after final) : LinearTrace g ts (inst :: tail) after final
+
+theorem LinearTrace.supplied {g after : rv32.RvGuest} {ts rest : Slice Triple}
+    {words : List U32} (trace : LinearTrace g ts words after rest) :
+    runSupplied g ts words = ok (.Ok (), after, rest) := by
+  induction trace with
+  | nil => rfl
+  | cons step _ _ ih => rw [runSupplied, step, bind_ok]; exact ih
+
+theorem LinearTrace.pc_eq {g after : rv32.RvGuest} {ts rest : Slice Triple}
+    {words : List U32} (trace : LinearTrace g ts words after rest) :
+    after.pc = advancePC g.pc words.length := by
+  induction trace with
+  | nil => rfl
+  | cons _ pc _ ih => rw [ih, pc]; rfl
+
 /-- The bounded fetch loop agrees with supplied execution when every word
 succeeds, advances by four, and leaves the triple slice untouched. -/
 theorem run_loop_linear_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
