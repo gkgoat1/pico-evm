@@ -226,4 +226,38 @@ theorem stackBody_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
       rw [ite_eq_left (by omega), show base.toNat + 32 * pre.length + j.val - dst = j.val by omega]
       exact hout j
 
+/-- The ADD body returns as soon as either pop fails. A singleton has already
+been copied to scratch; neither the ADD loop nor the push runs. -/
+theorem stackBody_short (mem : Memory) (base height cap : BitVec 32) (scratch : Nat)
+    (h : height.toNat < 2) :
+    stackBody mem base height cap scratch =
+      ⟨3, 0, if height = 0 then mem else ThumbByteLoop.copy mem scratch base.toNat 32⟩ := by
+  have casesHeight : height = 0 ∨ height = 1 := by
+    have he : height.toNat = 0 ∨ height.toNat = 1 := by omega
+    exact he.imp (fun hz => BitVec.eq_of_toNat_eq hz) (fun ho => BitVec.eq_of_toNat_eq ho)
+  rcases casesHeight with rfl | rfl
+  · simp only [stackBody, ThumbPop.pop2_empty, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide), ite_true]
+  · simp only [stackBody, ThumbPop.pop2_singleton, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide),
+      ite_eq_right (show (1 : BitVec 32) ≠ 0 by decide)]
+
+open Aeneas.Std RustM in
+/-- Both short-stack cases match the extracted status and leave zero live
+words. The Rust PC stays on the failing opcode. -/
+theorem stackBody_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (mem : Memory) (base height cap : BitVec 32) (scratch : Nat)
+    (hh : height.toNat = m.stack.val.length) (hshort : m.stack.val.length < 2) :
+    let r := stackBody mem base height cap scratch
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.pc = m.pc ∧
+      r.status = 3 ∧ r.height.toNat = m'.stack.val.length ∧
+      ThumbPush.StackMatch r.mem base.toNat m'.stack.val := by
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_two_pop_underflow m hrun hpc (.inl hop) hshort
+  dsimp only
+  rw [stackBody_short _ _ _ _ _ (hh ▸ hshort)]
+  refine ⟨_, hstep, rfl, rfl, ?_, ?_⟩
+  · rw [hstk]; rfl
+  · intro i w hw
+    rw [hstk] at hw
+    simp at hw
+
 end PicoEvm.ThumbAddMemory
