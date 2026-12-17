@@ -384,6 +384,42 @@ theorem isDest_success_iff (mem : ThumbByteLoop.Memory) (base : Nat) (len target
       simpa only [JumpScan.table_agrees, decide_eq_false_iff_not] using hlookup
     simp [h, hn]
 
+/-- A matching bitmap survives a word store disjoint from its consulted bytes. -/
+theorem BitmapMatch.storeWord (mem : ThumbByteLoop.Memory) (base addr : Nat)
+    (value : BitVec 32) (code : EvmSpec.Code) (hbitmap : BitmapMatch mem base code)
+    (hsep : ∀ i < code.size, base + i / 8 < addr ∨ addr + 4 ≤ base + i / 8) :
+    BitmapMatch (ThumbMemory.storeWord mem addr value) base code := by
+  intro i hi
+  rw [ThumbMemory.storeWord_outside _ _ _ _ (hsep i hi)]
+  exact hbitmap i hi
+
+/-- A fitting instruction-start JUMPDEST passes the ordered validation.
+The target store leaves the bitmap intact, which also supplies the lookup
+invariant for the continuation. -/
+theorem takeJumpFromFrame_accepts (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame scratch next len bitmap target : BitVec 32) (code : EvmSpec.Code)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (hl : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView mem readable (frame + 40) = some bitmap)
+    (ha : ThumbReturn.aligned (scratch + 224)) (hr : readable (scratch + 224) = true)
+    (hne : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32) (hlen : len.toNat = code.size)
+    (hbitmap : BitmapMatch mem bitmap.toNat code)
+    (hsep : ∀ i < code.size, bitmap.toNat + i / 8 < scratch.toNat + 224 ∨
+      scratch.toNat + 228 ≤ bitmap.toNat + i / 8)
+    (hdecoded : fitU32 mem scratch.toNat = (true, target))
+    (hdest : target.toNat ∈ EvmSpec.Bytecode.validJumpdests code) :
+    let after := ThumbMemory.storeWord mem (scratch.toNat + 224) target
+    takeJumpFromFrame mem readable frame scratch next = some ((0, target), after) ∧
+      BitmapMatch after bitmap.toNat code := by
+  dsimp only
+  have hm := BitmapMatch.storeWord mem bitmap.toNat (scratch.toNat + 224) target code hbitmap hsep
+  refine ⟨?_, hm⟩
+  have hz := (isDest_success_iff _ bitmap.toNat len target code hlen hm).mpr hdest
+  rw [takeJumpFromFrame_eq mem readable frame scratch next len bitmap hs hl hb ha hr hne hfit, hdecoded]
+  dsimp only
+  simp only [hz, ite_true]
+
 /-- Successful ordered validation returns the decoded target and the target
 save. If the bitmap still matches after the save, the target is an EVM
 instruction-start JUMPDEST. -/

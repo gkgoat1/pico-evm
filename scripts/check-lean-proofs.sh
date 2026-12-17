@@ -72,6 +72,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq \
     PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
     PicoEvm.ThumbJump.takeJumpFromFrame_eq PicoEvm.ThumbJump.takeJumpFromFrame_valid \
+    PicoEvm.ThumbJump.BitmapMatch.storeWord PicoEvm.ThumbJump.takeJumpFromFrame_accepts \
     PicoEvm.ThumbJump.byteJumpiOrdered_eq \
     PicoEvm.ThumbJump.byteJumpiOrderedExit_eq PicoEvm.ThumbJump.byteJumpiOrderedExit_missing \
     PicoEvm.ThumbJump.routeJump_byte PicoEvm.ThumbJump.routeJump_threaded PicoEvm.ThumbJump.jumpMap_address \
