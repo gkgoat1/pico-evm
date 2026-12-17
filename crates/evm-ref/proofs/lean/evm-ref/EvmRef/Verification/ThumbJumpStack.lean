@@ -320,6 +320,48 @@ def jumpiOrderedWithMap (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → B
     (frame mapSlot next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) :=
   jumpiOrderedBody mem readable frame next (fun m s => takeJumpWithMap m readable frame mapSlot s next)
 
+/-- On underflow the ordered handler returns the failed pop without reading
+its condition or consulting the jump helper. -/
+theorem jumpiOrderedWithMap_underflow (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot next : BitVec 32) (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hn : popped.status ≠ 0) :
+    jumpiOrderedWithMap mem readable frame mapSlot next = some ((popped.status, next), popped) := by
+  unfold jumpiOrderedWithMap jumpiOrderedBody
+  rw [hpop]
+  change (if popped.status = 0 then _ else _) = _
+  rw [ite_eq_right hn]
+
+/-- A zero condition leaves the stream PC at the next word and never
+consults the jump map. -/
+theorem jumpiOrderedWithMap_fallthrough (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot next scratch : BitVec 32) (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hstatus : popped.status = 0)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (hzero : iszero popped.mem (scratch + 32).toNat 32 ≠ 0) :
+    jumpiOrderedWithMap mem readable frame mapSlot next = some ((0, next), popped) := by
+  unfold jumpiOrderedWithMap jumpiOrderedBody
+  rw [hpop]
+  change (if popped.status = 0 then _ else _) = _
+  rw [ite_eq_left hstatus, hs]
+  simp only [Bind.bind, Option.bind, beq_iff_eq, ite_eq_right hzero]
+
+/-- A nonzero condition passes the post-pop memory and destination scratch
+address to the jump helper. A missing helper read propagates as failure. -/
+theorem jumpiOrderedWithMap_taken (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot next scratch : BitVec 32) (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hstatus : popped.status = 0)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (hnonzero : iszero popped.mem (scratch + 32).toNat 32 = 0) :
+    jumpiOrderedWithMap mem readable frame mapSlot next =
+      (takeJumpWithMap popped.mem readable frame mapSlot scratch next).map
+        (fun r => (r.1, {popped with mem := r.2})) := by
+  unfold jumpiOrderedWithMap jumpiOrderedBody
+  rw [hpop]
+  change (if popped.status = 0 then _ else _) = _
+  rw [ite_eq_left hstatus, hs]
+  simp only [Bind.bind, Option.bind, hnonzero, beq_self_eq_true, ite_true]
+  cases takeJumpWithMap popped.mem readable frame mapSlot scratch next <;> rfl
+
 /-- Ordered validation sees the same length and bitmap as the resolved-body
 projection when the operand, height, and target writes leave those words intact. -/
 theorem byteJumpiOrdered_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
