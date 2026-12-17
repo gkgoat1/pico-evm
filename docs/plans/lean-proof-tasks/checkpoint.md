@@ -13,7 +13,7 @@ Window: 2026-12-13 to 2026-12-16. Baseline: the first proof checkpoint at `0a7a1
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
 | 5–6: Thumb and handlers | Byte STOP and EOF returns; threaded NEXT through JUMPDEST; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
 | 7: Loop composition | Both bytecode runners follow certified paths with PUSH1, ADD and JUMPDEST through STOP | `Guillotine.CheckedBlock.runs` |
-| 8a: Ideal MPC | Extracted RV32 XOR step; correctness and pre-output view simulation for public bitwise schedules | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
+| 8a: Ideal MPC | Extracted RV32 XOR step; public schedules reconstruct and simulate authorized output openings | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
 
 ## 2. What it means
 
@@ -25,7 +25,8 @@ extra declaration, `sys_enable_experimental_extensions`, from its other encoding
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
-The ideal MPC simulator covers triple shares and opening messages, plus local computation from those observations.
+The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
+It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 
 ## 3. Still open
 

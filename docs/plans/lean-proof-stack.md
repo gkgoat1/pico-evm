@@ -206,7 +206,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   are checked from explicit cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
   checked steps through STOP; the full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate
-  schedules have reconstruction and pre-output view simulation under an ideal dealer. Guest-wide privacy is open.
+  schedules reconstruct and simulate both parties’ local views, including authorized final openings, under an
+  ideal dealer. Guest-wide privacy is open.
 - Phase 8b: OT refill remains deferred as agreed.
 
 Run `scripts/check-lean-proofs.sh` to build both packages, check modeled assembly slices against source, and audit

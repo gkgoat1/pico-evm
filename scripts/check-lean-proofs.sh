@@ -45,4 +45,5 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
     MpcRef.ScheduledCircuit.reconstruct MpcRef.ScheduledCircuit.transcriptEquiv_run \
-    MpcRef.ScheduledCircuit.views_coupled
+    MpcRef.ScheduledCircuit.views_coupled MpcRef.ScheduledCircuit.replay_correct \
+    MpcRef.ScheduledCircuit.simulate_outputs
