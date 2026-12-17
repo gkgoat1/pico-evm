@@ -79,6 +79,16 @@ theorem from_u32_shares_open (d s : U32) :
     exact u32_bv_injective hbv
   rw [hdecode _ _ hd, hdecode _ _ hs]
 
+/-- Exact output bytes for each party's local XOR. -/
+theorem xor_regs_encoded (a b : mpc_ref.Share) :
+    ∃ out : mpc_ref.Share, mpc_ref.rv32.xor_regs a b = ok out ∧
+      out.device.val = List.replicate 28 (0#u8) ++
+        lowBytes (RegisterLogic.lowWord a.device ^^^ RegisterLogic.lowWord b.device) ∧
+      out.server.val = List.replicate 28 (0#u8) ++
+        lowBytes (RegisterLogic.lowWord a.server ^^^ RegisterLogic.lowWord b.server) := by
+  rw [RegisterLogic.xor_regs_local]
+  exact from_u32_shares_correct _ _
+
 /-- The extracted register XOR reconstructs the XOR of the opened inputs. -/
 theorem xor_regs_open (a b : mpc_ref.Share) :
     ∃ (out : mpc_ref.Share) (av bv : U32),
