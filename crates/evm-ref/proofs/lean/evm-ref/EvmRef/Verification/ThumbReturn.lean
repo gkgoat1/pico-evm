@@ -271,4 +271,30 @@ theorem doneTail_untagged_error (cpu : ThumbStop.State) (sp succLiteral haltLite
   change (if target.getLsbD 0 then _ else none) = _
   rw [ite_eq_right (by simp only [htag, Bool.false_eq_true, not_false_eq_true])]
 
+/-- On a nonzero handler result, `DONE` unwinds its save area and enters
+`evm_halt`, which returns the same status through the interpreter frame.
+The resolved tagged target must be the address of `evm_halt`. -/
+theorem doneTail_halt_returns (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral halt : Word)
+    (mem : Memory) (saved : Saved) (savedLR old : Word) (hn : cpu.r0 ≠ 0)
+    (hsp : aligned sp) (hpop : mem (sp + 4) = some savedLR)
+    (hlit : mem haltLiteral = some halt) (htag : halt.getLsbD 0 = true)
+    (hwrite : mem (frame + 80) = some old)
+    (ha : aligned (frame + 80) ∧ aligned (sp + 8))
+    (hs : stackMatch mem (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true) :
+    (do
+      let (c, sp') ← doneTail cpu sp succLiteral haltLiteral mem
+      haltReturn c frame sp' mem) = some {
+        status := cpu.r0
+        pc := saved.lr &&& 0xfffffffe
+        sp := sp + 8 + 24
+        r4 := saved.r4
+        r5 := saved.r5
+        r6 := saved.r6
+        r7 := saved.r7
+        memory := writeWord mem (frame + 80) cpu.r0 } := by
+  rw [doneTail_error _ sp succLiteral haltLiteral mem savedLR halt hn hsp hpop hlit htag]
+  exact haltReturn_correct _ frame (sp + 8) mem saved old hwrite ha hs hne hreturn
+
 end PicoEvm.ThumbReturn

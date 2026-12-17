@@ -29,8 +29,10 @@ when the code fits in 32 bits, and untaken branches do not decode the target. Bo
 underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
 The projected byte-mode JUMPI now composes the operand copies with the branch decision up to `DONE`.
 Success agrees on the next PC and the remaining stack. Status 6 corresponds to Rust `Invalid`, and status 3
-corresponds to `Underflow` for both short-stack cases. Bitmap construction, actual frame accesses,
-threaded jumps, and the full handler remain open.
+corresponds to `Underflow` for both short-stack cases. Checked tail rules carry a successful decision to
+the tagged continuation and preserve either error status through the interpreter return. The tail rules
+assume the saved-frame layout and resolved literals. Bitmap construction, unified byte and word memory,
+actual frame accesses, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
