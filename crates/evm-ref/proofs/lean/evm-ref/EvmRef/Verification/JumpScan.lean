@@ -1,0 +1,198 @@
+import EvmSpec.Bytecode
+import EvmRef.Verification.StopRefinement
+
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open RustM
+
+namespace PicoEvm.JumpScan
+
+private def byte (b : U8) : UInt8 := UInt8.ofNat b.val
+private def bytes (code : Slice U8) : List UInt8 := code.val.map byte
+
+private theorem byte_val (b : U8) : (byte b).toNat = b.val := by
+  simp [byte, Nat.mod_eq_of_lt (show b.val < 256 from b.bv.isLt)]
+
+private theorem scan_skip (bs : List UInt8) (pc k : Nat) :
+    EvmSpec.Bytecode.scan bs pc k = EvmSpec.Bytecode.scan (bs.drop k) (pc + k) 0 := by
+  induction k generalizing bs pc with
+  | zero => simp
+  | succ k ih =>
+    cases bs with
+    | nil => rfl
+    | cons b tail =>
+      simp only [EvmSpec.Bytecode.scan, List.drop_succ_cons]
+      rw [ih, show pc + 1 + k = pc + (k + 1) by omega]
+
+private theorem scan_before (bs : List UInt8) (pc k dest : Nat) (h : dest < pc) :
+    dest ∉ EvmSpec.Bytecode.scan bs pc k := by
+  induction bs generalizing pc k with
+  | nil => simp [EvmSpec.Bytecode.scan]
+  | cons b tail ih =>
+    cases k with
+    | zero =>
+      by_cases hb : b.toNat = 91
+      · simp [EvmSpec.Bytecode.scan, hb, Nat.ne_of_lt h, ih (pc+1) 0 (by omega)]
+      · simp [EvmSpec.Bytecode.scan, hb, ih (pc+1) _ (by omega)]
+    | succ k => simpa only [EvmSpec.Bytecode.scan] using ih (pc+1) k (by omega)
+
+private theorem width (op : U8) : ∃ w : Usize,
+    (if op ≥ 96#u8 then
+      if op ≤ 127#u8 then do
+        let i ← op - 95#u8
+        let ix ← lift (UScalar.cast .Usize i)
+        1#usize + ix
+      else ok 1#usize
+    else ok 1#usize) = ok w ∧
+    w.val = 1 + EvmSpec.Bytecode.immediateSize (byte op) := by
+  simp only [UScalar.le_equiv, EvmSpec.Bytecode.immediateSize, byte_val]
+  change ∃ w : Usize, (if 96 ≤ op.val then if op.val ≤ 127 then do
+    let i ← (op - 95#u8 : RustM U8)
+    let ix ← lift (UScalar.cast .Usize i)
+    1#usize + ix
+    else ok 1#usize else ok 1#usize) = ok w ∧
+      w.val = 1 + (if 96 ≤ op.val ∧ op.val ≤ 127 then op.val - 95 else 0)
+  by_cases hl : 96 ≤ op.val
+  · by_cases hh : op.val ≤ 127
+    · let d : U8 := ⟨BitVec.ofNat 8 (op.val - 95)⟩
+      have hsub : (op - 95#u8 : RustM U8) = ok d := by
+        change UScalar.sub op 95#u8 = _
+        rw [UScalar.sub, ite_eq_right (show ¬op.val < (95#u8).val from by change ¬op.val < 95; omega)]
+        rfl
+      have hd : d.val = op.val - 95 := by
+        change (BitVec.ofNat 8 (op.val - 95)).toNat = _
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      let ix := UScalar.cast .Usize d
+      have hbits : 256 ≤ 2^UScalarTy.Usize.numBits := by
+        change 256 ≤ 2^System.Platform.numBits
+        rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+      have hix : ix.val = d.val := by
+        change (UScalar.cast .Usize d).val = _
+        rw [UScalar.cast_val_eq, Nat.mod_eq_of_lt (by have := d.bv.isLt; omega)]
+      obtain ⟨w, hw, hwv⟩ := StopRefinement.pc_add 1#usize ix (by rw [hix, hd]; scalar_tac)
+      exact ⟨w, by simp [hl, hh, hsub, lift, hw, ix], by simpa [hl, hh, hix, hd] using hwv⟩
+    · exact ⟨1#usize, by simp [hl, hh], by simp [hh]⟩
+  · exact ⟨1#usize, by simp [hl], by simp [hl]⟩
+
+private theorem scan_hit (bs : List UInt8) (pc k dest : Nat) :
+    dest ∈ EvmSpec.Bytecode.scan bs pc k → ∃ j, pc + j = dest ∧ bs[j]? = some 91 := by
+  induction bs generalizing pc k with
+  | nil => simp [EvmSpec.Bytecode.scan]
+  | cons b tail ih =>
+    have later (skip : Nat) (h : dest ∈ EvmSpec.Bytecode.scan tail (pc + 1) skip) :
+        ∃ j, pc + j = dest ∧ (b :: tail)[j]? = some 91 := by
+      obtain ⟨j, hj, hb⟩ := ih (pc + 1) skip h
+      exact ⟨j+1, by omega, hb⟩
+    cases k with
+    | zero =>
+      by_cases hb : b.toNat = 91
+      · simp only [EvmSpec.Bytecode.scan, hb, ite_true, List.mem_cons]
+        rintro (rfl | h)
+        · exact ⟨0, by simp, congrArg some (UInt8.toNat_inj.mp hb)⟩
+        · exact later 0 h
+      · simpa only [EvmSpec.Bytecode.scan, hb, ite_false] using later (EvmSpec.Bytecode.immediateSize b)
+    | succ k => simpa only [EvmSpec.Bytecode.scan] using later k
+
+private theorem scan_advance (b : UInt8) (tail : List UInt8) (pc dest : Nat) (h : pc < dest) :
+    dest ∈ EvmSpec.Bytecode.scan (b :: tail) pc 0 ↔
+      dest ∈ EvmSpec.Bytecode.scan (tail.drop (EvmSpec.Bytecode.immediateSize b))
+        (pc + (1 + EvmSpec.Bytecode.immediateSize b)) 0 := by
+  by_cases hb : b.toNat = 91
+  · have hs : EvmSpec.Bytecode.immediateSize b = 0 := by simp [EvmSpec.Bytecode.immediateSize, hb]
+    simp [EvmSpec.Bytecode.scan, hb, hs, Nat.ne_of_gt h]
+  · rw [EvmSpec.Bytecode.scan, ite_eq_right hb, scan_skip, Nat.add_assoc]
+
+private theorem loop_agrees (code : Slice U8) (target pc : Usize)
+    (ht : target.val < code.val.length) (hb : code.val[target.val] = 91#u8)
+    (hcap : code.val.length + 32 ≤ Usize.max) :
+    ∃ p, evm_ref.is_jumpdest_loop code target pc = ok p ∧
+      (p = target ↔ target.val ∈ EvmSpec.Bytecode.scan ((bytes code).drop pc.val) pc.val 0) := by
+  unfold evm_ref.is_jumpdest_loop
+  rw [Aeneas.Std.loop.eq_1]
+  by_cases hp : pc.val < target.val
+  · have hbnd : pc.val < code.val.length := by omega
+    let b := code.val[pc.val]
+    obtain ⟨w, hw, hwv⟩ := width b
+    have hwidth : EvmSpec.Bytecode.immediateSize (byte b) ≤ 32 := by
+      unfold EvmSpec.Bytecode.immediateSize
+      split <;> omega
+    let next := UScalar.saturating_add pc w
+    have hn : next.val = pc.val + w.val := by
+      have hf : pc.val + w.val ≤ UScalar.max .Usize := by scalar_tac
+      have hlt : pc.val + w.val < 2^UScalarTy.Usize.numBits := by scalar_tac
+      unfold next UScalar.saturating_add
+      change (BitVec.ofNat UScalarTy.Usize.numBits (min (UScalar.max .Usize) (pc.val + w.val))).toNat = _
+      rw [min_eq_right hf, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+    have hdrop : (bytes code).drop pc.val = byte b :: (bytes code).drop (pc.val + 1) := by
+      rw [List.drop_eq_getElem_cons (show pc.val < (bytes code).length by simpa [bytes] using hbnd)]
+      simp [bytes, b]
+    obtain ⟨p, hloop, hres⟩ := loop_agrees code target next ht hb hcap
+    refine ⟨p, ?_, ?_⟩
+    · have hbody : evm_ref.is_jumpdest_loop.body code target pc = ok (ControlFlow.cont next) := by
+        simp only [UScalar.le_equiv] at hw
+        change (if 96 ≤ b.val then if b.val ≤ 127 then do
+          let i ← (b - 95#u8 : RustM U8)
+          let ix ← lift (UScalar.cast .Usize i)
+          1#usize + ix
+          else ok 1#usize else ok 1#usize) = ok w at hw
+        simp [evm_ref.is_jumpdest_loop.body, UScalar.lt_equiv, hp, Slice.index_usize,
+          List.getElem?_eq_getElem hbnd, ← show b = code.val[pc.val] from rfl, hw,
+          core.num.Usize.saturating_add, rust_primitives.arithmetic.saturating_add_usize, next]
+      simpa [hbody, evm_ref.is_jumpdest_loop] using hloop
+    · rw [hres, hn, hwv, hdrop, scan_advance _ _ _ _ hp, List.drop_drop, Nat.add_assoc]
+  · refine ⟨pc, ?_, ?_⟩
+    · simp [evm_ref.is_jumpdest_loop.body, UScalar.lt_equiv, hp]
+    · by_cases he : pc = target
+      · subst pc
+        have hdrop : (bytes code).drop target.val = 91 :: (bytes code).drop (target.val + 1) := by
+          rw [List.drop_eq_getElem_cons (show target.val < (bytes code).length by simpa [bytes] using ht)]
+          simp [bytes, hb, byte]
+        simp [hdrop, EvmSpec.Bytecode.scan]
+      · have hne : pc.val ≠ target.val := fun h => he (UScalar.eq_of_val_eq h)
+        simp [he, scan_before _ _ _ _ (show target.val < pc.val by omega)]
+termination_by target.val - pc.val
+decreasing_by
+  change target.val - next.val < target.val - pc.val
+  omega
+
+/-- The extracted check and the model's PUSH-aware scan accept exactly the
+same targets for code small enough that advancing a PUSH cannot overflow. -/
+theorem agrees (code : Slice U8) (target : Usize) (s : EvmSpec.Code)
+    (hcode : s.toList = code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : code.val.length + 32 ≤ Usize.max) :
+    evm_ref.is_jumpdest code target = ok (decide (target.val ∈ EvmSpec.Bytecode.validJumpdests s)) := by
+  have he : s.toList = bytes code := hcode
+  unfold EvmSpec.Bytecode.validJumpdests
+  rw [he]
+  have hmatch (h : target.val ∈ EvmSpec.Bytecode.scan (bytes code) 0 0) :
+      (bytes code)[target.val]? = some 91 := by
+    obtain ⟨i, hi, hh⟩ := scan_hit _ 0 0 _ h
+    simpa using (show (bytes code)[target.val]? = some 91 from by
+      rwa [show target.val = i by omega])
+  have hlen : (Slice.len code).val = code.val.length := Slice.len_val code
+  by_cases ht : target.val < code.val.length
+  · have hr : Slice.index_usize code target = ok code.val[target.val] := by
+      simp [Slice.index_usize, List.getElem?_eq_getElem ht]
+    by_cases hb : code.val[target.val] = 91#u8
+    · obtain ⟨p, hp, hm⟩ := loop_agrees code target 0#usize ht hb hcap
+      simp [evm_ref.is_jumpdest, core.slice.Slice.len, rust_primitives.slice.slice_length,
+        UScalar.le_equiv, hlen, Nat.not_le.mpr ht, hr, hb, hp]
+      rw [show (p = target) ↔ target.val ∈ EvmSpec.Bytecode.scan (bytes code) 0 0 by simpa using hm]
+    · have hn : target.val ∉ EvmSpec.Bytecode.scan (bytes code) 0 0 := by
+        intro hx
+        have h := hmatch hx
+        simp [bytes, List.getElem?_eq_getElem ht] at h
+        apply hb
+        apply UScalar.eq_of_val_eq
+        simpa [byte_val] using congrArg UInt8.toNat h
+      have hne : code.val[target.val].val ≠ 91 := fun h => hb (UScalar.eq_of_val_eq h)
+      simp [evm_ref.is_jumpdest, core.slice.Slice.len, rust_primitives.slice.slice_length, UScalar.le_equiv,
+        hr, hne, hn]
+  · have hn : target.val ∉ EvmSpec.Bytecode.scan (bytes code) 0 0 := by
+      intro hx
+      have h := hmatch hx
+      simp [bytes, List.getElem?_eq_none (Nat.le_of_not_gt ht)] at h
+    simp [evm_ref.is_jumpdest, core.slice.Slice.len, rust_primitives.slice.slice_length,
+      UScalar.le_equiv, hlen, Nat.le_of_not_gt ht, hn]
+
+end PicoEvm.JumpScan
