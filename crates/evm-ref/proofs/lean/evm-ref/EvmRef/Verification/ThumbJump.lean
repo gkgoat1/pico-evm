@@ -202,4 +202,17 @@ theorem isDest_eq (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec
         ite_eq_right (fun hb => b hb.2)]
   · rw [ite_eq_left (Nat.le_of_not_gt h), ite_eq_right (fun hb => h hb.1)]
 
+/-- Project byte-mode JUMPI after `pop2` succeeds. The first result is the
+status passed to `DONE`; the second is r7. This projection excludes writes
+through the scratch pointer and any threaded jump-map lookup. -/
+def byteJumpi (mem : ThumbByteLoop.Memory) (condAddr destAddr bitmap : Nat)
+    (len next : BitVec 32) : BitVec 32 × BitVec 32 :=
+  if iszero mem condAddr 32 == 0 then
+    let (fits, target) := fitU32 mem destAddr
+    if fits then
+      let status := isDest mem bitmap len target
+      (status, if status = 0 then target else next)
+    else (6, next)
+  else (0, next)
+
 end PicoEvm.ThumbJump

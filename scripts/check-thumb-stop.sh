@@ -250,6 +250,61 @@ pop{pc}
 movsr0,#6
 pop{pc}'
 
+check_block 'FN evm_take_jump' 'FN evm_copy_pad' 'push{lr}
+subsp,#4
+blevm_fit_u32
+cmpr0,#0
+bne1f
+ldrr2,[r4,#48]
+addsr2,#224
+strr1,[r2]
+movr0,r1
+blevm_is_dest
+cmpr0,#0
+bne2f
+ldrr2,[r4,#48]
+addsr2,#224
+ldrr1,[r2]
+ldrr0,=evm_jumpmap
+ldrr0,[r0]
+cmpr0,#0
+beq3f
+lslsr2,r1,#2
+ldrr0,[r0,r2]
+cmpr0,#0
+beq1f
+strr1,[r4,#84]
+movr7,r0
+movsr0,#0
+b2f
+3:
+movr7,r1
+movsr0,#0
+b2f
+1:
+movsr0,#6
+2:
+addsp,#4
+pop{pc}'
+
+check_block 'op_jumpi:' 'op_pc_t:' 'push{lr}
+subsp,#4
+blpop2
+cmpr0,#0
+bne1f
+ldrr0,[r4,#48]
+addsr0,#32
+blevm_u256_iszero
+cmpr0,#0
+beq2f
+movsr0,#0
+b1f
+2:
+ldrr0,[r4,#48]
+blevm_take_jump
+1:
+DONE'
+
 check_block '.macro DONE' '.endm' 'cmpr0,#0
 bne9f
 addsp,#4
@@ -315,7 +370,8 @@ awk '
     active { active = 0 }
     END {
         if (tables != 1 || n != 256 || entry[0] != ".wordop_stop+1" ||
-            entry[91] != ".wordop_jumpdest+1" || entry[96] != ".wordop_push+1" ||
+            entry[87] != ".wordop_jumpi+1" || entry[91] != ".wordop_jumpdest+1" ||
+            entry[96] != ".wordop_push+1" ||
             entry[254] != ".wordop_invalid+1") {
             print "The checked opcode table entries changed." > "/dev/stderr"
             exit 1

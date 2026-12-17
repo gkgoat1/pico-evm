@@ -268,4 +268,67 @@ theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : Bi
   · rw [JumpScan.lookup_out_of_bounds _ _ (Nat.le_of_not_gt h)]
     simp [h]
 
+/-- The byte-mode branch decision matches the extracted step after two successful
+pops. A rejected jump passes status 6 to DONE and keeps the post-dispatch r7;
+the reference reports Invalid and keeps its original opcode PC. -/
+theorem byteJumpi_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (mem : ThumbByteLoop.Memory) (condAddr destAddr bitmap : Nat) (len next : BitVec 32)
+    (model : EvmSpec.Code) (hlen : len.toNat = model.size) (hnext : next.toNat = m.pc.val + 1)
+    (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max) (hbitmap : BitmapMatch mem bitmap model)
+    (hc : ∀ j : Fin 32, mem (condAddr + j.val) = (cond.val[j.val]'(by simp)).bv)
+    (hd : ∀ j : Fin 32, mem (destAddr + j.val) = (dest.val[j.val]'(by simp)).bv) :
+    let (status, pc) := byteJumpi mem condAddr destAddr bitmap len next
+    (status = 0 ∧ ∃ m', evm_ref.step m = ok (.Running, m') ∧
+      m'.stack.val = pre ∧ m'.pc.val = pc.toNat) ∨
+    (status = 6 ∧ pc = next ∧ ∃ m', evm_ref.step m = ok (.Invalid, m') ∧
+      m'.stack.val = pre ∧ m'.pc = m.pc) := by
+  obtain ⟨stk, rn, hstk, hrn, hstep⟩ := StopRefinement.reference_jumpi m hrun hpc hop pre cond dest hs
+  have hcond := condition_agrees mem condAddr cond hc
+  unfold byteJumpi
+  rw [hcond]
+  cases hb : cond.val.any (fun b => b != 0#u8) with
+  | false =>
+    exact Or.inl ⟨rfl, {m with stack := stk, pc := rn}, by simpa only [hb, Bool.false_eq_true, ite_false] using hstep,
+      hstk, hrn.trans hnext.symm⟩
+  | true =>
+    have hfit := fitU32_agrees mem destAddr dest hd
+    cases hf : fitU32 mem destAddr with
+    | mk fits target =>
+      rw [hf] at hfit
+      cases fits with
+      | false =>
+        have hbad : evm_ref.dest_index dest = ok .None := hfit
+        exact Or.inr ⟨rfl, rfl, {m with stack := stk, status := .Invalid},
+          by simpa [hb, hbad] using hstep, hstk, rfl⟩
+      | true =>
+        let p := UScalar.cast .Usize (⟨target⟩ : U32)
+        have hsome : evm_ref.dest_index dest = ok (.Some p) := hfit
+        have hp : p.val = target.toNat := by
+          unfold p
+          rw [UScalar.cast_val_eq]
+          apply Nat.mod_eq_of_lt
+          have ht := target.isLt
+          have hu : 2^32 ≤ 2^UScalarTy.Usize.numBits := by
+            change 2^32 ≤ 2^System.Platform.numBits
+            rcases System.Platform.numBits_eq with h | h <;> (rw [h]; try decide)
+          exact Nat.lt_of_lt_of_le ht hu
+        have hlook := isDest_agrees mem bitmap len target m.code model p hlen hp hcode hcap hbitmap
+        have hstatus : isDest mem bitmap len target = 0 ∨ isDest mem bitmap len target = 6 := by
+          rw [isDest_eq]
+          split
+          · exact Or.inl rfl
+          · exact Or.inr rfl
+        simp only [ite_true]
+        rcases hstatus with hv | hv
+        · rw [hv]
+          exact Or.inl ⟨rfl, {m with stack := stk, pc := p},
+            by simpa [hb, hsome, hlook, hv] using hstep, hstk, hp⟩
+        · rw [hv]
+          exact Or.inr ⟨rfl, rfl, {m with stack := stk, status := .Invalid},
+            by simpa [hb, hsome, hlook, hv] using hstep, hstk, rfl⟩
+
 end PicoEvm.ThumbJump
