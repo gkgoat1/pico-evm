@@ -1,6 +1,7 @@
 module
 
 public import EvmRef.Verification.StopRefinement
+public import EvmRef.Verification.ThumbByteLoop
 
 @[expose] public section
 
@@ -67,5 +68,60 @@ theorem full_stack (code : List U8) (nextPC cap : Nat) (stack : List WordBytes)
     (hin : nextPC < code.length) (hcap : cap ≤ stack.length) :
     push1Effect code nextPC cap stack = ⟨4, nextPC + 1, stack⟩ := by
   simp [push1Effect, List.getElem?_eq_getElem hin, Nat.not_lt.mpr hcap]
+
+/-- Successful PUSH1 memory effects, starting after the immediate read and
+address calculation. The handler clears scratch, sets its last byte, then
+copies the 32-byte word into the new stack slot. -/
+def push1Bytes (mem : ThumbByteLoop.Memory) (scratch dst : Nat) (b : U8) : ThumbByteLoop.Memory :=
+  ThumbByteLoop.copy (ThumbByteLoop.store (ThumbByteLoop.zero mem scratch 32) (scratch + 31) b.bv)
+    dst scratch 32
+
+theorem push1Bytes_at (mem : ThumbByteLoop.Memory) (scratch dst : Nat) (b : U8)
+    (hsep : dst + 32 ≤ scratch ∨ scratch + 32 ≤ dst) (i : Nat) :
+    push1Bytes mem scratch dst b i =
+      if dst ≤ i ∧ i < dst + 32 then (if i = dst + 31 then b.bv else 0)
+      else if i = scratch + 31 then b.bv
+      else if scratch ≤ i ∧ i < scratch + 32 then 0 else mem i := by
+  rw [push1Bytes, ThumbByteLoop.copy_at _ _ _ _ _ hsep]
+  simp only [ThumbByteLoop.store, ThumbByteLoop.zero_at]
+  split <;> rename_i hi
+  · have hlo : scratch ≤ scratch + (i - dst) := by omega
+    have hhi : scratch + (i - dst) < scratch + 32 := by omega
+    simp only [show (scratch + (i - dst) = scratch + 31) ↔ i = dst + 31 by omega,
+      hlo, hhi, and_self, ite_true]
+  · rfl
+
+/-- The successful extracted step appends the exact 32 bytes written to the
+new slot by the composed byte loops. The prefix is not copied or rewritten
+by the abstract Rust step. The caller supplies a separate scratch region and
+a valid slot; this does not establish the assembly's address or ABI premises. -/
+theorem push1Bytes_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hi : m.pc.val + 1 < m.code.val.length) (hop : m.code.val[m.pc.val] = 96#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (mem : ThumbByteLoop.Memory) (scratch dst : Nat)
+    (hsep : dst + 32 ≤ scratch ∨ scratch + 32 ≤ dst) :
+    ∃ (m' : evm_ref.Machine) (w : AddReference.WordBytes), evm_ref.step m = ok (.Running, m') ∧
+      m'.pc.val = m.pc.val + 2 ∧ m'.stack.val = m.stack.val ++ [w] ∧
+      ∀ j : Fin 32, push1Bytes mem scratch dst m.code.val[m.pc.val + 1] (dst + j.val) =
+        (w.val[j.val]'(by simp)).bv := by
+  obtain ⟨w, p, stk, hw, hp, hstk, hstep⟩ := StopRefinement.reference_push1 m hrun hi hop hspace
+  refine ⟨_, w, hstep, hp, hstk, ?_⟩
+  intro j
+  rw [push1Bytes_at _ _ _ _ hsep, ite_eq_left (by have := j.isLt; omega)]
+  have hj : j.val < (scratchWord m.code.val[m.pc.val + 1]).length := by
+    simp [scratchWord]
+  have he := congrArg (fun l : List U8 => l[j.val]?) (scratch_agrees _ _ hw)
+  rw [List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (by simp)] at he
+  rw [← Option.some.inj he]
+  change (if dst + j.val = dst + 31 then _ else 0) =
+    (((List.replicate 32 0#u8).set 31 m.code.val[m.pc.val + 1])[j.val]'hj).bv
+  have hget := List.getElem_set (l := List.replicate 32 0#u8) (i := 31)
+    (j := j.val) (a := m.code.val[m.pc.val + 1]) hj
+  rw [hget]
+  by_cases h : j.val = 31
+  · simp [h]
+  · have hz := List.getElem_replicate (a := 0#u8) (n := 32) (i := j.val) (by simp)
+    rw [ite_eq_right (Ne.symm h), hz]
+    simp [h]
 
 end PicoEvm.ThumbPush

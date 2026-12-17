@@ -207,7 +207,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   relation with sequential Sail. Fetch, PC retirement, and the remaining instructions are open.
 - Phases 5–7: Byte dispatch through STOP return, the byte-mode EOF return, and byte and threaded
   dispatch through JUMPDEST are checked from explicit cutpoints. The projected byte-mode PUSH1 effects agree with the
-  reference on successful and truncated inputs below the applicable limits; helper memory and ABI proofs are open. ADD
+  reference on successful and truncated inputs below the applicable limits. The clear and copy loops compose
+  to write the extracted stack word in disjoint byte memory. Address calculation and ABI proofs are open. ADD
   arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked steps, including
   successful JUMPI branches, through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate

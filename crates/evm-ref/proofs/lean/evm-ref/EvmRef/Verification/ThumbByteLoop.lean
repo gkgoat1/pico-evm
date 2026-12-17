@@ -1,4 +1,8 @@
-import EvmRef.Verification.ThumbReturn
+module
+
+public import EvmRef.Verification.ThumbReturn
+
+@[expose] public section
 
 namespace PicoEvm.ThumbByteLoop
 
@@ -6,7 +10,8 @@ namespace PicoEvm.ThumbByteLoop
 loop only when increments do not wrap; prologue and epilogue are separate. -/
 abbrev Memory := Nat → BitVec 8
 
-private def store (mem : Memory) (addr : Nat) (b : BitVec 8) : Memory :=
+/-- A byte store on the successful-access path. -/
+def store (mem : Memory) (addr : Nat) (b : BitVec 8) : Memory :=
   fun i => if i = addr then b else mem i
 
 /-- Body of `evm_bzero`, starting with the destination and remaining count. -/

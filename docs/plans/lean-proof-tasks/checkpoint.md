@@ -30,8 +30,9 @@ underflow before checking gas or destination; the extracted Rust step consumes a
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
-The byte-mode PUSH1 proof compares projected effects. Separate lemmas prove what the clear and copy
-loop bodies write on non-wrapping, successful accesses. Their composition with the handler and ABI is open.
+The byte-mode PUSH1 proof composes the clear, byte store, and copy bodies to write the extracted Rust word.
+It assumes non-wrapping, successful accesses and separate scratch and destination ranges. Address calculation,
+instruction-level control flow, and the helper ABI remain open.
 At capacity, firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
