@@ -241,4 +241,67 @@ theorem step_xor_encoded (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h 
     (readField before inst 15) (readField before inst 20)
   exact ⟨zero, hd, hs, out, hdev, hsrv, step_xor_eq g inst ts h zero out hz hx⟩
 
+/-- Select only the register bytes held by the named observer. -/
+def lane (server : Bool) (s : Share) : Array U8 32#usize :=
+  if server then s.server else s.device
+
+abbrev LaneRegisters := List (Array U8 32#usize)
+
+def laneRegisters (server : Bool) (g : rv32.RvGuest) : LaneRegisters :=
+  g.regs.val.map (lane server)
+
+def zeroLane : Array U8 32#usize := Array.make 32#usize (List.replicate 32 (0#u8))
+
+/-- Compute the resulting register bytes from only one party's register file
+and the public instruction. Normalize x0 before reading either source. -/
+def simulateXorRegisters (inst : U32) (input : LaneRegisters) : List (List U8) :=
+  let before := input.set 0 zeroLane
+  let a := RegisterLogic.lowWord (before[(regField inst 15).val]?.getD zeroLane)
+  let b := RegisterLogic.lowWord (before[(regField inst 20).val]?.getD zeroLane)
+  let rd := (regField inst 7).val
+  let view := before.map Array.val
+  if rd = 0 then view else view.set rd (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes (a ^^^ b))
+
+private theorem laneRead (server : Bool) (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
+    (laneRegisters server g)[(regField inst shift).val]?.getD zeroLane = lane server (readField g inst shift) := by
+  have h : (regField inst shift).val < g.regs.val.length := by simpa using regField_lt inst shift
+  simp only [laneRegisters, List.getElem?_map, List.getElem?_eq_getElem h, Option.map_some, Option.getD_some]
+  rfl
+
+/-- An extracted XOR step has a deterministic register-view simulator for
+both observers. No shares of the other party or triple values are inputs
+to the simulator. This is a register projection, not a transport theorem. -/
+theorem simulate_xor_registers (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst) :
+    ∃ after, rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      after.pc = g.pc.wrapping_add 4#u32 ∧
+      ∀ server, (laneRegisters server after).map Array.val =
+        simulateXorRegisters inst (laneRegisters server g) := by
+  obtain ⟨zero, hd, hs, out, hOutD, hOutS, hstep⟩ := step_xor_encoded g inst ts h
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let rd := regField inst 7
+  let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+  refine ⟨{g with regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, hstep, rfl, ?_⟩
+  intro server
+  have hz : lane server zero = zeroLane := by
+    apply Aeneas.Std.Array.ext
+    cases server <;> simp [lane, zeroLane, Array.make, hd, hs]
+  have hBefore : (laneRegisters server g).set 0 zeroLane = laneRegisters server before := by
+    simp [laneRegisters, before, Array.set_val_eq, List.map_set, hz]
+  have hOut : (lane server out).val = List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes
+      (RegisterLogic.lowWord (lane server (readField before inst 15)) ^^^
+       RegisterLogic.lowWord (lane server (readField before inst 20))) := by
+    cases server
+    · simpa only [lane, Bool.false_eq_true, ite_false] using hOutD
+    · simpa only [lane, ite_true] using hOutS
+  unfold simulateXorRegisters
+  simp only [hBefore, laneRead, ← hOut]
+  by_cases he : rd = 0#usize
+  · have hv : rd.val = 0 := by rw [he]; rfl
+    simp only [laneRegisters, regs, rd, he, ite_true, Array.set_val_eq, List.map_set, hz]
+    simp [before, Array.set_val_eq, List.map_set, hz]
+  · have hv : rd.val ≠ 0 := fun hv => he (UScalar.eq_of_val_eq hv)
+    simp only [laneRegisters, regs, rd, he, hv, ite_false, Array.set_val_eq, List.map_set, hz]
+    rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hv)]
+    simp [before, Array.set_val_eq, List.map_set, hz]
+
 end MpcRef.Rv32Xor

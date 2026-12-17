@@ -76,6 +76,9 @@ instruction-level control flow, and the helper ABI remain open. From the project
 `DONE` and `evm_halt` compose to return status 2 and restore the caller registers. The `PRO` proof
 establishes the saved slots used by `evm_halt`; intervening code must preserve them. At capacity,
 firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
+For one extracted RV32 XOR step, each party can reproduce its entire post-step register file from
+its own register bytes and the public instruction. The step consumes no triples. This projection does
+not model transport, memory traffic, or secret control flow.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 
