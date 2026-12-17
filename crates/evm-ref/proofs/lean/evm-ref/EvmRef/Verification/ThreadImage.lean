@@ -200,6 +200,41 @@ theorem matches_preserved (before after : ThumbByteLoop.Memory) (readable : BitV
     rw [keep _ i (by omega) (hstream i hb)]
     exact hi.streamRead i p op hw
 
+/-- The image present before the ordered pops is still valid after a successful
+validation if the image is disjoint from the operand, height and target writes. -/
+theorem matches_after_validation (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (stream : BitVec 32) (handler : UInt8 → BitVec 32)
+    (frame base height scratch next len bitmap target : BitVec 32) (popped : ThumbPop.Outcome)
+    (hsize : 0 < code.size)
+    (hImageFit : stream.toNat + 4 * ((walk code.toList 0).length + code.size) ≤ 2^32)
+    (hi : Matches mem readable code stream (mapBase stream (walk code.toList 0).length) handler)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hsecond : height - 1 ≠ 0 →
+      ThumbPop.PopStoreLayout base (height - 1) (frame + 36).toNat (scratch.toNat + 32))
+    (hpop : popped = ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (hl : ThumbMemory.wordView popped.mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView popped.mem readable (frame + 40) = some bitmap)
+    (ha : ThumbReturn.aligned (scratch + 224)) (hr : readable (scratch + 224) = true)
+    (hne : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32) (hlen : len.toNat = code.size)
+    (hbitmap : ThumbJump.BitmapMatch after bitmap.toNat code)
+    (hvalid : ThumbJump.takeJumpFromFrame popped.mem readable frame scratch next = some ((0, target), after))
+    (hsep : ∀ addr, stream.toNat ≤ addr →
+      addr < stream.toNat + 4 * ((walk code.toList 0).length + code.size) →
+      (addr < scratch.toNat ∨ scratch.toNat + 64 ≤ addr) ∧
+      (addr < (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ addr) ∧
+      (addr < scratch.toNat + 224 ∨ scratch.toNat + 228 ≤ addr)) :
+    Matches after readable code stream (mapBase stream (walk code.toList 0).length) handler ∧
+      target.toNat ∈ EvmSpec.Bytecode.validJumpdests code := by
+  obtain ⟨_, hsave, hdest⟩ := ThumbJump.takeJumpFromFrame_valid popped.mem after readable frame scratch next
+    len bitmap target code hs hl hb ha hr hne hfit hlen hbitmap hvalid
+  refine ⟨matches_preserved mem after readable code stream handler hsize hImageFit hi ?_, hdest⟩
+  intro addr hf ht
+  obtain ⟨hc, hh, hv⟩ := hsep addr hf ht
+  rw [hsave, ThumbMemory.storeWord_outside _ _ _ _ (by omega), hpop]
+  exact ThumbPop.pop2Store_outside mem base height (frame + 36).toNat scratch.toNat addr hfirst hsecond hc hh
+
 /-- Every model JUMPDEST has a nonzero map entry whose stream word is the
 resolved JUMPDEST handler. The image relation supplies the memory reads. -/
 theorem destination (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)

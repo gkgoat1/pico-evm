@@ -344,6 +344,19 @@ theorem pop2FromFrame_eq (mem : Memory) (readable : Word → Bool) (frame base h
     exact Nat.mod_eq_of_lt hfit
   rw [haddr']
 
+/-- The two pops only write the operand copies and the frame height. -/
+theorem pop2Store_outside (mem : Memory) (base height : Word) (heightAddr scratch addr : Nat)
+    (hfirst : height ≠ 0 → PopStoreLayout base height heightAddr scratch)
+    (hsecond : height - 1 ≠ 0 → PopStoreLayout base (height - 1) heightAddr (scratch + 32))
+    (hs : addr < scratch ∨ scratch + 64 ≤ addr)
+    (hh : addr < heightAddr ∨ heightAddr + 4 ≤ addr) :
+    (pop2Store mem base height heightAddr scratch).mem addr = mem addr := by
+  have hpop := pop2_outside mem base height scratch addr hs
+  rw [pop2Store_eq _ _ _ _ _ hfirst hsecond]
+  split
+  · exact hpop
+  · exact (ThumbMemory.storeWord_outside _ _ _ _ hh).trans hpop
+
 /-- The pops preserve a word read disjoint from the height and operand writes. -/
 theorem pop2Store_preserves_word (mem : Memory) (base height : Word) (heightAddr scratch : Nat)
     (readable : Word → Bool) (addr : Word)
@@ -355,10 +368,7 @@ theorem pop2Store_preserves_word (mem : Memory) (base height : Word) (heightAddr
       ThumbMemory.wordView mem readable addr := by
   apply ThumbMemory.wordView_congr
   intro i hi
-  have hpop := pop2_outside mem base height scratch (addr.toNat + i) (by omega)
-  rw [pop2Store_eq _ _ _ _ _ hfirst hsecond]
-  split
-  · exact hpop
-  · exact (ThumbMemory.storeWord_outside _ _ _ _ (by omega)).trans hpop
+  exact pop2Store_outside mem base height heightAddr scratch (addr.toNat + i) hfirst hsecond
+    (by omega) (by omega)
 
 end PicoEvm.ThumbPop

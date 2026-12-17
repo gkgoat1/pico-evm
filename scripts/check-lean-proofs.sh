@@ -68,7 +68,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.loadJumpiFrame_correct PicoEvm.ThumbJump.loadJumpiFrame_missing_scratch \
     PicoEvm.ThumbJump.byteJumpiFromFrame_agrees PicoEvm.ThumbJump.byteJumpiFromFrame_underflow \
     PicoEvm.ThumbPop.popWordFromFrame_empty PicoEvm.ThumbPop.popWordFromFrame_eq \
-    PicoEvm.ThumbPop.pop2FromFrame_eq PicoEvm.ThumbPop.pop2Store_preserves_word \
+    PicoEvm.ThumbPop.pop2FromFrame_eq PicoEvm.ThumbPop.pop2Store_outside PicoEvm.ThumbPop.pop2Store_preserves_word \
     PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq \
     PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
     PicoEvm.ThumbJump.takeJumpFromFrame_eq PicoEvm.ThumbJump.takeJumpFromFrame_valid \
@@ -83,6 +83,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThreadImage.walk_jumpdests PicoEvm.ThreadImage.walk_fetch PicoEvm.ThreadImage.image_addresses \
     PicoEvm.ThreadImage.mapWord_gap PicoEvm.ThreadImage.destination \
     PicoEvm.ThreadImage.install_outside PicoEvm.ThreadImage.install_matches PicoEvm.ThreadImage.matches_preserved \
+    PicoEvm.ThreadImage.matches_after_validation \
     PicoEvm.ThreadImage.jumpi_next PicoEvm.ThreadImage.jumpi_next_of_bitmap \
     PicoEvm.ThreadImage.jumpi_nonpaged_of_bitmap
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
