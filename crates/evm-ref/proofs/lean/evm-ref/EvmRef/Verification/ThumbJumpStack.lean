@@ -237,6 +237,56 @@ structure JumpiWriteLayout (base height : BitVec 32) (heightAddr scratch bitmap 
   heightBitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8
   targetBitmap : ∀ i < len.toNat, bitmap + i / 8 < scratch + 224 ∨ scratch + 228 ≤ bitmap + i / 8
 
+/-- The frame words and bitmap used by validation survive the operand copies
+and height stores. The height word itself is allowed to change. -/
+theorem orderedPop_validationInputs (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame : BitVec 32) (f : JumpiFrame) (code : EvmSpec.Code)
+    (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 32 < 2^32) (hlen : f.len.toNat = code.size)
+    (layout : JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat f.bitmap.toNat f.len)
+    (hsep : ∀ addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat)
+    (hbitmap : BitmapMatch mem f.bitmap.toNat code)
+    (hbits : ∀ i < code.size, f.bitmap.toNat + i / 8 < f.scratch.toNat ∨
+      f.scratch.toNat + 64 ≤ f.bitmap.toNat + i / 8) :
+    let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+    ThumbPop.pop2FromFrame mem readable frame = some p ∧
+      ThumbMemory.wordView p.mem readable (frame + 48) = some f.scratch ∧
+      ThumbMemory.wordView p.mem readable (frame + 4) = some f.len ∧
+      ThumbMemory.wordView p.mem readable (frame + 40) = some f.bitmap ∧
+      BitmapMatch p.mem f.bitmap.toNat code := by
+  obtain ⟨hl, hb, hh, hm, hs⟩ := hf
+  let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+  have hpop := ThumbPop.pop2FromFrame_eq mem readable frame f.base f.height f.scratch hh (fun _ => hb)
+    hs ha hr hfit (by
+      intro addr h
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      have hh := hsep addr (by rcases h with h | h | h <;> simp [h])
+      omega)
+  have keep (addr value : BitVec 32) (hread : ThumbMemory.wordView mem readable addr = some value)
+      (hmem : addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48])
+      (hne : addr ≠ frame + 36) : ThumbMemory.wordView p.mem readable addr = some value := by
+    have halign : ThumbReturn.aligned addr := by
+      by_contra hn
+      unfold ThumbMemory.wordView at hread
+      rw [ite_eq_right (fun h => hn h.1)] at hread
+      contradiction
+    have hdiff : addr.toNat ≠ (frame + 36).toNat := fun h => hne (BitVec.eq_of_toNat_eq h)
+    change addr.toNat % 4 = 0 at halign
+    have h36 : (frame + 36).toNat % 4 = 0 := ha
+    exact (ThumbPop.pop2Store_preserves_word _ _ _ _ _ _ addr layout.first layout.second
+      (hsep addr hmem) (by omega)).trans hread
+  refine ⟨hpop, keep _ _ hs (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide),
+    keep _ _ hl (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide),
+    keep _ _ hm (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide), ?_⟩
+  intro i hi
+  change (p.mem (f.bitmap.toNat + i / 8)).getLsbD (i % 8) = _
+  rw [show p.mem (f.bitmap.toNat + i / 8) = mem (f.bitmap.toNat + i / 8) from
+    ThumbPop.pop2Store_outside _ _ _ _ _ _ layout.first layout.second (hbits i hi)
+      (layout.heightBitmap i (by rwa [hlen]))]
+  exact hbitmap i hi
+
 /-- Use ordered frame-backed pops, and reload the scratch pointer only if
 both pops succeed. Code length and bitmap base remain resolved inputs. -/
 def byteJumpiWithPopReloads (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)

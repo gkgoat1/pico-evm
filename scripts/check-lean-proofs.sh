@@ -70,7 +70,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.byteJumpiFromFrame_agrees PicoEvm.ThumbJump.byteJumpiFromFrame_underflow \
     PicoEvm.ThumbPop.popWordFromFrame_empty PicoEvm.ThumbPop.popWordFromFrame_eq \
     PicoEvm.ThumbPop.pop2FromFrame_eq PicoEvm.ThumbPop.pop2Store_outside PicoEvm.ThumbPop.pop2Store_preserves_word \
-    PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq \
+    PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq PicoEvm.ThumbJump.orderedPop_validationInputs \
     PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
     PicoEvm.ThumbJump.takeJumpFromFrame_eq PicoEvm.ThumbJump.takeJumpFromFrame_valid \
     PicoEvm.ThumbJump.BitmapMatch.storeWord PicoEvm.ThumbJump.takeJumpFromFrame_accepts \
