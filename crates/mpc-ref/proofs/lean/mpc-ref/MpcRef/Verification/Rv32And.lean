@@ -1,6 +1,7 @@
 import MpcRef.Verification.Rv32Pool
 import MpcRef.Verification.Rv32Mask
 import MpcRef.Verification.BeaverBytes
+import MpcRef.Verification.ShareEncoding
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -58,5 +59,35 @@ theorem and_regs_private_correct (a b : Share) (pool : rv32.Pool) (triple : Trip
   obtain ⟨out, ho, _, hco⟩ := Rv32Mask.mask_low32_open z
   exact ⟨out, k, hk, by simp only [hpath, hx, hy, hz, ho, bind_ok],
     by rw [hco, hc, hcx, hcy]⟩
+
+/-- With a public left operand, register AND needs no dealer entry. -/
+theorem and_regs_public_left (a b : Share) (pool : rv32.Pool)
+    (ha : rv32.is_public a = ok true) :
+    ∃ out, rv32.and_regs a b pool = ok (.Ok out, pool) ∧
+      rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y)) := by
+  let x := RegisterLogic.lowWord a.device ^^^ RegisterLogic.lowWord a.server
+  have hx : rv32.clear_u32 a = ok x := RegisterLogic.clear_u32_correct a
+  obtain ⟨out, y, hy, he, ho⟩ := ShareEncoding.and_imm_open b x
+  refine ⟨out, by simp [rv32.and_regs, ha, hx, he], ?_⟩
+  simp only [hx, hy, bind_ok]
+  rw [ho]
+  congr 1
+  exact UScalar.eq_of_val_eq (congrArg BitVec.toNat (BitVec.and_comm _ _))
+
+/-- The right public fast path is used when the left test is false. -/
+theorem and_regs_public_right (a b : Share) (pool : rv32.Pool)
+    (ha : rv32.is_public a = ok false) (hb : rv32.is_public b = ok true) :
+    ∃ out, rv32.and_regs a b pool = ok (.Ok out, pool) ∧
+      rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y)) := by
+  let y := RegisterLogic.lowWord b.device ^^^ RegisterLogic.lowWord b.server
+  have hy : rv32.clear_u32 b = ok y := RegisterLogic.clear_u32_correct b
+  obtain ⟨out, x, hx, he, ho⟩ := ShareEncoding.and_imm_open a y
+  exact ⟨out, by simp [rv32.and_regs, ha, hb, hy, he], by simp only [hx, hy, bind_ok, ho]⟩
 
 end MpcRef.Rv32And
