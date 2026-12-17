@@ -138,4 +138,71 @@ theorem productRow_value (a : BitVec 8) (bs acc : List (BitVec 8)) (i : Nat) :
 
 example : value (productRow 2 [255, 1] [0, 0] 0) = 1022 := by decide
 
+/-- The outer loop adds one row per byte of the left operand. -/
+def productRows (bs : List (BitVec 8)) : List (BitVec 8) → List (BitVec 8) → Nat → List (BitVec 8)
+  | [], acc, _ => acc
+  | a :: tail, acc, i => productRows bs tail (productRow a bs acc i) (i + 1)
+
+@[simp] theorem productRows_length (as₀ bs acc : List (BitVec 8)) (i : Nat) :
+    (productRows bs as₀ acc i).length = acc.length := by
+  induction as₀ generalizing acc i with
+  | nil => rfl
+  | cons a tail ih => simp [productRows, ih]
+
+theorem productRows_value (as₀ bs acc : List (BitVec 8)) (i : Nat) :
+    Nat.ModEq (256 ^ acc.length) (value (productRows bs as₀ acc i))
+      (value acc + 256 ^ i * value as₀ * value bs) := by
+  induction as₀ generalizing acc i with
+  | nil => simp [productRows, value, Nat.ModEq]
+  | cons a tail ih =>
+    let next := productRow a bs acc i
+    have ht := ih next (i + 1)
+    rw [show next.length = acc.length from productRow_length ..] at ht
+    have hs := (productRow_value a bs acc i).add
+      (Nat.ModEq.refl (256 ^ (i + 1) * value tail * value bs))
+    change Nat.ModEq (256 ^ acc.length) (value (productRows bs tail next (i + 1))) _
+    refine (ht.trans hs).trans ?_
+    rw [value, Nat.pow_succ]
+    congr 1
+    ring
+
+/-- The initialized 64-byte little-endian product buffer. -/
+def product (as₀ bs : List (BitVec 8)) : List (BitVec 8) :=
+  productRows bs as₀ (List.replicate 64 0) 0
+
+@[simp] theorem product_length (as₀ bs : List (BitVec 8)) : (product as₀ bs).length = 64 := by
+  simp [product]
+
+private theorem value_zeros (n : Nat) : value (List.replicate n 0) = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, value, ih]
+    rfl
+
+theorem value_lt (bs : List (BitVec 8)) : value bs < 256 ^ bs.length := by
+  induction bs with
+  | nil => decide
+  | cons b bs ih =>
+    have hb : b.toNat < 256 := b.isLt
+    simp only [value, List.length_cons, Nat.pow_succ']
+    omega
+
+/-- Both 32-byte inputs fit without truncation in the full product buffer. -/
+theorem product_exact (as₀ bs : List (BitVec 8)) (ha : as₀.length = 32) (hb : bs.length = 32) :
+    value (product as₀ bs) = value as₀ * value bs := by
+  have h := productRows_value as₀ bs (List.replicate 64 0) 0
+  simp only [List.length_replicate, value_zeros, Nat.pow_zero, Nat.one_mul, Nat.zero_add] at h
+  change value (product as₀ bs) % 256^64 = (value as₀ * value bs) % 256^64 at h
+  have hout := value_lt (product as₀ bs)
+  rw [product_length] at hout
+  have h₁ := value_lt as₀
+  have h₂ := value_lt bs
+  rw [ha] at h₁
+  rw [hb] at h₂
+  have hfit : value as₀ * value bs < 256^64 := calc
+    _ < 256^32 * 256^32 := Nat.mul_lt_mul_of_lt_of_le h₁ (Nat.le_of_lt h₂) (by decide)
+    _ = 256^64 := (Nat.pow_add 256 32 32).symm
+  rwa [Nat.mod_eq_of_lt hout, Nat.mod_eq_of_lt hfit] at h
+
 end PicoEvm.ThumbMul
