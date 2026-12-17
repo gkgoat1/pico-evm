@@ -1,5 +1,5 @@
 #!/bin/sh
-# Source-level drift check for EvmRef/Verification/ThumbStop.lean.
+# Source-level drift check for the modeled Thumb assembly slices.
 # Does not validate the assembler, linker, literal pool, or CPU semantics.
 set -eu
 cd "$(dirname "$0")/.."
@@ -50,7 +50,7 @@ check_block() {
         }
         inside { sub(/@.*/, ""); gsub(/[[:space:]]/, ""); if (length($0)) print }
         END { if (count != 1 || ends != 1) exit 1 }
-    ' crates/evm-fw/asm/evm.S)
+    ' "${4:-crates/evm-fw/asm/evm.S}")
     if [ "$actual" != "$3" ]; then
         echo "Thumb block $1 differs from the proved mnemonic sequence." >&2
         exit 1
@@ -61,6 +61,30 @@ check_block 'evm_halt:' '' 'strr0,[r4,#80]
 EPI'
 check_block '.macro EPI' '.endm' 'addsp,#4
 pop{r4-r7,pc}'
+
+check_block 'FN evm_u256_add' 'FN evm_u256_sub' 'PRO
+movr4,r0
+movr5,r1
+movr6,r2
+movsr7,#31
+movsr3,#0
+1:
+ldrbr0,[r5,r7]
+ldrbr1,[r6,r7]
+addsr0,r0,r1
+addsr0,r0,r3
+movsr2,#0xff
+movr1,r0
+andsr1,r2
+strbr1,[r4,r7]
+lsrsr3,r0,#8
+cmpr7,#0
+beq2f
+subsr7,#1
+b1b
+2:
+movr0,r3
+EPI' crates/evm-fw/asm/arith.S
 
 # The local label 1 is reused elsewhere; scope it to evm_loop.
 dispatch=$(awk '
