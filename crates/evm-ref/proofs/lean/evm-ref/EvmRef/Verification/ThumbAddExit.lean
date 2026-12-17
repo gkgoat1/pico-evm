@@ -218,7 +218,7 @@ theorem haltFromFrame_short (m : evm_ref.Machine) (hrun : m.status = .Running)
     unfold ThumbReturn.stackMatch at hs ⊢
     rwa [keep _ (hskeep 4 (by simp)), keep _ (hskeep 8 (by simp)), keep _ (hskeep 12 (by simp)),
       keep _ (hskeep 16 (by simp)), keep _ (hskeep 20 (by simp))]
-  have hbody := ThumbAddMemory.stackBodyFromFrame_short mem readable frame base height scratch
+  have hbody := PicoEvm.ThumbAddMemory.stackBodyFromFrame_short mem readable frame base height scratch
     hh hb hscratch haHeight hrHeight hfit hsep hfirst (hheight ▸ hshort)
   obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_two_pop_underflow m hrun hpc (.inl hop) hshort
   refine ⟨⟨_, hstep, rfl, hstk⟩, ?_⟩

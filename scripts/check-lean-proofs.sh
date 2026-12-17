@@ -38,6 +38,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbAddExit.tail_eq_done PicoEvm.ThumbAddExit.tail_missing PicoEvm.ThumbAddExit.tail_untagged_error \
     PicoEvm.ThumbAddExit.fromFrame_resume PicoEvm.ThumbAddExit.haltFromFrame_returns \
     PicoEvm.ThumbAddExit.haltFromFrame_short \
+    PicoEvm.ThumbAddSuccess.ordered_success PicoEvm.ThumbAddSuccess.ordered_success_fields \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \

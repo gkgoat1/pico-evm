@@ -15,3 +15,4 @@ import EvmRef.Verification.ThreadImage
 import EvmRef.Verification.AddReference
 import EvmRef.Verification.ThumbAddMemory
 import EvmRef.Verification.ThumbAddExit
+import EvmRef.Verification.ThumbAddSuccess
