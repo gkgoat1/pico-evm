@@ -49,7 +49,9 @@ Under the layout premises it agrees with the resolved-input body, including memo
 now feeds that final memory into `DONE` for continuation or ABI return. The separate jump-map routing
 proof distinguishes a null map, a zero entry, and a nonzero stream address. The map-backed helper reads
 the map only after successful validation. A readable null pointer disjoint from the saved target recovers
-the byte-mode helper. Handler composition, map construction, and helper stack traffic remain open.
+the byte-mode helper. The ordered JUMPI body now uses this helper: when the pop and target writes
+preserve a readable null map, its result and memory agree with the byte-mode body. The threaded
+continuation, map construction, and helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
