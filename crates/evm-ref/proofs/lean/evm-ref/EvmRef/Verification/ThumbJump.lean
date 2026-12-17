@@ -109,13 +109,12 @@ def fitU32 (mem : ThumbByteLoop.Memory) (addr : Nat) : Bool × BitVec 32 :=
   (orBytes mem addr 0 28 == 0,
     pack (mem (addr + 28)) (mem (addr + 29)) (mem (addr + 30)) (mem (addr + 31)))
 
-/-- The helper reports fit exactly when the extracted decoder accepts, and
-its low word is the big-endian address used by that decoder. -/
-theorem fitU32_agrees (mem : ThumbByteLoop.Memory) (addr : Nat) (word : AddReference.WordBytes)
+/-- The helper's fit flag tests the high bytes, and its low word is the
+big-endian address used by the extracted decoder. -/
+theorem fitU32_word (mem : ThumbByteLoop.Memory) (addr : Nat) (word : AddReference.WordBytes)
     (hmem : ∀ j : Fin 32, mem (addr + j.val) = (word.val[j.val]'(by simp)).bv) :
-    let (fits, low) := fitU32 mem addr
-    evm_ref.dest_index word = if fits then RustM.ok (.Some (UScalar.cast .Usize (⟨low⟩ : U32)))
-      else RustM.ok .None := by
+    fitU32 mem addr = (!(word.val.take 28).any (fun b => b != 0#u8),
+      (StopRefinement.targetLow word).bv) := by
   have hlen : (word.val.take 28).length = 28 := by simp
   have h := orBytes_zero mem addr (word.val.take 28) (fun i hi => by
     rw [List.getElem_take]
@@ -136,7 +135,15 @@ theorem fitU32_agrees (mem : ThumbByteLoop.Memory) (addr : Nat) (word : AddRefer
     unfold StopRefinement.targetLow Aeneas.Std.core.num.U32.from_be_bytes
     rfl
   dsimp only [fitU32]
-  rw [hlo, hflag, StopRefinement.target_decode]
+  rw [hlo, hflag]
+
+/-- The helper reports fit exactly when the extracted decoder accepts. -/
+theorem fitU32_agrees (mem : ThumbByteLoop.Memory) (addr : Nat) (word : AddReference.WordBytes)
+    (hmem : ∀ j : Fin 32, mem (addr + j.val) = (word.val[j.val]'(by simp)).bv) :
+    let (fits, low) := fitU32 mem addr
+    evm_ref.dest_index word = if fits then RustM.ok (.Some (UScalar.cast .Usize (⟨low⟩ : U32)))
+      else RustM.ok .None := by
+  rw [fitU32_word mem addr word hmem, StopRefinement.target_decode]
   cases (word.val.take 28).any (fun b => b != 0#u8) <;> rfl
 
 /-- Bounds check and `LSRS; ANDS; LDRB; LSLS; TST` of `evm_is_dest`,

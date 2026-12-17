@@ -287,6 +287,59 @@ theorem orderedPop_validationInputs (mem : ThumbByteLoop.Memory) (readable : Bit
       (layout.heightBitmap i (by rwa [hlen]))]
   exact hbitmap i hi
 
+/-- On the taken path, the copied condition selects validation and the copied
+fitting destination becomes the saved byte PC. -/
+theorem orderedPop_validates (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) (f : JumpiFrame) (code : EvmSpec.Code)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 224 < 2^32) (hlen : f.len.toNat = code.size)
+    (hSaveAligned : ThumbReturn.aligned (f.scratch + 224))
+    (hSaveReadable : readable (f.scratch + 224) = true)
+    (hSaveSep : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ f.scratch + 224)
+    (layout : JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat f.bitmap.toNat f.len)
+    (hsep : ∀ addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat)
+    (hbitmap : BitmapMatch mem f.bitmap.toNat code)
+    (hbits : ∀ i < code.size, f.bitmap.toNat + i / 8 < f.scratch.toNat ∨
+      f.scratch.toNat + 64 ≤ f.bitmap.toNat + i / 8)
+    (hh : f.height.toNat = pre.length + 2)
+    (hStackFit : f.base.toNat + 32 * f.height.toNat < 2^32)
+    (hStackSep : f.scratch.toNat + 64 ≤ f.base.toNat ∨
+      f.base.toNat + 32 * f.height.toNat ≤ f.scratch.toNat)
+    (hstack : ThumbPush.StackMatch mem f.base.toNat ((pre ++ [cond]) ++ [dest]))
+    (hcond : cond.val.any (fun b => b != 0#u8) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b != 0#u8) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests code) :
+    let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+    let target := (StopRefinement.targetLow dest).bv
+    let after := ThumbMemory.storeWord p.mem (f.scratch.toNat + 224) target
+    ThumbPop.pop2FromFrame mem readable frame = some p ∧ p.status = 0 ∧ p.height.toNat = pre.length ∧
+      ThumbMemory.wordView p.mem readable (frame + 48) = some f.scratch ∧
+      iszero p.mem (f.scratch + 32).toNat 32 = 0 ∧
+      takeJumpFromFrame p.mem readable frame f.scratch next = some ((0, target), after) ∧
+      BitmapMatch after f.bitmap.toNat code := by
+  let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+  have h32 : f.scratch.toNat + 32 < 2^32 := by omega
+  obtain ⟨hp, hs, hl, hb, hm⟩ := orderedPop_validationInputs mem readable frame f code hf ha hr h32 hlen
+    layout hsep hbitmap hbits
+  obtain ⟨hstatus, hheight, hd, hc⟩ := ThumbPop.pop2Store_operands mem f.base f.height (frame + 36).toNat
+    f.scratch.toNat pre cond dest hh hStackFit hStackSep layout.scratchSep hstack layout.first layout.second
+  have haddr : (f.scratch + 32).toNat = f.scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt h32
+  have htaken : iszero p.mem (f.scratch + 32).toNat 32 = 0 := by
+    rw [haddr]
+    exact beq_iff_eq.mp ((condition_agrees p.mem (f.scratch.toNat + 32) cond hc).trans hcond)
+  have hdecoded : fitU32 p.mem f.scratch.toNat = (true, (StopRefinement.targetLow dest).bv) := by
+    rw [fitU32_word p.mem f.scratch.toNat dest hd, hhigh]
+    rfl
+  obtain ⟨hvalid, hbitmapAfter⟩ := takeJumpFromFrame_accepts p.mem readable frame f.scratch next f.len
+    f.bitmap (StopRefinement.targetLow dest).bv code hs hl hb hSaveAligned hSaveReadable hSaveSep hfit hlen
+    hm (fun i hi => layout.targetBitmap i (by rwa [hlen])) hdecoded hdest
+  exact ⟨hp, hstatus, hheight, hs, htaken, hvalid, hbitmapAfter⟩
+
 /-- Use ordered frame-backed pops, and reload the scratch pointer only if
 both pops succeed. Code length and bitmap base remain resolved inputs. -/
 def byteJumpiWithPopReloads (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
