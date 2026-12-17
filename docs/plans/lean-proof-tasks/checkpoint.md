@@ -84,7 +84,9 @@ schedule directly from the program words; no separate schedule-validity premise 
 This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
 On the two-secret register AND path, the extracted helper selects one indexed triple, then calls
 the masks and the Beaver gate. Exhaustion returns `ShortTriples` without advancing the cursor.
-The correspondence between that extracted gate and the ideal dealer remains open.
+The extracted Beaver gate now matches the algebra on both output lanes and reconstructs bitwise AND
+under a pointwise valid triple. Connecting dealer samples and observer views to extracted guest
+execution remains open.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 

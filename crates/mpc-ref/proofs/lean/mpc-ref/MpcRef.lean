@@ -18,3 +18,4 @@ import MpcRef.Verification.Rv32And
 import MpcRef.Verification.ByteRange
 import MpcRef.Verification.Rv32Mask
 import MpcRef.Verification.ByteLogic
+import MpcRef.Verification.BeaverBytes
