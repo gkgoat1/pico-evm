@@ -14,3 +14,4 @@ import MpcRef.Verification.Rv32XorClear
 import MpcRef.Verification.Rv32Immediate
 import MpcRef.Verification.Rv32LocalLogic
 import MpcRef.Verification.Rv32Pool
+import MpcRef.Verification.Rv32And

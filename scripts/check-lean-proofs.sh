@@ -115,6 +115,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32LocalLogic.classify_eq_some MpcRef.Rv32LocalLogic.classifySchedule_eq_some \
     MpcRef.Rv32LocalLogic.run_classified \
     MpcRef.Rv32Pool.ensure_eq MpcRef.Rv32Pool.take_at MpcRef.Rv32Pool.take_end \
+    MpcRef.Rv32And.and_regs_private MpcRef.Rv32And.and_regs_private_end \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \

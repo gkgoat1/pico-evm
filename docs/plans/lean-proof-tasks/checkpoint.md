@@ -82,6 +82,9 @@ The final registers reconstruct to the clear execution. Each party can replay it
 from its own initial register bytes and the public instruction schedule. The classifier derives that
 schedule directly from the program words; no separate schedule-validity premise is needed.
 This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
+On the two-secret register AND path, the extracted helper selects one indexed triple, then calls
+the masks and the Beaver gate. Exhaustion returns `ShortTriples` without advancing the cursor.
+The correspondence between that extracted gate and the ideal dealer remains open.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 
