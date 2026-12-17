@@ -1,4 +1,6 @@
 import MpcRef.Verification.Rv32Pool
+import MpcRef.Verification.Rv32Mask
+import MpcRef.Verification.BeaverBytes
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -35,5 +37,26 @@ theorem and_regs_private_end (a b : Share) (pool : rv32.Pool)
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResultNeverE.from_residual,
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResultInfallibleE.from_residual,
     core.convert.From.Blanket.from]
+
+/-- Given a valid indexed triple, the two-secret helper succeeds, consumes
+exactly that entry, and reconstructs the AND of the original RV32 operands. -/
+theorem and_regs_private_correct (a b : Share) (pool : rv32.Pool) (triple : Triple)
+    (ha : rv32.is_public a = ok false) (hb : rv32.is_public b = ok false)
+    (hread : pool.triples.val[pool.i.val]? = some triple)
+    (valid : ∀ j : Fin 32, BeaverBytes.openedByte triple.c j =
+      BeaverBytes.openedByte triple.a j &&& BeaverBytes.openedByte triple.b j) :
+    ∃ (out : Share) (k : Usize), k.val = pool.i.val + 1 ∧
+      rv32.and_regs a b pool = ok (.Ok out, {pool with i := k}) ∧
+      rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y)) := by
+  obtain ⟨k, hk, hpath⟩ := and_regs_private a b pool triple ha hb hread
+  obtain ⟨x, hx, _, hcx⟩ := Rv32Mask.mask_low32_open a
+  obtain ⟨y, hy, _, hcy⟩ := Rv32Mask.mask_low32_open b
+  obtain ⟨z, hz, hc⟩ := BeaverBytes.beaver_open_low32 x y triple valid
+  obtain ⟨out, ho, _, hco⟩ := Rv32Mask.mask_low32_open z
+  exact ⟨out, k, hk, by simp only [hpath, hx, hy, hz, ho, bind_ok],
+    by rw [hco, hc, hcx, hcy]⟩
 
 end MpcRef.Rv32And
