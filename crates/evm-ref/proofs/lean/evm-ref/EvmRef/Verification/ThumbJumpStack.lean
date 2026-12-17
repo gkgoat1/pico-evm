@@ -17,6 +17,42 @@ def byteJumpiStack (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
     else (popped.status, next)
   (decision, popped)
 
+/-- The byte-mode decision with the frame-height stores included. -/
+def byteJumpiStackStore (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (len next : BitVec 32) : (BitVec 32 × BitVec 32) × ThumbPop.Outcome :=
+  let popped := ThumbPop.pop2Store mem base height heightAddr scratch
+  let decision := if popped.status = 0 then
+    byteJumpi popped.mem (scratch + 32) scratch bitmap len next
+    else (popped.status, next)
+  (decision, popped)
+
+/-- The frame stores leave the branch decision unchanged when disjoint from
+its reads. The final byte memory includes the height store iff a pop succeeded. -/
+theorem byteJumpiStackStore_eq (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (len next : BitVec 32)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height heightAddr scratch)
+    (hsecond : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) heightAddr (scratch + 32))
+    (hscratch : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr)
+    (hbitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8) :
+    byteJumpiStackStore mem base height heightAddr scratch bitmap len next =
+      let r := byteJumpiStack mem base height scratch bitmap len next
+      if height = 0 then r else
+        (r.1, {r.2 with mem := ThumbMemory.storeWord r.2.mem heightAddr r.2.height}) := by
+  unfold byteJumpiStackStore byteJumpiStack
+  rw [ThumbPop.pop2Store_eq _ _ _ _ _ hfirst hsecond]
+  by_cases hz : height = 0
+  · simp only [hz, ite_true]
+  · rw [ite_eq_right hz, ite_eq_right hz]
+    dsimp only
+    have hbranch := byteJumpi_congr
+      (ThumbMemory.storeWord (ThumbPop.pop2 mem base height scratch).mem heightAddr
+        (ThumbPop.pop2 mem base height scratch).height)
+      (ThumbPop.pop2 mem base height scratch).mem (scratch + 32) scratch bitmap len next
+      (fun i hi => ThumbMemory.storeWord_outside _ _ _ _ (by omega))
+      (fun i hi => ThumbMemory.storeWord_outside _ _ _ _ (by omega))
+      (fun i hi => ThumbMemory.storeWord_outside _ _ _ _ (hbitmap i hi))
+    rw [hbranch]
+
 /-- The operand copies supply the inputs to the branch decision without
 changing any byte read by the destination bitmap lookup. -/
 theorem byteJumpiStack_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)

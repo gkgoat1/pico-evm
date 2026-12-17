@@ -215,4 +215,55 @@ def byteJumpi (mem : ThumbByteLoop.Memory) (condAddr destAddr bitmap : Nat)
     else (6, next)
   else (0, next)
 
+private theorem iszero_congr (m n : ThumbByteLoop.Memory) (addr count : Nat)
+    (h : ∀ i < count, m (addr + i) = n (addr + i)) :
+    iszero m addr count = iszero n addr count := by
+  induction count generalizing addr with
+  | zero => rfl
+  | succ k ih =>
+    have h0 : m addr = n addr := h 0 (by omega)
+    have ht : ∀ i < k, m (addr + 1 + i) = n (addr + 1 + i) := by
+      intro i hi
+      rw [show addr + 1 + i = addr + (i + 1) by omega]
+      exact h (i + 1) (by omega)
+    rw [iszero, iszero, h0, ih _ ht]
+
+private theorem orBytes_congr (m n : ThumbByteLoop.Memory) (addr count : Nat) (acc : BitVec 8)
+    (h : ∀ i < count, m (addr + i) = n (addr + i)) :
+    orBytes m addr acc count = orBytes n addr acc count := by
+  induction count generalizing addr acc with
+  | zero => rfl
+  | succ k ih =>
+    have h0 : m addr = n addr := h 0 (by omega)
+    have ht : ∀ i < k, m (addr + 1 + i) = n (addr + 1 + i) := by
+      intro i hi
+      rw [show addr + 1 + i = addr + (i + 1) by omega]
+      exact h (i + 1) (by omega)
+    rw [orBytes, orBytes, h0, ih _ _ ht]
+
+/-- The byte-mode branch observes only the two scratch operands and, for an
+in-bounds destination, the corresponding byte in the bitmap. -/
+theorem byteJumpi_congr (m n : ThumbByteLoop.Memory) (cond dest bitmap : Nat)
+    (len next : BitVec 32)
+    (hc : ∀ i < 32, m (cond + i) = n (cond + i))
+    (hd : ∀ i < 32, m (dest + i) = n (dest + i))
+    (hb : ∀ i < len.toNat, m (bitmap + i / 8) = n (bitmap + i / 8)) :
+    byteJumpi m cond dest bitmap len next = byteJumpi n cond dest bitmap len next := by
+  have hf : fitU32 m dest = fitU32 n dest := by
+    unfold fitU32
+    rw [orBytes_congr m n dest 28 0 (fun i hi => hd i (by omega)),
+      hd 28 (by decide), hd 29 (by decide), hd 30 (by decide), hd 31 (by decide)]
+  have hlookup (target : BitVec 32) : isDest m bitmap len target = isDest n bitmap len target := by
+    rw [isDest_eq, isDest_eq]
+    by_cases h : target.toNat < len.toNat
+    · rw [hb _ h]
+    · simp only [h, false_and, ite_false]
+  unfold byteJumpi
+  rw [iszero_congr m n cond 32 hc, hf]
+  split
+  · rcases fitU32 n dest with ⟨fits, target⟩
+    dsimp only
+    rw [hlookup target]
+  · rfl
+
 end PicoEvm.ThumbJump
