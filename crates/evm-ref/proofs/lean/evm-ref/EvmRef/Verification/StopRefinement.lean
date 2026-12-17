@@ -3,7 +3,7 @@ module
 public import EvmRef.Assumptions.EvmModel
 public import EvmRef.Extraction
 public import EvmRef.Verification.ThumbDispatch
-public import EvmRef.Verification.AddReference
+public import EvmRef.Verification.MulReference
 
 @[expose] public section
 open Aeneas CoreModels
@@ -176,19 +176,32 @@ private theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
     hi', hrem, core.option.Option.ok_or]
 
 
-/-- ADD with two operands replaces the stack suffix and advances one byte. -/
-theorem reference_add_exact (m : Machine) (hrun : m.status = .Running)
-    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
-    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
-    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
-    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+private def binaryBody (op : AddReference.WordBytes → AddReference.WordBytes → RustM AddReference.WordBytes)
+    (m : Machine) : RustM (Status × Machine) := do
+  let (r, m₁) ← evm_ref.pop m
+  let (r', m₂) ← evm_ref.pop m₁
+  match r with
+  | .Ok a =>
+    match r' with
+    | .Ok b => do
+      let w ← op b a
+      let t ← evm_ref.push m₂ w
+      let p ← t.pc + 1#usize
+      ok (t.status, { t with pc := p })
+    | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})
+  | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})
+
+private theorem binary_success (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : AddReference.WordBytes → AddReference.WordBytes → RustM AddReference.WordBytes)
+    (hbody : evm_ref.step m = binaryBody op m)
+    (pre : List AddReference.WordBytes) (second top w : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hw : op second top = ok w) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes,
       p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
-      AddReference.decode w = AddReference.decode second + AddReference.decode top ∧
-      evm_ref.wrapping_add second top = ok w ∧
       evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
   obtain ⟨st₁, hst₁, hpop₁⟩ := pop_last m (pre ++ [second]) top hs
   obtain ⟨st₂, hst₂, hpop₂⟩ := pop_last {m with stack := st₁} pre second hst₁
-  obtain ⟨w, hw, hwv⟩ := AddReference.wrapping_add_word second top
   have hlim := m.code.property
   obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
   have hcap : pre.length + 1 ≤ Usize.max := by
@@ -199,28 +212,48 @@ theorem reference_add_exact (m : Machine) (hrun : m.status = .Running)
   have hpush : evm_ref.push { m with stack := st₂ } w = ok { m with stack := stk } := by
     simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₂, hcap, stk]
     erw [Aeneas.Std.bind_ok]
-  refine ⟨p, stk, w, by simpa using hpv, Slice.from_val _ _, hwv, hw, ?_⟩
-  unfold evm_ref.step
-  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
-    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
-    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
-  change (do
-    let (r, m₁) ← evm_ref.pop m
-    let (r', m₂) ← evm_ref.pop m₁
-    match r with
-    | .Ok a =>
-      match r' with
-      | .Ok b => do
-        let w ← evm_ref.wrapping_add b a
-        let t ← evm_ref.push m₂ w
-        let p' ← t.pc + 1#usize
-        ok (t.status, { t with pc := p' })
-      | .Err _ => ok (Status.Underflow, {m₂ with status := .Underflow})
-    | .Err _ => ok (Status.Underflow, {m₂ with status := .Underflow})) = _
-  have hpop₂' := hpop₂
-  have hpush' := hpush
-  simp only [hrun] at hpop₂' hpush'
-  simp [hpop₁, hpop₂', hw, hpush', hp, hrun]
+  refine ⟨p, stk, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  simp only [hrun] at hpop₂ hpush
+  rw [hbody]
+  simp [binaryBody, hpop₁, hpop₂, hw, hpush, hp, hrun]
+
+/-- ADD with two operands replaces the stack suffix and advances one byte. -/
+theorem reference_add_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w = AddReference.decode second + AddReference.decode top ∧
+      evm_ref.wrapping_add second top = ok w ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  have hbody : evm_ref.step m = binaryBody evm_ref.wrapping_add m := by
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+      Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+    rfl
+  obtain ⟨w, hw, hv⟩ := AddReference.wrapping_add_word second top
+  obtain ⟨p, stk, hp, hstk, hstep⟩ := binary_success m hrun hpc _ hbody pre second top w hs hw
+  exact ⟨p, stk, w, hp, hstk, hv, hw, hstep⟩
+
+/-- MUL with two operands replaces the stack suffix and advances one byte. -/
+theorem reference_mul_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 2#u8)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w = AddReference.decode second * AddReference.decode top ∧
+      evm_ref.wrapping_mul second top = ok w ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  have hbody : evm_ref.step m = binaryBody evm_ref.wrapping_mul m := by
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+      Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+    rfl
+  obtain ⟨w, hw, hv⟩ := MulReference.wrapping_mul_word second top
+  obtain ⟨p, stk, hp, hstk, hstep⟩ := binary_success m hrun hpc _ hbody pre second top w hs hw
+  exact ⟨p, stk, w, hp, hstk, hv, hw, hstep⟩
 
 theorem reference_add (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
@@ -394,11 +427,10 @@ private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
   simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
     core.option.Option.ok_or]
 
-/-- ADD and JUMPI both attempt two operand pops. A short stack is empty
-at the underflow return, and the PC is unchanged. -/
-theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
+private theorem two_pop_underflow (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length)
-    (hop : m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8)
+    (hop : (m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
+      m.code.val[m.pc.val] = 2#u8)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) := by
@@ -406,7 +438,7 @@ theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
   | nil =>
     refine ⟨m.stack, he, ?_⟩
     have hp := pop_empty m he
-    rcases hop with hop | hop <;>
+    rcases hop with (hop | hop) | hop <;>
       (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
         alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
         Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp]; rfl)
@@ -418,10 +450,27 @@ theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
     have hp₂ := pop_empty {m with stack := stk} hstk
     simp only [hrun] at hp₂
     refine ⟨stk, hstk, ?_⟩
-    rcases hop with hop | hop <;>
+    rcases hop with (hop | hop) | hop <;>
       (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
         alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
         Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp, hp₂]; rfl)
+
+/-- ADD and JUMPI leave an empty stack and the original PC on underflow. -/
+theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8)
+    (hs : m.stack.val.length < 2) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
+      evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
+  two_pop_underflow m hrun hpc (.inl hop) hs
+
+/-- MUL underflow leaves the reference PC unchanged and consumes a lone operand. -/
+theorem reference_mul_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 2#u8)
+    (hs : m.stack.val.length < 2) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
+      evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
+  two_pop_underflow m hrun hpc (.inr hop) hs
 
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)

@@ -57,9 +57,12 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.MulReference.wrapping_mul_slice PicoEvm.MulReference.wrapping_mul_word \
     PicoEvm.MulReference.wrapping_mul_thumb \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
+    PicoEvm.StopRefinement.reference_mul_exact PicoEvm.StopRefinement.reference_mul_underflow \
+    PicoEvm.Guillotine.mul_agreement PicoEvm.Guillotine.mul_underflow_agreement PicoEvm.Guillotine.mul_out_of_gas \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
-    PicoEvm.Guillotine.CheckedBlock.prepend_add PicoEvm.Guillotine.CheckedBlock.prepend_jumpdest \
+    PicoEvm.Guillotine.CheckedBlock.prepend_add PicoEvm.Guillotine.CheckedBlock.prepend_mul \
+    PicoEvm.Guillotine.CheckedBlock.prepend_jumpdest \
     PicoEvm.Guillotine.CheckedBlock.prepend_jumpi \
     PicoEvm.StopRefinement.byte_jumpdest_agrees PicoEvm.StopRefinement.threaded_jumpdest_agrees \
     PicoEvm.Guillotine.eof_runs \

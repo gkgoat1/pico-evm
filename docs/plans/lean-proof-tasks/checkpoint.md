@@ -9,10 +9,10 @@ Window: 2026-12-13 to 2026-12-17. Baseline: the first proof checkpoint at `0a7a1
 | Phase | Checked result | Evidence |
 | --- | --- | --- |
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
-| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
+| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, MUL, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
 | 5–6: Thumb and handlers | Byte STOP and EOF returns; JUMPDEST dispatch; PUSH1 effects; ADD stack body | `StopRefinement.lean`, `ThumbDispatch.lean`, `ThumbAddMemory.lean` |
-| 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
+| 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, MUL, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
 | 8a: Ideal MPC | Extracted RV32 XOR step; public schedules reconstruct and simulate authorized output openings | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
 
 ## 2. What it means
@@ -85,9 +85,10 @@ post-body memory to reach the tagged continuation or return through the interpre
 Those transfer proofs assume readable saved words and resolved literals.
 The projected MUL helper now computes the full 64-byte product and writes the low 32 bytes in
 big-endian order. The temporary product buffer must be disjoint from the inputs and destination,
-but the destination may alias either input. The extracted Rust MUL and handler ABI are still open.
-The projected Thumb MUL helper now proves its 64-byte product buffer, low-word writeback, and
-byte-memory separation. Its direct extracted Rust loop bridge remains open.
+but the destination may alias either input. The projected writeback agrees with the complete extracted Rust
+MUL word operation. The Rust opcode agrees with the EVM model on success with at least five gas and on
+stack underflow even with no gas. With two operands and less than five model gas, only the model rejects
+MUL: the reference does not track gas. The projected Thumb stack body and helper ABI remain open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

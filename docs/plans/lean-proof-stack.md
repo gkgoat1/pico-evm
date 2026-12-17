@@ -196,7 +196,8 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
 - Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and ADD
-  success and underflow have checked reference-to-model proofs. EOF agrees; truncated PUSH1 differs.
+  and MUL success and underflow have checked reference-to-model proofs. EOF agrees; truncated PUSH1 differs.
+  With two operands but insufficient model gas, the EVM model rejects MUL while the Rust reference runs it.
   The extracted jump-target scan agrees with the model table. With two operands and sufficient model gas,
   JUMPI agrees for all target words, including oversized ones, when the code fits in the reference's
   32-bit address space. With fewer than two operands, both interpreters report underflow before checking gas.
@@ -218,8 +219,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   Ordered frame reads and height stores agree with the resolved body under disjointness premises.
   Both short-stack cases match Rust at the body level. The projected tail reaches the tagged
   continuation or returns the error through the interpreter epilogue, assuming saved slots and
-  resolved literals. The helper ABI and full firmware theorem remain open. MUL’s byte-memory projection is
-  checked, while direct equivalence to the extracted Rust MUL loop remains open.
+  resolved literals. The helper ABI and full firmware theorem remain open. The projected MUL writeback
+  agrees with the complete extracted Rust word operation under scratch separation. The MUL stack body
+  and ABI remain open.
 - Phase 8a: The extracted RV32 runner fetches and executes programs of up to 10,000 XOR, XORI, ORI,
   and ANDI words from PC zero without consuming triples. The registers reconstruct to the clear
   execution, and each party can replay its final register file from its own initial register bytes.
