@@ -357,4 +357,143 @@ theorem stackBodyStore_eq (mem : Memory) (base height cap : BitVec 32) (addr scr
     rw [reduce p hp, reduce (saveHeight p addr) hp]
     exact ite_eq_right hp
 
+/-- `push_word` reads height and capacity, reads base on success, and
+reloads height after the copy before storing its increment. -/
+def pushFromFrame (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame scratch : BitVec 32) : Option ThumbPop.Outcome := do
+  let height ← ThumbMemory.wordView mem readable (frame + 36)
+  let cap ← ThumbMemory.wordView mem readable (frame + 32)
+  if cap ≤ height then pure ⟨4, height, mem⟩ else
+    let base ← ThumbMemory.wordView mem readable (frame + 28)
+    let dst := (ThumbPush.slotAddress base height).toNat
+    let after := ThumbByteLoop.copy mem dst scratch.toNat 32
+    let height' ← ThumbMemory.wordView after readable (frame + 36)
+    pure (saveHeight ⟨0, height' + 1, after⟩ (frame + 36).toNat)
+
+/-- The second height read sees the first value if the copy is disjoint. -/
+theorem pushFromFrame_eq (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame scratch base height cap : BitVec 32)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hc : ThumbMemory.wordView mem readable (frame + 32) = some cap)
+    (hb : ¬ cap ≤ height → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hd : let dst := (ThumbPush.slotAddress base height).toNat
+      (frame + 36).toNat + 4 ≤ dst ∨ dst + 32 ≤ (frame + 36).toNat) :
+    pushFromFrame mem readable frame scratch = some
+      (if cap ≤ height then ⟨4, height, mem⟩ else
+        saveHeight ⟨0, height + 1, ThumbByteLoop.copy mem
+          (ThumbPush.slotAddress base height).toNat scratch.toNat 32⟩ (frame + 36).toNat) := by
+  unfold pushFromFrame
+  rw [hh]
+  simp only [Bind.bind, Option.bind, hc]
+  by_cases hcap : cap ≤ height
+  · rw [ite_eq_left hcap, ite_eq_left hcap]
+    rfl
+  · rw [ite_eq_right hcap, ite_eq_right hcap]
+    simp only [hb hcap]
+    have keep : ThumbMemory.wordView (ThumbByteLoop.copy mem
+        (ThumbPush.slotAddress base height).toNat scratch.toNat 32) readable (frame + 36) =
+        ThumbMemory.wordView mem readable (frame + 36) := by
+      apply ThumbMemory.wordView_congr
+      intro i hi
+      exact ThumbByteLoop.copy_outside _ _ _ _ _ (by dsimp only at hd; omega)
+    rw [keep, hh]
+    rfl
+
+/-- Ordered accesses in the ADD specialization of `evm_binop`. Saved LR,
+function-pointer stack traffic, and the final transfer remain separate. -/
+def stackBodyFromFrame (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame : BitVec 32) : Option ThumbPop.Outcome := do
+  let p ← ThumbPop.pop2FromFrame mem readable frame
+  if p.status ≠ 0 then pure p else
+    let scratch ← ThumbMemory.wordView p.mem readable (frame + 48)
+    let computed := (run p.mem scratch.toNat scratch.toNat (scratch + 32).toNat 32 0).1
+    let scratch' ← ThumbMemory.wordView computed readable (frame + 48)
+    pushFromFrame computed readable frame scratch'
+
+/-- A failed pop leaves the ADD helper and all push reads unexecuted. -/
+theorem stackBodyFromFrame_pop_error (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame : BitVec 32) (p : ThumbPop.Outcome)
+    (hp : ThumbPop.pop2FromFrame mem readable frame = some p) (he : p.status ≠ 0) :
+    stackBodyFromFrame mem readable frame = some p := by
+  simp only [stackBodyFromFrame, hp, Bind.bind, Option.bind, ite_eq_left he]
+  rfl
+
+/-- With a separated frame, the ordered loads see the same inputs as the
+resolved body, and the final push reloads and stores the updated height. -/
+theorem stackBodyFromFrame_eq (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame base height cap scratch : BitVec 32)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hc : ThumbMemory.wordView mem readable (frame + 32) = some cap)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hframe : ∀ a ∈ [frame + 28, frame + 32, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ a.toNat)
+    (hother : ∀ a ∈ [frame + 28, frame + 32, frame + 48],
+      a.toNat + 4 ≤ (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ a.toNat)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hsecond : height - 1 ≠ 0 →
+      ThumbPop.PopStoreLayout base (height - 1) (frame + 36).toNat (scratch.toNat + 32))
+    (hpush : let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+      let dst := (ThumbPush.slotAddress base p.height).toNat
+      (frame + 36).toNat + 4 ≤ dst ∨ dst + 32 ≤ (frame + 36).toNat) :
+    stackBodyFromFrame mem readable frame =
+      some (stackBodyStore mem base height cap (frame + 36).toNat scratch.toNat) := by
+  let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+  have he : ThumbPop.pop2FromFrame mem readable frame = some p := by
+    apply ThumbPop.pop2FromFrame_eq mem readable frame base height scratch hh (fun _ => hb) hs ha hr hfit
+    intro a hm
+    have hm' : a ∈ [frame + 28, frame + 32, frame + 36, frame + 48] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+      exact hm.imp id (Or.inr)
+    have h := hframe a hm'
+    omega
+  by_cases hp : p.status ≠ 0
+  · rw [stackBodyFromFrame_pop_error mem readable frame p he hp]
+    change some p = some (let r := finishBody p base cap scratch.toNat
+      if r.status = 0 then saveHeight r (frame + 36).toNat else r)
+    have hf : finishBody p base cap scratch.toNat = p := by
+      simp only [finishBody, ite_eq_left hp]
+    rw [hf]
+    exact congrArg some (ite_eq_right hp).symm
+  let computed := (run p.mem scratch.toNat scratch.toNat (scratch.toNat + 32) 32 0).1
+  have preserve (a : BitVec 32)
+      (h : a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ a.toNat) :
+      ThumbMemory.wordView computed readable a = ThumbMemory.wordView p.mem readable a := by
+    apply ThumbMemory.wordView_congr
+    intro i hi
+    exact run_outside _ _ _ _ _ _ _ (by omega)
+  have other (a : BitVec 32) (h : a ∈ [frame + 28, frame + 32, frame + 48]) :
+      ThumbMemory.wordView p.mem readable a = ThumbMemory.wordView mem readable a := by
+    apply ThumbPop.pop2Store_preserves_word _ _ _ _ _ _ _ hfirst hsecond _ (hother a h)
+    apply hframe
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h ⊢
+    exact h.imp id (fun h => h.imp id Or.inr)
+  have hScratch := (other (frame + 48) (by simp)).trans hs
+  have hScratch' := (preserve (frame + 48) (hframe _ (by simp))).trans hScratch
+  have hHeight := (preserve (frame + 36) (hframe _ (by simp))).trans
+    (ThumbPop.pop2Store_height mem base height (frame + 36) scratch.toNat readable ha hr hh hfirst hsecond)
+  have hCap := (preserve (frame + 32) (hframe _ (by simp))).trans ((other _ (by simp)).trans hc)
+  have hBase := (preserve (frame + 28) (hframe _ (by simp))).trans ((other _ (by simp)).trans hb)
+  have hn : (scratch + 32).toNat = scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt hfit
+  have hbody : stackBodyFromFrame mem readable frame = pushFromFrame computed readable frame scratch := by
+    simp only [stackBodyFromFrame, he, Bind.bind, Option.bind, ite_eq_right hp, hScratch, hn]
+    exact congrArg (fun o => o.bind (pushFromFrame computed readable frame)) hScratch'
+  rw [hbody, pushFromFrame_eq _ _ _ _ base p.height cap hHeight hCap (fun _ => hBase) hpush]
+  unfold stackBodyStore finishBody
+  change some (if cap ≤ p.height then _ else _) =
+    some (let result := if p.status ≠ 0 then p else
+      if cap ≤ p.height then ⟨4, p.height, computed⟩ else
+        ⟨0, p.height + 1, ThumbByteLoop.copy computed (ThumbPush.slotAddress base p.height).toNat scratch.toNat 32⟩
+      if result.status = 0 then saveHeight result (frame + 36).toNat else result)
+  simp only [ite_eq_right hp]
+  by_cases hcap : cap ≤ p.height
+  · rw [ite_eq_left hcap, ite_eq_left hcap]
+    rfl
+  · rw [ite_eq_right hcap, ite_eq_right hcap]
+    rfl
+
 end PicoEvm.ThumbAddMemory
