@@ -601,4 +601,27 @@ theorem CheckedBlock.prepend_jumpdest {last finish n} (m : evm_ref.Machine) (s :
   obtain ⟨p, hspec, href, hframe⟩ := jumpdest_agreement m s h hrun hpc hop hgas
   exact .advance h hpc href hspec (suffix p hframe)
 
+/-- Prepend either successful JUMPI branch to a checked suffix. The suffix
+starts at the actual next PC, so a taken jump may also go backward. -/
+theorem CheckedBlock.prepend_jumpi {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (hgas : EvmSpec.Gas.high ≤ s.gas)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (hcap : m.code.val.length + 32 ≤ Usize.max) (hsize : s.code.size ≤ 2^32)
+    (htable : s.jumpdests = EvmSpec.Bytecode.jumpdestTable s.code)
+    (hvalid : (decodeWord cond).toNat ≠ 0 → s.jumpdests.getD (decodeWord dest).toNat false = true)
+    (suffix : let s' := {s with
+        pc := if (decodeWord cond).toNat = 0 then s.pc + 1 else (decodeWord dest).toNat
+        stack := (pre.map decodeWord).toArray
+        gas := s.gas - EvmSpec.Gas.high}
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  have hj := jumpi_agreement m s h hrun hpc hop hgas pre cond dest hs hcap hsize htable
+  dsimp only at hj
+  rw [ite_eq_right (fun ⟨hc, ht⟩ => Bool.noConfusion ((hvalid hc).symm.trans ht))] at hj
+  obtain ⟨hspec, m', href, hframe, hstat⟩ := hj
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
 end PicoEvm.Guillotine
