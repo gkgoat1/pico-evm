@@ -100,4 +100,51 @@ theorem run_body_fetch (program : Slice U32) (g next : rv32.RvGuest) (ts rest : 
     UScalar.lt_equiv, hend, h, hs, ha, hdiv, hread, hstep,
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, hk]
 
+/-- From word index `i`, the extracted fetch loop executes exactly the
+remaining XOR words. The loop counter equals `i` throughout this run. -/
+theorem run_loop_xor_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (steps : Usize) (i : Nat) (hcap : program.val.length ≤ 10000)
+    (hi : i ≤ program.val.length) (hp : g.pc.val = 4 * i) (hs : steps.val = i)
+    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    rv32.RvGuest.run_loop g program ts steps = runSupplied g ts (program.val.drop i) := by
+  generalize hw : program.val.drop i = words
+  induction words generalizing g i steps with
+  | nil =>
+    have he : program.val.length ≤ i := List.drop_eq_nil_iff.mp hw
+    have hbody := run_body_eof program g ts steps hcap (by omega)
+    unfold rv32.RvGuest.run_loop
+    rw [Aeneas.Std.loop.eq_1]
+    dsimp only
+    rw [hbody, bind_ok]
+    rfl
+  | cons inst tail ih =>
+    have hhead : (program.val.drop i)[0]? = some inst := by rw [hw]; rfl
+    rw [List.getElem?_drop, Nat.add_zero] at hhead
+    have hb := (List.getElem?_eq_some_iff.mp hhead).1
+    have ht : program.val.drop (i + 1) = tail := by
+      rw [← List.drop_drop, hw]
+      rfl
+    obtain ⟨next, hstep, hnext, _⟩ := simulate_xor_lane g inst ts
+      (valid inst (List.mem_of_getElem? hhead))
+    obtain ⟨k, hk, hbody⟩ := run_body_fetch program g next ts ts steps i inst hcap hp (by omega) hhead hstep
+    have hpc : next.pc.val = 4 * (i + 1) := by
+      rw [hnext, U32.wrapping_add_val_eq, UScalar.size_def]
+      change (g.pc.val + 4) % 2^32 = _
+      rw [hp, Nat.mod_eq_of_lt (by omega)]
+      omega
+    have htail := ih next k (i + 1) (by omega) hpc (by omega) ht
+    conv_lhs => unfold rv32.RvGuest.run_loop
+    rw [Aeneas.Std.loop.eq_1]
+    dsimp only
+    rw [hbody, bind_ok, runSupplied, hstep, bind_ok]
+    exact htail
+
+/-- From PC zero, bounded XOR programs use the same steps as the supplied
+word runner, including the empty program and the exact budget boundary. -/
+theorem run_xor_eq (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (hcap : program.val.length ≤ 10000) (hp : g.pc.val = 0)
+    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    rv32.RvGuest.run g program ts = runSupplied g ts program.val := by
+  exact run_loop_xor_suffix program g ts 0#usize 0 hcap (Nat.zero_le _) hp rfl valid
+
 end MpcRef.Rv32Xor
