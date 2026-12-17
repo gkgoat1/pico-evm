@@ -100,12 +100,14 @@ theorem run_body_fetch (program : Slice U32) (g next : rv32.RvGuest) (ts rest : 
     UScalar.lt_equiv, hend, h, hs, ha, hdiv, hread, hstep,
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, hk]
 
-/-- From word index `i`, the extracted fetch loop executes exactly the
-remaining XOR words. The loop counter equals `i` throughout this run. -/
-theorem run_loop_xor_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+/-- The bounded fetch loop agrees with supplied execution when every word
+succeeds, advances by four, and leaves the triple slice untouched. -/
+theorem run_loop_linear_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
     (steps : Usize) (i : Nat) (hcap : program.val.length ≤ 10000)
     (hi : i ≤ program.val.length) (hp : g.pc.val = 4 * i) (hs : steps.val = i)
-    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    (step : ∀ state inst, inst ∈ program.val →
+      ∃ next, rv32.RvGuest.step state inst ts = ok (.Ok (), next, ts) ∧
+        next.pc = state.pc.wrapping_add 4#u32) :
     rv32.RvGuest.run_loop g program ts steps = runSupplied g ts (program.val.drop i) := by
   generalize hw : program.val.drop i = words
   induction words generalizing g i steps with
@@ -124,8 +126,7 @@ theorem run_loop_xor_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice
     have ht : program.val.drop (i + 1) = tail := by
       rw [← List.drop_drop, hw]
       rfl
-    obtain ⟨next, hstep, hnext, _⟩ := simulate_xor_lane g inst ts
-      (valid inst (List.mem_of_getElem? hhead))
+    obtain ⟨next, hstep, hnext⟩ := step g inst (List.mem_of_getElem? hhead)
     obtain ⟨k, hk, hbody⟩ := run_body_fetch program g next ts ts steps i inst hcap hp (by omega) hhead hstep
     have hpc : next.pc.val = 4 * (i + 1) := by
       rw [hnext, U32.wrapping_add_val_eq, UScalar.size_def]
@@ -139,6 +140,16 @@ theorem run_loop_xor_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice
     rw [hbody, bind_ok, runSupplied, hstep, bind_ok]
     exact htail
 
+theorem run_loop_xor_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (steps : Usize) (i : Nat) (hcap : program.val.length ≤ 10000)
+    (hi : i ≤ program.val.length) (hp : g.pc.val = 4 * i) (hs : steps.val = i)
+    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    rv32.RvGuest.run_loop g program ts steps = runSupplied g ts (program.val.drop i) := by
+  apply run_loop_linear_suffix program g ts steps i hcap hi hp hs
+  intro state inst hm
+  obtain ⟨next, hstep, hpc, _⟩ := simulate_xor_lane state inst ts (valid inst hm)
+  exact ⟨next, hstep, hpc⟩
+
 /-- From PC zero, bounded XOR programs use the same steps as the supplied
 word runner, including the empty program and the exact budget boundary. -/
 theorem run_xor_eq (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
@@ -147,7 +158,7 @@ theorem run_xor_eq (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
     rv32.RvGuest.run g program ts = runSupplied g ts program.val := by
   exact run_loop_xor_suffix program g ts 0#usize 0 hcap (Nat.zero_le _) hp rfl valid
 
-private theorem advancePC_val (pc : U32) (n : Nat) (hfit : pc.val + 4 * n < 2^32) :
+theorem advancePC_val (pc : U32) (n : Nat) (hfit : pc.val + 4 * n < 2^32) :
     (advancePC pc n).val = pc.val + 4 * n := by
   induction n generalizing pc with
   | zero => simp [advancePC]

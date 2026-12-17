@@ -12,3 +12,4 @@ import MpcRef.Verification.Rv32Xor
 import MpcRef.Verification.Rv32XorFetch
 import MpcRef.Verification.Rv32XorClear
 import MpcRef.Verification.Rv32Immediate
+import MpcRef.Verification.Rv32LocalLogic
