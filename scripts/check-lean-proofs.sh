@@ -79,7 +79,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.jumpiOrderedWithMap_underflow PicoEvm.ThumbJump.jumpiOrderedWithMap_fallthrough \
     PicoEvm.ThumbJump.jumpiOrderedWithMap_taken PicoEvm.ThumbJump.jumpiOrderedWithMap_next \
     PicoEvm.ThreadImage.walk_jumpdests PicoEvm.ThreadImage.walk_fetch \
-    PicoEvm.ThreadImage.mapWord_gap PicoEvm.ThreadImage.destination PicoEvm.ThreadImage.jumpi_next
+    PicoEvm.ThreadImage.mapWord_gap PicoEvm.ThreadImage.destination \
+    PicoEvm.ThreadImage.jumpi_next PicoEvm.ThreadImage.jumpi_next_of_bitmap
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

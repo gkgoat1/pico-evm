@@ -187,4 +187,36 @@ theorem jumpi_next (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → 
     target map entry (handler 0x5b) popped hpop hstatus hs htaken hvalid hmap hmapNonzero he hn
     (hsep entry he) ⟨aligned_of_read after readable entry (handler 0x5b) hw, ha⟩ hr hw htag⟩
 
+/-- A matching post-validation bitmap supplies the destination membership
+needed by the threaded image, without assuming it independently. -/
+theorem jumpi_next_of_bitmap (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (handler : UInt8 → BitVec 32) (cpu : ThumbStop.State)
+    (frame mapSlot next scratch target stream map len bitmap : BitVec 32) (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hstatus : popped.status = 0)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (htaken : ThumbJump.iszero popped.mem (scratch + 32).toNat 32 = 0)
+    (hvalid : ThumbJump.takeJumpFromFrame popped.mem readable frame scratch next = some ((0, target), after))
+    (hl : ThumbMemory.wordView popped.mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView popped.mem readable (frame + 40) = some bitmap)
+    (hSaveAligned : ThumbReturn.aligned (scratch + 224)) (hSaveReadable : readable (scratch + 224) = true)
+    (hSaveSep : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32) (hlen : len.toNat = code.size)
+    (hbitmap : ThumbJump.BitmapMatch after bitmap.toNat code)
+    (hi : Matches after readable code stream map handler)
+    (hmap : ThumbMemory.wordView after readable mapSlot = some map) (hmapNonzero : map ≠ 0)
+    (hsep : ∀ entry, ThumbMemory.wordView after readable (map + (target <<< 2)) = some entry →
+      entry ≠ frame + 84)
+    (ha : ThumbReturn.aligned (frame + 84)) (hr : readable (frame + 84) = true)
+    (htag : (handler 0x5b).getLsbD 0 = true) :
+    ∃ entry body, ThumbJump.jumpiOrderedWithMap mem readable frame mapSlot next = some ((0, entry), body) ∧
+      let view := ThumbMemory.wordView body.mem readable
+      view (frame + 84) = some target ∧
+      ∃ t, ThumbDispatch.threadedTail target ⟨cpu, frame, entry, view⟩ = some t ∧
+        t.cpu.pc = handler 0x5b &&& 0xfffffffe ∧ t.streamPC = entry + 4 ∧
+        t.mem (frame + 84) = some (target + 1) := by
+  obtain ⟨_, _, hd⟩ := ThumbJump.takeJumpFromFrame_valid popped.mem after readable frame scratch next
+    len bitmap target code hs hl hb hSaveAligned hSaveReadable hSaveSep hfit hlen hbitmap hvalid
+  exact jumpi_next mem after readable code handler cpu frame mapSlot next scratch target stream map popped
+    hpop hstatus hs htaken hvalid hd hi hmap hmapNonzero hsep ha hr htag
+
 end PicoEvm.ThreadImage

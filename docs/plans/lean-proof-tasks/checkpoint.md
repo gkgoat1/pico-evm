@@ -54,6 +54,8 @@ preserve a readable null map, its result and memory agree with the byte-mode bod
 threaded jump, the routed stream address and stored byte PC feed the checked `NEXT` tail. The theorem
 assumes entry after `evm_ensure_pc` and the bounds check. The projected image relation now supplies
 both the map entry and the resolved JUMPDEST handler, using the same PUSH-aware walk as the EVM scan.
+With a matching post-save bitmap, successful ordered validation establishes that the decoded target is
+an instruction-start JUMPDEST; the threaded theorem no longer assumes that fact separately.
 The runtime and AOT image producers, the path through `DONE` to `NEXT`, and helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
