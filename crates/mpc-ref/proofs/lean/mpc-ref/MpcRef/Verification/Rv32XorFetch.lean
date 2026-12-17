@@ -1,0 +1,103 @@
+import MpcRef.Verification.Rv32Xor
+
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open RustM
+open mpc_ref
+
+namespace MpcRef.Rv32Xor
+
+private theorem usize_bits : 2^32 ≤ 2^UScalarTy.Usize.numBits := by
+  change 2^32 ≤ 2^System.Platform.numBits
+  rcases System.Platform.numBits_eq with h | h
+  · rw [h]
+  · rw [h]
+    decide
+
+private theorem cast_pc (pc : U32) : (UScalar.cast .Usize pc).val = pc.val := by
+  rw [UScalar.cast_val_eq]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le pc.bv.isLt usize_bits)
+
+private def codeEnd (program : Slice U32) : Usize :=
+  usaturating_mul (Slice.len program) 4#usize
+
+private theorem codeEnd_val (program : Slice U32) (h : program.val.length ≤ 10000) :
+    (codeEnd program).val = 4 * program.val.length := by
+  have hm : program.val.length * 4 < 2^UScalarTy.Usize.numBits := by
+    have hf := usize_bits
+    omega
+  have hb : program.val.length * 4 ≤ UScalar.max .Usize := by
+    rw [UScalar.max]
+    omega
+  have h4 : (4#usize).val = 4 := by scalar_tac
+  unfold codeEnd usaturating_mul
+  change (BitVec.ofNat _ (min (UScalar.max .Usize) ((Slice.len program).val * (4#usize).val))).toNat = _
+  rw [Slice.len_val, h4, min_eq_right hb, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm]
+  omega
+
+private theorem steps_succ (steps : Usize) (h : steps.val < 10000) :
+    ∃ k : Usize, steps + 1#usize = ok k ∧ k.val = steps.val + 1 := by
+  have hspec := Usize.add_bv_spec (x := steps) (y := 1#usize) (by
+    rw [Usize.max]
+    have h1 : (1#usize).val = 1 := by scalar_tac
+    have hb : 2^32 ≤ 2^Usize.numBits := by rw [Usize.numBits]; exact usize_bits
+    rw [h1]
+    omega)
+  have heq := UScalar.add_equiv steps 1#usize
+  cases hm : (steps + 1#usize : RustM Usize).match with
+  | ok k =>
+    rw [hm] at heq
+    exact ⟨k, RustM.match.isOk.mp hm, heq.2.1⟩
+  | vis e k =>
+    rw [RustM.match.isVis.mp hm] at hspec
+    simp at hspec
+  | div =>
+    rw [hm] at heq
+    contradiction
+
+/-- EOF is checked before alignment or instruction fetch. -/
+theorem run_body_eof (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple) (steps : Usize)
+    (hcap : program.val.length ≤ 10000) (hp : 4 * program.val.length ≤ g.pc.val) :
+    rv32.RvGuest.run_loop.body program g ts steps = ok (ControlFlow.done (.Ok (), g, ts)) := by
+  have hend : (usaturating_mul (Slice.len program) 4#usize).val = 4 * program.val.length :=
+    codeEnd_val program hcap
+  have h : ¬ g.pc.val < 4 * program.val.length := Nat.not_lt_of_ge hp
+  simp [rv32.RvGuest.run_loop.body, core.slice.Slice.len, rust_primitives.slice.slice_length,
+    core.num.Usize.saturating_mul, rust_primitives.arithmetic.saturating_mul_usize, lift,
+    UScalar.lt_equiv, hend, h]
+
+/-- At an aligned in-bounds PC within the budget, a successful step on the
+indexed word is exactly the loop body's continuation. -/
+theorem run_body_fetch (program : Slice U32) (g next : rv32.RvGuest) (ts rest : Slice Triple)
+    (steps : Usize) (i : Nat) (inst : U32)
+    (hcap : program.val.length ≤ 10000) (hp : g.pc.val = 4 * i) (hs : steps.val < 10000)
+    (hi : program.val[i]? = some inst)
+    (hstep : rv32.RvGuest.step g inst ts = ok (.Ok (), next, rest)) :
+    ∃ k : Usize, k.val = steps.val + 1 ∧
+      rv32.RvGuest.run_loop.body program g ts steps = ok (ControlFlow.cont (next, rest, k)) := by
+  have hb := (List.getElem?_eq_some_iff.mp hi).1
+  have hend : (usaturating_mul (Slice.len program) 4#usize).val = 4 * program.val.length :=
+    codeEnd_val program hcap
+  have h : g.pc.val < 4 * program.val.length := by omega
+  have ha : g.pc &&& 3#u32 = 0#u32 := by
+    apply UScalar.eq_of_val_eq
+    change (g.pc.bv &&& 3).toNat = 0
+    rw [BitVec.toNat_and]
+    change g.pc.val &&& 3 = 0
+    rw [Nat.and_two_pow_sub_one_eq_mod g.pc.val 2, hp]
+    omega
+  obtain ⟨q, hdiv, hq⟩ := UScalar.div_spec g.pc (y := 4#u32) (by decide)
+  have hqi : (UScalar.cast .Usize q).val = i := by
+    rw [cast_pc, hq, hp]
+    change 4 * i / 4 = i
+    omega
+  have hread : Slice.index_usize program (UScalar.cast .Usize q) = ok inst := by
+    simp [Slice.index_usize, hqi, hi]
+  obtain ⟨k, hk, hkv⟩ := steps_succ steps hs
+  refine ⟨k, hkv, ?_⟩
+  simp [rv32.RvGuest.run_loop.body, core.slice.Slice.len, rust_primitives.slice.slice_length,
+    core.num.Usize.saturating_mul, rust_primitives.arithmetic.saturating_mul_usize, lift,
+    UScalar.lt_equiv, hend, h, hs, ha, hdiv, hread, hstep,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, hk]
+
+end MpcRef.Rv32Xor
