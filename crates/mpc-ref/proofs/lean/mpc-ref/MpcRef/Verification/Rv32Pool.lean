@@ -76,4 +76,22 @@ theorem take_end (pool : rv32.Pool) (hi : pool.i.val = pool.triples.val.length) 
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResultInfallibleE.from_residual,
     core.convert.From.Blanket.from]
 
+/-- The suffix returned by the guest starts at the number of used triples. -/
+theorem suffix_at (ts : Slice Triple) (i : Usize) (hi : i.val ≤ ts.val.length) :
+    ∃ rest : Slice Triple, rest.val = ts.val.drop i.val ∧
+      core.Slice.Insts.CoreOpsIndexIndex.index
+        (core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice Triple)
+        ts {start := i} = ok rest := by
+  let rest := Slice.from (ts.val.drop i.val) (by
+    rw [List.length_drop]
+    exact (Nat.sub_le ..).trans ts.property)
+  have ht : (ts.val.drop i.val).take (ts.val.length - i.val) = ts.val.drop i.val := by
+    rw [← List.length_drop]
+    simp
+  refine ⟨rest, Slice.from_val _ _, ?_⟩
+  simp [core.Slice.Insts.CoreOpsIndexIndex.index,
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
+    rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice,
+    hi, List.slice, ht, rest]
+
 end MpcRef.Rv32Pool

@@ -146,19 +146,22 @@ private theorem full_suffix (ts : Slice Triple) :
     core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
     rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice]
 
-/-- Commit a decoded register write that leaves the triple pool untouched. -/
-theorem step_write_no_triples (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
-    (zero out : Share) (hz : rv32.zero_share = ok zero)
+/-- Commit a decoded register write and return the slice at its pool cursor. -/
+theorem step_write_suffix (g : rv32.RvGuest) (inst : U32) (ts rest : Slice Triple)
+    (zero out : Share) (used : rv32.Pool) (hz : rv32.zero_share = ok zero)
+    (hsuffix : core.Slice.Insts.CoreOpsIndexIndex.index
+      (core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice Triple)
+      ts {start := used.i} = ok rest)
     (hdec : let before := {g with regs := g.regs.set 0#usize zero}
       let pool : rv32.Pool := {triples := ts, i := 0#usize}
       rv32.RvGuest.decode before inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
-        (g.pc.wrapping_add 4#u32)), pool)) :
+        (g.pc.wrapping_add 4#u32)), used)) :
     let before := {g with regs := g.regs.set 0#usize zero}
     let rd := regField inst 7
     let regs := if rd = 0#usize then before.regs else before.regs.set rd out
     rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
       regs := regs.set 0#usize zero
-      pc := g.pc.wrapping_add 4#u32 }, ts) := by
+      pc := g.pc.wrapping_add 4#u32 }, rest) := by
   let before := {g with regs := g.regs.set 0#usize zero}
   let pool : rv32.Pool := {triples := ts, i := 0#usize}
   change rv32.RvGuest.decode before inst pool = _ at hdec
@@ -171,8 +174,23 @@ theorem step_write_no_triples (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple
   unfold rv32.RvGuest.step
   simp [hz, hinit, rv32.Pool.new, hdec, before, pool,
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
-    hcommit, rv32.Pool.used, full_suffix, hfinal]
+    hcommit, rv32.Pool.used, hsuffix, hfinal]
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Specialization to a decoded write that consumes no triples. -/
+theorem step_write_no_triples (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero out : Share) (hz : rv32.zero_share = ok zero)
+    (hdec : let before := {g with regs := g.regs.set 0#usize zero}
+      let pool : rv32.Pool := {triples := ts, i := 0#usize}
+      rv32.RvGuest.decode before inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
+        (g.pc.wrapping_add 4#u32)), pool)) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let rd := regField inst 7
+    let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+    rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+      regs := regs.set 0#usize zero
+      pc := g.pc.wrapping_add 4#u32 }, ts) :=
+  step_write_suffix g inst ts ts zero out ⟨ts, 0#usize⟩ hz (full_suffix ts) hdec
 
 private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst)
     (zero out : Share) (hz : rv32.zero_share = ok zero)
