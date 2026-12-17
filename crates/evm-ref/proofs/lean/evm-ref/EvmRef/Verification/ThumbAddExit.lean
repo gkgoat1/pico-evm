@@ -156,4 +156,76 @@ theorem haltFromFrame_returns (mem : ThumbByteLoop.Memory) (readable : Word → 
   rw [ThumbMemory.wordView_storeWord _ _ _ _ ha.1 hread]
   exact ThumbReturn.haltReturn_correct _ frame (sp + 8) view saved old hwrite ha hs hne hreturn
 
+/-- A word read disjoint from the singleton copy and frame height store. -/
+def OutsideShortWrites (frame scratch addr : Word) : Prop :=
+  (addr.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ addr.toNat) ∧
+  (addr.toNat + 4 ≤ (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ addr.toNat)
+
+open Aeneas.Std RustM in
+/-- From short-stack entry, the modeled return restores the caller and reports
+status 3. Rust returns `Underflow` at the original opcode with an empty stack.
+Only the singleton's copy and height store precede the final status store. -/
+theorem haltFromFrame_short (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame base height scratch : Word) (cpu : ThumbStop.State)
+    (sp succLiteral haltLiteral halt : Word) (saved : ThumbReturn.Saved) (fn savedLR old : Word)
+    (hheight : height.toNat = m.stack.val.length) (hshort : m.stack.val.length < 2)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : height ≠ 0 → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hscratch : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (haHeight : aligned (frame + 36)) (hrHeight : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hsep : ∀ a ∈ [frame + 28, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ a.toNat)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hsp : aligned sp) (hf : ThumbMemory.wordView mem readable sp = some fn)
+    (hpop : ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView mem readable haltLiteral = some halt) (htag : halt.getLsbD 0 = true)
+    (hwrite : ThumbMemory.wordView mem readable (frame + 80) = some old)
+    (hread : readable (frame + 80) = true) (ha : aligned (frame + 80) ∧ aligned (sp + 8))
+    (hs : ThumbReturn.stackMatch (ThumbMemory.wordView mem readable) (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true)
+    (hkeep : ∀ a ∈ [sp, sp + 4, haltLiteral, frame + 80], OutsideShortWrites frame scratch a)
+    (hskeep : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word), OutsideShortWrites frame scratch (sp + 8 + i)) :
+    let after := if height = 0 then mem else ThumbMemory.storeWord
+      (ThumbByteLoop.copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0
+    (∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.pc = m.pc ∧ m'.stack.val = []) ∧
+    haltFromFrame mem readable frame cpu sp succLiteral haltLiteral = some {
+      status := 3
+      pc := saved.lr &&& 0xfffffffe
+      sp := sp + 8 + 24
+      r4 := saved.r4
+      r5 := saved.r5
+      r6 := saved.r6
+      r7 := saved.r7
+      memory := ThumbMemory.wordView (ThumbMemory.storeWord after (frame + 80).toNat 3) readable } := by
+  let after := if height = 0 then mem else ThumbMemory.storeWord
+    (ThumbByteLoop.copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0
+  have keep (a : Word) (h : OutsideShortWrites frame scratch a) :
+      ThumbMemory.wordView after readable a = ThumbMemory.wordView mem readable a := by
+    obtain ⟨hscratch, hheight⟩ := h
+    by_cases hz : height = 0
+    · simp only [after, ite_eq_left hz]
+    · apply ThumbMemory.wordView_congr
+      intro i hi
+      rw [show after = ThumbMemory.storeWord (ThumbByteLoop.copy mem scratch.toNat base.toNat 32)
+        (frame + 36).toNat 0 by simp only [after, ite_eq_right hz]]
+      rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
+      exact ThumbByteLoop.copy_outside _ _ _ _ _ (by omega)
+  have hs' : ThumbReturn.stackMatch (ThumbMemory.wordView after readable) (sp + 8) saved := by
+    unfold ThumbReturn.stackMatch at hs ⊢
+    rwa [keep _ (hskeep 4 (by simp)), keep _ (hskeep 8 (by simp)), keep _ (hskeep 12 (by simp)),
+      keep _ (hskeep 16 (by simp)), keep _ (hskeep 20 (by simp))]
+  have hbody := ThumbAddMemory.stackBodyFromFrame_short mem readable frame base height scratch
+    hh hb hscratch haHeight hrHeight hfit hsep hfirst (hheight ▸ hshort)
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_two_pop_underflow m hrun hpc (.inl hop) hshort
+  refine ⟨⟨_, hstep, rfl, hstk⟩, ?_⟩
+  exact haltFromFrame_returns mem readable frame cpu sp succLiteral haltLiteral halt
+    ⟨3, 0, after⟩ saved fn savedLR old hbody (show (3 : Word) ≠ 0 by decide) hsp
+    ((keep _ (hkeep _ (by simp))).trans hf) ((keep _ (hkeep _ (by simp))).trans hpop)
+    ((keep _ (hkeep _ (by simp))).trans hlit) htag ((keep _ (hkeep _ (by simp))).trans hwrite)
+    hread ha hs' hne hreturn
+
 end PicoEvm.ThumbAddExit
