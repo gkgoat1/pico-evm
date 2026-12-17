@@ -141,4 +141,43 @@ example : (threadedTail 7 {
     mem := fun a => if a = 0x20000054 then some 7
       else if a = 0x30000000 then some 0x500 else none }) = none := by decide
 
+inductive NextOutcome where
+  | dispatch (state : ThreadState)
+  | eof (state : ThreadState)
+
+/-- Project `evm_next` with resolved counter and paging globals. The
+nonpaged `evm_ensure_pc` return does not alter memory. A nonzero paging
+flag is outside this model; EOF stops at the implicit STOP cutpoint. -/
+def nonpagedNext (counter paged : Word) (s : ThreadState) : Option NextOutcome := do
+  if ¬ aligned counter then none else
+    let count ← s.mem counter
+    let s := {s with mem := writeWord s.mem counter (count + 1)}
+    let _ ← s.mem (s.frame + 84)
+    let flag ← s.mem paged
+    if flag ≠ 0 then none else
+      let len ← s.mem (s.frame + 4)
+      let pc ← s.mem (s.frame + 84)
+      if pc.toNat < len.toNat then
+        (threadedTail pc s).map NextOutcome.dispatch
+      else some (.eof s)
+
+/-- The counter write precedes the bounds check. On EOF the stream need
+not be readable. In bounds, control and memory pass to the same NEXT tail. -/
+theorem nonpagedNext_eq (counter paged count len pc : Word) (s : ThreadState)
+    (ha : aligned counter) (hc : s.mem counter = some count)
+    (hpaged : s.mem paged = some 0) (hlen : s.mem (s.frame + 4) = some len)
+    (hpc : s.mem (s.frame + 84) = some pc)
+    (hsep : ∀ a ∈ [paged, s.frame + 4, s.frame + 84], a ≠ counter) :
+    nonpagedNext counter paged s =
+      let after := {s with mem := writeWord s.mem counter (count + 1)}
+      if pc.toNat < len.toNat then (threadedTail pc after).map NextOutcome.dispatch
+      else some (.eof after) := by
+  unfold nonpagedNext
+  rw [ite_eq_right (not_not_intro ha), hc]
+  simp only [Bind.bind, Option.bind, writeWord,
+    ite_eq_right (hsep _ (by simp : s.frame + 84 ∈ [paged, s.frame + 4, s.frame + 84])),
+    ite_eq_right (hsep _ (by simp : s.frame + 4 ∈ [paged, s.frame + 4, s.frame + 84])),
+    ite_eq_right (hsep _ (by simp : paged ∈ [paged, s.frame + 4, s.frame + 84])),
+    hpc, hpaged, hlen, ne_eq, not_true_eq_false, ite_false]
+
 end PicoEvm.ThumbDispatch

@@ -412,28 +412,38 @@ if [ "$dispatch" != "$expected_dispatch" ]; then
     exit 1
 fi
 
-# Match only the final five instructions; the bounds check is a precondition.
-threaded=$(awk '
-    /^evm_next:$/ { labels++; active = 1; next }
-    active && /^[[:space:]]*\.ltorg[[:space:]]*$/ { active = 0; ends++; next }
-    active {
-        sub(/@.*/, ""); gsub(/[[:space:]]/, "");
-        if (length($0)) inst[++n] = $0
-    }
-    END {
-        if (labels != 1 || ends != 1 || n < 5) exit 1
-        for (i = n - 4; i <= n; i++) print inst[i]
-    }
-' crates/evm-fw/asm/evm.S)
-expected_threaded='ldrr0,[r7]
+check_block 'evm_next:' '    .ltorg' 'ldrr0,=evm_threads
+ldrr1,[r0]
+addsr1,#1
+strr1,[r0]
+ldrr0,[r4,#84]
+blevm_ensure_pc
+ldrr0,[r4,#4]
+ldrr1,[r4,#84]
+cmpr1,r0
+bhsevm_implicit_stop
+ldrr0,[r7]
 addsr7,#4
 addsr1,#1
 strr1,[r4,#84]
 bxr0'
-if [ "$threaded" != "$expected_threaded" ]; then
-    echo 'Threaded dispatch tail differs from the proved mnemonic sequence.' >&2
-    exit 1
-fi
+check_block 'FN evm_ensure_pc' '    .ltorg' 'ldrr1,=evm_paged
+ldrr1,[r1]
+cmpr1,#0
+beq9f
+push{lr}
+subsp,#12
+strr0,[sp,#8]
+ldrr0,[r5,#28]
+movsr1,#1
+ldrr2,[sp,#8]
+movsr3,#33
+blevm_on_page
+ldrr6,[r4]
+addsp,#12
+pop{pc}
+9:
+bxlr'
 
 awk '
     /^evm_op_table:$/ { tables++; active = 1; next }
