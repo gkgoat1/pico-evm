@@ -320,6 +320,107 @@ theorem execute_xor_state (s : State) (rs2 rs1 rd : BitVec 5) (a b : BitVec 32)
     read_rule s rs2 b hb, write_rule]
   rfl
 
+private abbrev Guest := mpc_ref.rv32.RvGuest
+private abbrev Regs := Aeneas.Std.Array mpc_ref.Share 32#usize
+
+private def opened (r : mpc_ref.Share) : BitVec 32 :=
+  (RegisterLogic.lowWord r.device ^^^ RegisterLogic.lowWord r.server).bv
+
+private def raw (rs : Regs) (i : BitVec 5) : mpc_ref.Share :=
+  rs.val[i.toNat]'(by simpa using i.isLt)
+
+/-- Architectural x0 is independent of the backing Rust array slot. -/
+def RegMatch (g : Guest) (s : State) : Prop :=
+  ∀ i : BitVec 5, value s i = some (if i = 0 then 0 else opened (raw g.regs i))
+
+private theorem raw_set (rs : Regs) (d : Usize) (out : mpc_ref.Share) (i : BitVec 5) :
+    raw (rs.set d out) i = if d.val = i.toNat then out else raw rs i := by
+  unfold raw
+  simp only [Aeneas.Std.Array.set_val_eq]
+  split
+  · rename_i h
+    simp [h]
+  · rename_i h
+    exact List.getElem_set_ne h _
+
+private theorem normalized_read (g : Guest) (s : State) (hs : RegMatch g s)
+    (zero : mpc_ref.Share) (hz : opened zero = 0)
+    (inst : U32) (k : Nat) (i : BitVec 5) (hi : (Rv32Xor.regField inst k).val = i.toNat)
+    (a : U32)
+    (ha : mpc_ref.rv32.clear_u32
+      (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst k) = ok a) :
+    value s i = some a.bv := by
+  rw [RegisterLogic.clear_u32_correct] at ha
+  have hop := congrArg U32.bv (RustM.ok_injective ha)
+  have hr : Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst k =
+      raw (g.regs.set 0#usize zero) i := by
+    unfold Rv32Xor.readField raw
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem, ← List.getElem?_eq_getElem, hi]
+  change opened (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst k) = a.bv at hop
+  rw [hr, raw_set] at hop
+  rw [hs i, ← hop]
+  by_cases h : i = 0
+  · subst i
+    simp [hz]
+  · have hn : i.toNat ≠ 0 := fun he => h (BitVec.eq_of_toNat_eq he)
+    change i ≠ 0#5 at h
+    simp [h, hn]
+
+/-- Starting from matching register files, the extracted XOR step and
+Sail's sequential XOR clause produce matching integer registers. Rust
+advances its PC by four; Sail's outer retirement step is not modeled here. -/
+theorem step_xor_registers (g : Guest) (s : State) (hs : RegMatch g s) (inst : U32)
+    (ts : Slice mpc_ref.Triple) (h : Rv32Xor.IsXor inst) :
+    ∃ g' s',
+      mpc_ref.rv32.RvGuest.step g inst ts = ok (.Ok (), g', ts) ∧
+      interpretSailEffects (execute_RTYPE
+        (.Regidx (Sail.BitVec.extractLsb inst.bv 24 20))
+        (.Regidx (Sail.BitVec.extractLsb inst.bv 19 15))
+        (.Regidx (Sail.BitVec.extractLsb inst.bv 11 7)) .XOR) s = .ok RETIRE_SUCCESS s' ∧
+      RegMatch g' s' ∧ g'.pc = g.pc.wrapping_add 4#u32 := by
+  obtain ⟨zero, hz, hzero⟩ := ShareEncoding.from_u32_shares_open 0#u32 0#u32
+  have hinit : mpc_ref.rv32.zero_share = ok zero := by simpa [mpc_ref.rv32.zero_share] using hz
+  rw [RegisterLogic.clear_u32_correct] at hzero
+  have hzero' : opened zero = 0 := congrArg U32.bv (RustM.ok_injective hzero)
+  obtain ⟨out, a, b, ha, hb, ho, hstep⟩ := Rv32Xor.step_xor g inst ts h zero hinit
+  let d : BitVec 5 := Sail.BitVec.extractLsb inst.bv 11 7
+  let rd := Rv32Xor.regField inst 7
+  have hd : rd.val = d.toNat := reg_field_agrees inst 7
+  have h1 := normalized_read g s hs zero hzero' inst 15 _ (reg_field_agrees inst 15) a ha
+  have h2 := normalized_read g s hs zero hzero' inst 20 _ (reg_field_agrees inst 20) b hb
+  refine ⟨_, put s d.toFin (a.bv ^^^ b.bv), hstep,
+    execute_xor_state s _ _ d a.bv b.bv h1 h2, ?_, rfl⟩
+  intro i
+  change value (put s d.toFin (a.bv ^^^ b.bv)) i = some (if i = 0 then 0 else
+    opened (raw ((if rd = 0#usize then g.regs.set 0#usize zero
+      else (g.regs.set 0#usize zero).set rd out).set 0#usize zero) i))
+  rw [value_put]
+  by_cases hi : i = 0
+  · subst i
+    simp [value]
+  have hin : (0#usize).val ≠ i.toNat := fun he => hi (BitVec.eq_of_toNat_eq he.symm)
+  rw [ite_eq_right hi, raw_set, ite_eq_right hin]
+  by_cases hr : rd = 0#usize
+  · have hd0 : d = 0 := BitVec.eq_of_toNat_eq (by rw [← hd, hr]; rfl)
+    rw [ite_eq_left hr, raw_set, ite_eq_right hin, hd0, hs i, ite_eq_right hi]
+    simp
+  · have hn : d ≠ 0#5 := by
+      intro he
+      apply hr
+      apply UScalar.eq_of_val_eq
+      rw [hd, he]
+      rfl
+    rw [ite_eq_right hr, raw_set, hd]
+    rw [RegisterLogic.clear_u32_correct] at ho
+    have hout : opened out = a.bv ^^^ b.bv := congrArg U32.bv (RustM.ok_injective ho)
+    by_cases he : d = i
+    · subst i
+      simp [hn, hout]
+    · have hn' : d.toNat ≠ i.toNat := fun he' => he (BitVec.eq_of_toNat_eq he')
+      rw [ite_eq_right hn', raw_set, ite_eq_right hin, hs i, ite_eq_right hi]
+      simp [he]
+
 end MpcRef.SailXor
 
 open Lean in
@@ -327,7 +428,8 @@ run_cmd do
   for theoremName in [``MpcRef.SailXor.execute_xor, ``MpcRef.SailXor.execute_xor_agrees,
       ``MpcRef.SailXor.decode_xor, ``MpcRef.SailXor.reg_field_agrees,
       ``MpcRef.SailXor.decoded_xor_agrees, ``MpcRef.SailXor.read_rule,
-      ``MpcRef.SailXor.write_rule, ``MpcRef.SailXor.value_put, ``MpcRef.SailXor.execute_xor_state] do
+      ``MpcRef.SailXor.write_rule, ``MpcRef.SailXor.value_put, ``MpcRef.SailXor.execute_xor_state,
+      ``MpcRef.SailXor.step_xor_registers] do
     for axiomName in ← collectAxioms theoremName do
       -- The full decoder includes experimental encodings. Even for XOR,
       -- its syntactic footprint includes this upstream platform query.

@@ -200,7 +200,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
-  adds one upstream platform query to its audit. A standalone hart configuration and guest-state refinement are open.
+  adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register
+  relation with sequential Sail. Fetch, PC retirement, and the remaining instructions are open.
 - Phases 5–7: Byte dispatch through STOP return, the byte-mode EOF return, and threaded NEXT through JUMPDEST
   are checked from explicit cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
   checked steps through STOP; the full firmware theorem is open.
