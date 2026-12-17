@@ -384,6 +384,41 @@ theorem isDest_success_iff (mem : ThumbByteLoop.Memory) (base : Nat) (len target
       simpa only [JumpScan.table_agrees, decide_eq_false_iff_not] using hlookup
     simp [h, hn]
 
+/-- Successful ordered validation returns the decoded target and the target
+save. If the bitmap still matches after the save, the target is an EVM
+instruction-start JUMPDEST. -/
+theorem takeJumpFromFrame_valid (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame scratch next len bitmap target : BitVec 32) (code : EvmSpec.Code)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (hl : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView mem readable (frame + 40) = some bitmap)
+    (ha : ThumbReturn.aligned (scratch + 224)) (hr : readable (scratch + 224) = true)
+    (hne : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32) (hlen : len.toNat = code.size)
+    (hbitmap : BitmapMatch after bitmap.toNat code)
+    (hvalid : takeJumpFromFrame mem readable frame scratch next = some ((0, target), after)) :
+    fitU32 mem scratch.toNat = (true, target) ∧
+      after = ThumbMemory.storeWord mem (scratch.toNat + 224) target ∧
+      target.toNat ∈ EvmSpec.Bytecode.validJumpdests code := by
+  rw [takeJumpFromFrame_eq mem readable frame scratch next len bitmap hs hl hb ha hr hne hfit] at hvalid
+  rcases he : fitU32 mem scratch.toNat with ⟨fits, decoded⟩
+  rw [he] at hvalid
+  cases fits with
+  | false => simp at hvalid
+  | true =>
+    let saved := ThumbMemory.storeWord mem (scratch.toNat + 224) decoded
+    let status := isDest saved bitmap.toNat len decoded
+    change some ((status, if status = 0 then decoded else next), saved) = some ((0, target), after) at hvalid
+    have hp := Option.some.inj hvalid
+    have hz : status = 0 := congrArg (fun r => r.1.1) hp
+    have hd : decoded = target := by
+      have h := congrArg (fun r => r.1.2) hp
+      change (if status = 0 then decoded else next) = target at h
+      simpa only [ite_eq_left hz] using h
+    have hm : saved = after := congrArg Prod.snd hp
+    subst target after
+    exact ⟨rfl, rfl, (isDest_success_iff saved bitmap.toNat len decoded code hlen hbitmap).mp hz⟩
+
 /-- Under the bitmap relation, the modeled Thumb helper returns zero exactly
 when the extracted Rust validator accepts the same address. -/
 theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32)
