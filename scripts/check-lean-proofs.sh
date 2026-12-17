@@ -104,7 +104,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32Xor.simulateXorLane_length MpcRef.Rv32Xor.run_supplied_xor_total \
     MpcRef.Rv32Xor.run_supplied_xor_views MpcRef.Rv32Xor.run_supplied_xor_same_view \
     MpcRef.Rv32Xor.run_body_eof MpcRef.Rv32Xor.run_body_fetch \
-    MpcRef.Rv32Xor.LinearTrace.supplied MpcRef.Rv32Xor.LinearTrace.pc_eq \
+    MpcRef.Rv32Xor.LinearTrace.supplied MpcRef.Rv32Xor.LinearTrace.pc_eq MpcRef.Rv32Xor.LinearTrace.fetched \
     MpcRef.Rv32Xor.run_loop_xor_suffix MpcRef.Rv32Xor.run_xor_eq MpcRef.Rv32Xor.run_xor_views \
     MpcRef.Rv32Xor.clear_binary_writeback MpcRef.Rv32Xor.step_xor_clear MpcRef.Rv32Xor.run_supplied_xor_clear \
     MpcRef.Rv32Xor.run_xor_clear_and_views \

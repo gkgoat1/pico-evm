@@ -122,6 +122,40 @@ theorem LinearTrace.pc_eq {g after : rv32.RvGuest} {ts rest : Slice Triple}
   | nil => rfl
   | cons _ pc _ ih => rw [ih, pc]; rfl
 
+/-- The extracted loop follows a successful linear trace, passing the returned slice to the next step. -/
+theorem LinearTrace.fetched (program : Slice U32) (steps : Usize) (i : Nat)
+    (hcap : program.val.length ≤ 10000) {g after : rv32.RvGuest} {ts rest : Slice Triple}
+    {words : List U32} (trace : LinearTrace g ts words after rest)
+    (hw : program.val.drop i = words) (hp : g.pc.val = 4 * i) (hs : steps.val = i) :
+    rv32.RvGuest.run_loop g program ts steps = ok (.Ok (), after, rest) := by
+  induction trace generalizing steps i with
+  | nil g ts =>
+    have he := List.drop_eq_nil_iff.mp hw
+    have hbody := run_body_eof program g ts steps hcap (by omega)
+    unfold rv32.RvGuest.run_loop
+    rw [Aeneas.Std.loop.eq_1]
+    dsimp only
+    rw [hbody, bind_ok]
+  | @cons g next after ts mid rest inst tail hstep hnext _ ih =>
+    have hhead : (program.val.drop i)[0]? = some inst := by rw [hw]; rfl
+    rw [List.getElem?_drop, Nat.add_zero] at hhead
+    have hb := (List.getElem?_eq_some_iff.mp hhead).1
+    have ht : program.val.drop (i + 1) = tail := by
+      rw [← List.drop_drop, hw]
+      rfl
+    obtain ⟨k, hk, hbody⟩ := run_body_fetch program g next ts mid steps i inst hcap hp
+      (by omega) hhead hstep
+    have hpc : next.pc.val = 4 * (i + 1) := by
+      rw [hnext, U32.wrapping_add_val_eq, UScalar.size_def]
+      change (g.pc.val + 4) % 2^32 = _
+      rw [hp, Nat.mod_eq_of_lt (by omega)]
+      omega
+    conv_lhs => unfold rv32.RvGuest.run_loop
+    rw [Aeneas.Std.loop.eq_1]
+    dsimp only
+    rw [hbody, bind_ok]
+    exact ih k (i + 1) ht hpc (by omega)
+
 /-- The bounded fetch loop agrees with supplied execution when every word
 succeeds, advances by four, and leaves the triple slice untouched. -/
 theorem run_loop_linear_suffix (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
