@@ -331,4 +331,50 @@ theorem lowMem_reference (mem : Memory) (prod dst a b : Nat) (x y : AddReference
   rw [lowMem_correct mem prod dst a b ha hb hd, hx, hy]
   exact hw.symm
 
+private theorem value_injective (xs ys : List (BitVec 8)) (hlen : xs.length = ys.length)
+    (h : ThumbAdd.value xs = ThumbAdd.value ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => simpa using hlen
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at hlen
+    | cons y ys =>
+      have hx := x.isLt
+      have hy := y.isLt
+      simp only [ThumbAdd.value] at h
+      have he : x.toNat = y.toNat := by omega
+      rw [BitVec.eq_of_toNat_eq he]
+      congr 1
+      exact ih ys (by simpa using hlen) (by omega)
+
+/-- Equal decoded 32-byte words have equal big-endian byte lists. -/
+theorem decoded_bytes_eq (xs ys : List (BitVec 8)) (hx : xs.length = 32) (hy : ys.length = 32)
+    (h : (BitVec.fromBEBytes xs).setWidth 256 = (BitVec.fromBEBytes ys).setWidth 256) :
+    xs = ys := by
+  have hv := congrArg BitVec.toNat h
+  simp only [BitVec.toNat_setWidth, BitVec.fromBEBytes, BitVec.toNat_cast,
+    AddReference.fromLEBytes_value] at hv
+  have hxs : ThumbAdd.value xs.reverse < 2^256 := by
+    change ThumbAdd.value xs.reverse < 256^32
+    simpa only [List.length_reverse, hx] using ThumbMul.value_lt xs.reverse
+  have hys : ThumbAdd.value ys.reverse < 2^256 := by
+    change ThumbAdd.value ys.reverse < 256^32
+    simpa only [List.length_reverse, hy] using ThumbMul.value_lt ys.reverse
+  rw [Nat.mod_eq_of_lt hxs, Nat.mod_eq_of_lt hys] at hv
+  have he := value_injective xs.reverse ys.reverse (by simp [hx, hy]) hv
+  simpa only [List.reverse_reverse] using congrArg List.reverse he
+
+/-- A successful Rust MUL and the projected Thumb helper agree byte-for-byte. -/
+theorem lowMem_reference_bytes (mem : Memory) (prod dst a b : Nat) (x y out : AddReference.WordBytes)
+    (hx : readBytes mem a 32 = AddReference.bytes x)
+    (hy : readBytes mem b 32 = AddReference.bytes y)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b)
+    (hd : dst + 32 ≤ prod ∨ prod + 64 ≤ dst)
+    (hr : evm_ref.wrapping_mul x y = Aeneas.Std.RustM.ok out) :
+    readBytes (lowMem mem prod dst a b) dst 32 = AddReference.bytes out := by
+  obtain ⟨w, he, hw⟩ := lowMem_reference mem prod dst a b x y hx hy ha hb hd
+  have e := Aeneas.Std.RustM.ok_injective (he.symm.trans hr)
+  subst out
+  exact decoded_bytes_eq _ _ (readBytes_length ..) (by simp [AddReference.bytes]) hw
+
 end PicoEvm.ThumbMulMemory
