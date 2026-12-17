@@ -432,4 +432,49 @@ theorem private_step_replay (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
       exact congrArg (List.set _ _) hout
   · simpa only [replayPrivateOutgoing, hbefore, readLane, Rv32Xor.laneRead] using hsend i
 
+/-- For fixed masked operands, the incoming view is a bijective change
+of coordinates on the ideal dealer's independent samples. -/
+def incomingEquiv (right : Bool) (x y : Share) : Samples ≃ Incoming where
+  toFun coins i := IdealDealer.viewEquiv right (inputs (!right) x y i) (coins i)
+  invFun v i := (IdealDealer.viewEquiv right (inputs (!right) x y i)).symm (v i)
+  left_inv coins := by
+    funext i
+    exact (IdealDealer.viewEquiv right (inputs (!right) x y i)).symm_apply_apply (coins i)
+  right_inv v := by
+    funext i
+    exact (IdealDealer.viewEquiv right (inputs (!right) x y i)).apply_symm_apply (v i)
+
+theorem incomingEquiv_apply (right : Bool) (x y : Share) (coins : Samples) :
+    incomingEquiv right x y coins = incoming right x y (encodeTriple coins) := by
+  funext i
+  exact (IdealDealer.viewEquiv_apply right (inputs (!right) x y i) (coins i)).trans
+    (DealerBytes.incoming_matches right x y coins i).symm
+
+/-- On a fixed private path the observer can sample the incoming view directly,
+then replay the register update and outgoing messages using only local state.
+The bijection is on a single fresh sample, with the entry state held fixed. -/
+theorem private_step_sampling (right : Bool) (g : rv32.RvGuest) (inst : U32) (zero : Share)
+    (hi : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero) (hp : PrivateMatches g zero inst) :
+    ∃ x y, rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 15) = ok x ∧
+      rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 20) = ok y ∧
+      ∃ e : Samples ≃ Incoming,
+        (∀ coins, e coins = incoming right x y (encodeTriple coins)) ∧
+        ∀ (coins : Samples) (ts : Slice Triple), ts.val[0]? = some (encodeTriple coins) →
+          ∃ after rest, rv32.RvGuest.step g inst ts = ok (.Ok (), after, rest) ∧
+            after.pc = g.pc.wrapping_add 4#u32 ∧ rest.val = ts.val.drop 1 ∧
+            let rs := Rv32Xor.laneRegisters right g
+            Rv32Xor.laneRegisters right after = replayPrivate right inst rs (e coins) ∧
+            ∀ i, (messages right x y coins i).2 = replayPrivateOutgoing inst rs (e coins) i := by
+  obtain ⟨x, hx, _⟩ := Rv32Mask.mask_low32_lanes (Rv32Xor.readField (normalize g zero) inst 15)
+  obtain ⟨y, hy, _⟩ := Rv32Mask.mask_low32_lanes (Rv32Xor.readField (normalize g zero) inst 20)
+  refine ⟨x, y, hx, hy, incomingEquiv right x y, incomingEquiv_apply right x y, ?_⟩
+  intro coins ts hr
+  obtain ⟨x', y', after, rest, hx', hy', hs, hpc, hrest, hview⟩ :=
+    private_step_replay g inst ts zero coins hi hz hp hr
+  have ex : x' = x := RustM.ok_injective (hx'.symm.trans hx)
+  have ey : y' = y := RustM.ok_injective (hy'.symm.trans hy)
+  subst x' y'
+  refine ⟨after, rest, hs, hpc, hrest, ?_⟩
+  simpa only [incomingEquiv_apply] using hview right
+
 end MpcRef.Rv32AndView
