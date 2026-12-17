@@ -86,4 +86,24 @@ theorem mask_low32_bytes (s : Share) :
   refine ⟨out, he, fun j => ?_⟩
   simpa using hb j
 
+private theorem lowWord_congr (a b : Array U8 32#usize)
+    (h : ∀ j : Nat, 28 ≤ j → a.val[j]? = b.val[j]?) :
+    RegisterLogic.lowWord a = RegisterLogic.lowWord b := by
+  unfold RegisterLogic.lowWord
+  simp only [List.getElem!_eq_getElem?_getD, h 28 (by decide), h 29 (by decide),
+    h 30 (by decide), h 31 (by decide)]
+
+/-- Clearing the upper bytes preserves each lane's low word, hence also
+preserves the reconstructed RV32 value. -/
+theorem mask_low32_open (s : Share) :
+    ∃ out, rv32.mask_low32 s = ok out ∧
+      rv32.low32_pair out = rv32.low32_pair s ∧ rv32.clear_u32 out = rv32.clear_u32 s := by
+  obtain ⟨out, he, hb⟩ := mask_low32_bytes s
+  have hd := lowWord_congr out.device s.device (fun j hj =>
+    (hb j).1.trans (ite_eq_right (Nat.not_lt_of_ge hj)))
+  have hs := lowWord_congr out.server s.server (fun j hj =>
+    (hb j).2.trans (ite_eq_right (Nat.not_lt_of_ge hj)))
+  exact ⟨out, he, by simp only [RegisterLogic.low32_pair_correct, hd, hs],
+    by simp only [RegisterLogic.clear_u32_correct, hd, hs]⟩
+
 end MpcRef.Rv32Mask
