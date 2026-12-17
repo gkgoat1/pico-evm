@@ -252,15 +252,26 @@ def laneRegisters (server : Bool) (g : rv32.RvGuest) : LaneRegisters :=
 
 def zeroLane : Array U8 32#usize := Array.make 32#usize (List.replicate 32 (0#u8))
 
-/-- Compute the resulting register bytes from only one party's register file
-and the public instruction. Normalize x0 before reading either source. -/
-def simulateXorRegisters (inst : U32) (input : LaneRegisters) : List (List U8) :=
+/-- Compute the resulting register file from only one party's registers and
+the public instruction. Normalize x0 before reading either source. -/
+def simulateXorLane (inst : U32) (input : LaneRegisters) : LaneRegisters :=
   let before := input.set 0 zeroLane
   let a := RegisterLogic.lowWord (before[(regField inst 15).val]?.getD zeroLane)
   let b := RegisterLogic.lowWord (before[(regField inst 20).val]?.getD zeroLane)
   let rd := (regField inst 7).val
-  let view := before.map Array.val
-  if rd = 0 then view else view.set rd (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes (a ^^^ b))
+  let out := Array.make 32#usize (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes (a ^^^ b))
+    (by simp [ShareEncoding.lowBytes, BitVec.toBEBytes_length])
+  if rd = 0 then before else before.set rd out
+
+/-- Byte view of the local register transition. -/
+def simulateXorRegisters (inst : U32) (input : LaneRegisters) : List (List U8) :=
+  (simulateXorLane inst input).map Array.val
+
+theorem simulateXorLane_length (inst : U32) (input : LaneRegisters) :
+    (simulateXorLane inst input).length = input.length := by
+  unfold simulateXorLane
+  dsimp only
+  split <;> simp
 
 private theorem laneRead (server : Bool) (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
     (laneRegisters server g)[(regField inst shift).val]?.getD zeroLane = lane server (readField g inst shift) := by
@@ -293,15 +304,25 @@ theorem simulate_xor_registers (g : rv32.RvGuest) (inst : U32) (ts : Slice Tripl
     cases server
     · simpa only [lane, Bool.false_eq_true, ite_false] using hOutD
     · simpa only [lane, ite_true] using hOutS
-  unfold simulateXorRegisters
-  simp only [hBefore, laneRead, ← hOut]
-  by_cases he : rd = 0#usize
-  · have hv : rd.val = 0 := by rw [he]; rfl
-    simp only [laneRegisters, regs, rd, he, ite_true, Array.set_val_eq, List.map_set, hz]
+  unfold simulateXorRegisters simulateXorLane
+  simp only [hBefore, laneRead]
+  by_cases hr : (regField inst 7).val = 0
+  · have he : rd = 0#usize := UScalar.eq_of_val_eq hr
+    simp [laneRegisters, regs, rd, he, Array.set_val_eq, List.map_set, hz, before]
+  · have he : rd ≠ 0#usize := fun he => hr (congrArg UScalar.val he)
+    simp only [hr, ite_false, List.map_set, Array.make_val, ← hOut,
+      laneRegisters, regs, rd, he, Array.set_val_eq, hz]
+    rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hr)]
     simp [before, Array.set_val_eq, List.map_set, hz]
-  · have hv : rd.val ≠ 0 := fun hv => he (UScalar.eq_of_val_eq hv)
-    simp only [laneRegisters, regs, rd, he, hv, ite_false, Array.set_val_eq, List.map_set, hz]
-    rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hv)]
-    simp [before, Array.set_val_eq, List.map_set, hz]
+
+/-- The same one-step simulator returns a register file usable as the input
+of the next step. -/
+theorem simulate_xor_lane (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst) :
+    ∃ after, rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      after.pc = g.pc.wrapping_add 4#u32 ∧
+      ∀ server, laneRegisters server after = simulateXorLane inst (laneRegisters server g) := by
+  obtain ⟨after, hstep, hpc, hview⟩ := simulate_xor_registers g inst ts h
+  refine ⟨after, hstep, hpc, fun server => ?_⟩
+  exact (List.map_inj_right (f := fun a : Array U8 32#usize => a.val) Aeneas.Std.Array.ext).mp (hview server)
 
 end MpcRef.Rv32Xor
