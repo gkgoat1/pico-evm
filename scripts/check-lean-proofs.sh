@@ -72,7 +72,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
     PicoEvm.ThumbJump.takeJumpFromFrame_eq PicoEvm.ThumbJump.byteJumpiOrdered_eq \
     PicoEvm.ThumbJump.byteJumpiOrderedExit_eq PicoEvm.ThumbJump.byteJumpiOrderedExit_missing \
-    PicoEvm.ThumbJump.routeJump_byte PicoEvm.ThumbJump.routeJump_threaded PicoEvm.ThumbJump.jumpMap_address
+    PicoEvm.ThumbJump.routeJump_byte PicoEvm.ThumbJump.routeJump_threaded PicoEvm.ThumbJump.jumpMap_address \
+    PicoEvm.ThumbJump.takeJumpWithMap_byte
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

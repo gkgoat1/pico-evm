@@ -447,4 +447,46 @@ theorem jumpMap_address (map target : BitVec 32)
   have hs : target.toNat * 2^2 = 4 * target.toNat := by omega
   rw [hs, Nat.mod_eq_of_lt (show 4 * target.toNat < 2^32 by omega), Nat.mod_eq_of_lt hfit]
 
+/-- Complete the projected validation prefix by reading the jump map only
+on success. The first pair holds status and r7; memory contains any target
+save and, for a successful threaded jump, the saved byte PC. -/
+def takeJumpWithMap (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot dest next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbByteLoop.Memory) := do
+  let r ← takeJumpFromFrame mem readable frame dest next
+  if r.1.1 = 0 then routeJump r.2 readable frame mapSlot r.1.2 next else some r
+
+/-- A null map still selects byte mode after any target save. Rejected targets
+return exactly the validation result, without requiring a map read. -/
+theorem takeJumpWithMap_byte (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot scratch next len bitmap : BitVec 32)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (hl : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView mem readable (frame + 40) = some bitmap)
+    (ha : ThumbReturn.aligned (scratch + 224)) (hr : readable (scratch + 224) = true)
+    (hne : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32)
+    (hmap : ThumbMemory.wordView mem readable mapSlot = some 0)
+    (hsep : mapSlot ≠ scratch + 224) :
+    takeJumpWithMap mem readable frame mapSlot scratch next = takeJumpFromFrame mem readable frame scratch next := by
+  unfold takeJumpWithMap
+  rw [takeJumpFromFrame_eq mem readable frame scratch next len bitmap hs hl hb ha hr hne hfit]
+  rcases fitU32 mem scratch.toNat with ⟨fits, target⟩
+  cases fits
+  · rfl
+  · let after := ThumbMemory.storeWord mem (scratch.toNat + 224) target
+    let status := isDest after bitmap.toNat len target
+    change (if status = 0 then routeJump after readable frame mapSlot (if status = 0 then target else next) next
+      else some ((status, if status = 0 then target else next), after)) =
+      some ((status, if status = 0 then target else next), after)
+    by_cases h : status = 0
+    · have haddr : (scratch + 224).toNat = scratch.toNat + 224 := by
+        rw [BitVec.toNat_add]
+        exact Nat.mod_eq_of_lt hfit
+      have hread : ThumbMemory.wordView after readable mapSlot = some 0 := by
+        dsimp only [after]
+        rw [← haddr, ThumbMemory.wordView_storeWord _ _ _ _ ha hr]
+        exact (ite_eq_right hsep).trans hmap
+      simp only [h, ite_true, routeJump_byte _ _ _ _ _ _ hread]
+    · simp only [h, ite_false]
+
 end PicoEvm.ThumbJump
