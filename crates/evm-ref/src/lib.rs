@@ -51,9 +51,16 @@ impl Machine {
 }
 
 pub fn word_u8(b: u8) -> [u8; 32] {
-    let mut w = [0u8; 32];
-    w[31] = b;
-    w
+    // Spell out the big-endian encoding so Hax extracts a pure array value,
+    // not the standard library's clone-and-iterate model for array repeat.
+    #[rustfmt::skip]
+    let word = [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, b,
+    ];
+    word
 }
 
 pub fn wrapping_add(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {

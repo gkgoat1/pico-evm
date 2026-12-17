@@ -49,6 +49,63 @@ theorem reference_jumpdest (m : Machine) (hrun : m.status = .Running)
     (fun i => ok (Status.Running, { m with pc := i, status := .Running })) = _
   rw [hnext, Aeneas.Std.bind_ok]
 
+/-- Addition on a Rust PC succeeds whenever the sum fits in `usize`. -/
+theorem pc_add (pc delta : Usize) (h : pc.val + delta.val ≤ Usize.max) :
+    ∃ p : Usize, pc + delta = ok p ∧ p.val = pc.val + delta.val := by
+  have hspec := Usize.add_bv_spec (x := pc) (y := delta) h
+  have heq := UScalar.add_equiv pc delta
+  cases hm : (pc + delta : RustM Usize).match with
+  | ok p =>
+    rw [hm] at heq
+    exact ⟨p, RustM.match.isOk.mp hm, heq.2.1⟩
+  | vis e k =>
+    rw [RustM.match.isVis.mp hm] at hspec
+    exact (WP.spec_vis e k |>.mp hspec).elim
+  | div =>
+    rw [RustM.match.isDiv.mp hm] at hspec
+    exact (WP.spec_div.mp hspec).elim
+
+/-- PUSH1 with a present immediate and storage for one more stack word. -/
+theorem reference_push1 (m : Machine) (hrun : m.status = .Running)
+    (hi : m.pc.val + 1 < m.code.val.length) (hop : m.code.val[m.pc.val] = 96#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max) :
+    ∃ (w : Array U8 32#usize) (p : Usize) (stk : Slice (Array U8 32#usize)),
+      word_u8 m.code.val[m.pc.val + 1] = ok w ∧ p.val = m.pc.val + 2 ∧
+      stk.val = m.stack.val ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  have hlimit := m.code.property
+  obtain ⟨i, hinc, hiv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  obtain ⟨p, hadd, hpv⟩ := pc_add m.pc 2#usize (by scalar_tac)
+  have hib : i.val < m.code.val.length := by scalar_tac
+  have hiv' : i.val = m.pc.val + 1 := by simpa using hiv
+  have hidx := code_index m.code i hib
+  have hbyte : m.code.val[i.val] = m.code.val[m.pc.val + 1] := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hib, hiv', List.getElem?_eq_getElem hi]
+  obtain ⟨w, hw⟩ : ∃ w, word_u8 m.code.val[m.pc.val + 1] = ok w := by
+    unfold word_u8
+    exact ⟨_, rfl⟩
+  let stk := Slice.from (m.stack.val ++ [w]) (by simpa using hspace)
+  have hpush : evm_ref.push m w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hspace, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨w, p, stk, hw, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  have hpc : m.pc.val < m.code.val.length := by omega
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let idx ← m.pc + 1#usize
+    if idx ≥ (Slice.len m.code) then ok (Status.Invalid, { m with status := .Invalid }) else
+      let b ← alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT U8) m.code idx
+      let w ← word_u8 b
+      let t ← evm_ref.push m w
+      let p ← t.pc + 2#usize
+      ok (t.status, { t with pc := p })) = _
+  simp [hinc, UScalar.le_equiv, Nat.not_le.mpr hib, hidx, hbyte, hw, hpush, hadd, hrun]
+
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8) :

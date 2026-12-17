@@ -3,28 +3,87 @@ import EvmRef.Verification.StopRefinement
 
 /-! Bridge to the pinned guillotine-mini single-frame model. Gas, storage and
 other fields not represented in `evm_ref.Machine` are not part of the relation.
-This bridge covers in-bounds STOP and explicit INVALID; it does not identify
+This bridge covers selected single-frame opcodes; it does not identify
 capped firmware execution with Ethereum transaction semantics. -/
 
 open Aeneas.Std RustM
 
 namespace PicoEvm.Guillotine
 
+/-- Interpret the reference's big-endian stack encoding. -/
+def decodeWord (w : Aeneas.Std.Array U8 32#usize) : EvmSpec.Word :=
+  (BitVec.fromBEBytes (w.val.map U8.bv)).setWidth 256
+
 /-- Relate the bytecode and operand stack, with both stacks stored bottom-first. -/
 def FrameMatch (m : evm_ref.Machine) (s : EvmSpec.State) : Prop :=
   s.pc = m.pc.val ∧
   s.code.toList = m.code.val.map (fun b => UInt8.ofNat b.val) ∧
-  s.stack.toList = m.stack.val.map (fun w => BitVec.fromBEBytes (w.val.map U8.bv) |>.setWidth 256)
+  s.stack.toList = m.stack.val.map decodeWord
+
+private theorem fetched_byte (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (i : Nat) (hi : i < m.code.val.length) :
+    s.code.getD i 0 = UInt8.ofNat m.code.val[i].val := by
+  have hget := congrArg (fun l : List UInt8 => l[i]?) h.2.1
+  change s.code.toList[i]? = (m.code.val.map (fun b => UInt8.ofNat b.val))[i]? at hget
+  rw [List.getElem?_map, List.getElem?_eq_getElem hi] at hget
+  rw [_root_.Array.getD_eq_getD_getElem?, ← _root_.Array.getElem?_toList, hget]
+  rfl
 
 private theorem fetched_opcode (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hpc : m.pc.val < m.code.val.length) :
     s.code.getD s.pc 0 = UInt8.ofNat m.code.val[m.pc.val].val := by
-  obtain ⟨hpcEq, hc, _⟩ := h
-  have hget := congrArg (fun l : List UInt8 => l[s.pc]?) hc
-  change s.code.toList[s.pc]? = (m.code.val.map (fun b => UInt8.ofNat b.val))[s.pc]? at hget
-  rw [hpcEq, List.getElem?_map, List.getElem?_eq_getElem hpc] at hget
-  rw [_root_.Array.getD_eq_getD_getElem?, ← _root_.Array.getElem?_toList, hpcEq, hget]
-  rfl
+  rw [h.1, fetched_byte m s h _ hpc]
+
+private theorem decode_word_u8 (b : U8) (w : Aeneas.Std.Array U8 32#usize)
+    (hw : evm_ref.word_u8 b = ok w) : decodeWord w = EvmSpec.Word.ofNat b.val := by
+  unfold evm_ref.word_u8 at hw
+  have he := RustM.ok_injective hw
+  subst w
+  apply BitVec.eq_of_toNat_eq
+  simp only [decodeWord, EvmSpec.Word.ofNat,
+    BitVec.fromBEBytes, BitVec.toNat_cast, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+  change (BitVec.fromLEBytes (b.bv :: List.replicate 31 (0#8))).toNat % 2^256 = b.val % 2^256
+  rw [BitVec.fromLEBytes.eq_2, show BitVec.fromLEBytes (List.replicate 31 (0#8)) = 0 by decide]
+  simp [BitVec.toNat_setWidth]
+
+/-- Complete PUSH1, below the stack cap and with gas for the model step.
+The reference and firmware reject a missing immediate; Ethereum zero-pads it. -/
+theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hi : m.pc.val + 1 < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 96#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    let w := EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val
+    let s' := { s with pc := s.pc + 2, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := s.stack.push w }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    scalar_tac
+  obtain ⟨rwrd, p, stk, hw, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_push1 m hrun hi hop hbound
+  have hpc : m.pc.val < m.code.val.length := by omega
+  have hbyte : s.code.getD s.pc 0 = 96 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hb : s.code.getD (s.pc + 1) 0 = UInt8.ofNat m.code.val[m.pc.val + 1].val := by
+    rw [h.1, fetched_byte m s h _ hi]
+  have hread : EvmSpec.Bytecode.readPush s.code s.pc 1 =
+      EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val := by
+    simp [EvmSpec.Bytecode.readPush, EvmSpec.Bytecode.readPadded,
+      EvmSpec.Bytecode.bytesToNat, _root_.Array.ofFn_succ, hb]
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+      EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, Nat.not_le.mpr hspace,
+      hread, pure, Except.pure, Bind.bind, Except.bind]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 2 = p.val
+      rw [h.1, hp]
+    · change (s.stack.push _).toList = stk.val.map decodeWord
+      rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
+      simp [decode_word_u8 _ _ hw]
 
 /-- Both independent bytecode interpreters stop at STOP, without a gas or
 stack-size precondition. The reference changes only its run status. -/
