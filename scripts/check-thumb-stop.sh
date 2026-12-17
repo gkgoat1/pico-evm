@@ -130,6 +130,40 @@ movsr0,#2
 4:
 DONE'
 
+check_block 'FN pop_word' 'FN push_word' 'PRO
+movr6,r4
+movr5,r0
+ldrr0,[r6,#36]
+cmpr0,#0
+beq1f
+subsr0,#1
+strr0,[r6,#36]
+ldrr1,[r6,#28]
+lslsr2,r0,#5
+addsr1,r1,r2
+movr0,r5
+movsr2,#32
+blevm_memcpy
+movsr0,#0
+b2f
+1:
+movsr0,#3
+2:
+EPI'
+
+check_block 'FN pop2' '' 'push{lr}
+subsp,#4
+ldrr0,[r4,#48]
+blpop_word
+cmpr0,#0
+bne1f
+ldrr0,[r4,#48]
+addsr0,#32
+blpop_word
+1:
+addsp,#4
+pop{pc}'
+
 check_block 'FN push_word' 'FN pop1' 'PRO
 movr6,r4
 movr5,r0

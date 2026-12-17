@@ -29,8 +29,8 @@ when the code fits in 32 bits, and untaken branches do not decode the target. Bo
 underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
 After two successful pops in byte mode, the modeled Thumb JUMPI decision agrees with Rust on the next PC
 for either successful branch. For invalid targets, firmware passes status 6 to `DONE` and Rust reports
-`Invalid`. This assumes a matching bitmap and the scratch operands; bitmap construction, actual pops,
-threaded jumps, and the full handler and return path remain open.
+`Invalid`. The separate `pop2` proof establishes the scratch operands and covers both underflow paths.
+Composition with the branch decision, bitmap construction, threaded jumps, and the full handler remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
