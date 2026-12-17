@@ -126,7 +126,7 @@ theorem wrapping_add_agrees (a b : WordBytes) :
     exact hr
   · simpa [bytes, size] using hbytes
 
-private theorem fromLEBytes_value (bs : List (BitVec 8)) :
+theorem fromLEBytes_value (bs : List (BitVec 8)) :
     (BitVec.fromLEBytes bs).toNat = ThumbAdd.value bs := by
   induction bs with
   | nil => rfl

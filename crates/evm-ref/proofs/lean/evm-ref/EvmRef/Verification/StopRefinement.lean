@@ -221,6 +221,117 @@ theorem reference_add (m : Machine) (hrun : m.status = .Running)
   simp only [hrun] at hpop₂' hpush'
   simp [hpop₁, hpop₂', hw, hpush', hp, hrun]
 
+private abbrev byteIter := core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT U8
+private abbrev nonzeroByte := evm_ref.step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
+
+private theorem any_nonzero (it : core.slice.iter.Iter U8) :
+    ∃ tail, core.iter.traits.iterator.iter_any_loop byteIter nonzeroByte it () =
+      ok (it.val.any (fun b => b != 0#u8), tail) := by
+  unfold core.iter.traits.iterator.iter_any_loop
+  rw [Aeneas.Std.loop.eq_1]
+  cases h : it.val with
+  | nil =>
+    refine ⟨it, ?_⟩
+    simp [core.iter.traits.iterator.iter_any_loop.body,
+      core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next,
+      rust_primitives.sequence.seq_len, UScalar.eq_equiv, h]
+  | cons b bs =>
+    have hc := it.property
+    rw [h, List.length_cons] at hc
+    let rest : core.slice.iter.Iter U8 := Slice.from bs (by omega)
+    have hr : rest.val = bs := Slice.from_val _ _
+    have hn : core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next it =
+        ok (.Some b, rest) := by
+      simp [core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next,
+        rust_primitives.sequence.seq_len, rust_primitives.sequence.seq_remove, UScalar.eq_equiv, h, rest]
+      rfl
+    by_cases hb : b = 0#u8
+    · obtain ⟨tail, ht⟩ := any_nonzero rest
+      refine ⟨tail, ?_⟩
+      subst b
+      simpa [h, hr, core.iter.traits.iterator.iter_any_loop.body, hn,
+        step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut,
+        core.iter.traits.iterator.iter_any_loop] using ht
+    · refine ⟨rest, ?_⟩
+      have hbv : b.val ≠ 0 := fun he => hb (UScalar.eq_of_val_eq he)
+      simp [hb, hbv, core.iter.traits.iterator.iter_any_loop.body, hn,
+        step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut]
+termination_by it.val.length
+decreasing_by rw [hr, h]; simp
+
+/-- With two operands, the extracted JUMPI first removes the destination
+and condition. The target decoder is used only for a nonzero condition. -/
+theorem reference_jumpi (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest]) :
+    ∃ (stk : alloc.vec.Vec AddReference.WordBytes) (next : Usize),
+      stk.val = pre ∧ next.val = m.pc.val + 1 ∧
+      evm_ref.step m = (do
+        let base := {m with stack := stk}
+        if cond.val.any (fun b => b != 0#u8) then
+          let target ← evm_ref.dest_index dest
+          match target with
+          | .None => ok (.Invalid, {base with status := .Invalid})
+          | .Some p =>
+            let valid ← evm_ref.is_jumpdest m.code p
+            if valid then ok (.Running, {base with pc := p})
+            else ok (.Invalid, {base with status := .Invalid})
+        else ok (.Running, {base with pc := next})) := by
+  obtain ⟨st₁, hst₁, hp₁⟩ := pop_last m (pre ++ [cond]) dest hs
+  obtain ⟨st₂, hst₂, hp₂⟩ := pop_last {m with stack := st₁} pre cond hst₁
+  have hcap := m.code.property
+  obtain ⟨next, hnext, hn⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  obtain ⟨tail, hscan⟩ := any_nonzero (Array.to_slice cond)
+  refine ⟨st₂, next, hst₂, by simpa using hn, ?_⟩
+  simp only [hrun] at hp₂
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let (r, m₁) ← evm_ref.pop m
+    let (r', m₂) ← evm_ref.pop m₁
+    match r with
+    | .Ok d =>
+      match r' with
+      | .Ok c => do
+        let sl ← core.array.Array.as_slice c
+        let it ← core.slice.Slice.iter sl
+        let (nonzero, _) ← core.iter.traits.iterator.iter_any_loop byteIter nonzeroByte it ()
+        if nonzero then
+          let target ← evm_ref.dest_index d
+          match target with
+          | .None => ok (Status.Invalid, {m₂ with status := .Invalid})
+          | .Some p => do
+            let code ← alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref m₂.code
+            let valid ← evm_ref.is_jumpdest code p
+            if valid then ok (m₂.status, {m₂ with pc := p})
+            else ok (.Invalid, {m₂ with status := .Invalid})
+        else
+          let p ← m₂.pc + 1#usize
+          ok (m₂.status, {m₂ with pc := p})
+      | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})
+    | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})) = _
+  simp [hp₁, hp₂, core.array.Array.as_slice, rust_primitives.slice.array_as_slice,
+    core.slice.Slice.iter, rust_primitives.sequence.seq_from_slice, hnext, hrun,
+    alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref, alloc.vec.Vec.as_slice,
+    rust_primitives.sequence.seq_to_slice]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  change (do
+    let result ← core.iter.traits.iterator.iter_any_loop byteIter nonzeroByte (Array.to_slice cond) ()
+    _) = _
+  rw [hscan]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  simp [Array.to_slice]
+  split <;> rename_i h
+  · congr 1
+    funext target
+    cases target
+    · rfl
+    · exact Aeneas.Std.bind_ok _ _
+  · rfl
+
 private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
     evm_ref.pop m = ok (.Err .Underflow, m) := by
   simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,

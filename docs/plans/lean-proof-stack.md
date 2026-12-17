@@ -197,7 +197,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
 - Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and ADD
   success and underflow have checked reference-to-model proofs. EOF agrees; truncated PUSH1 differs.
-  The remaining opcode, host, and sentinel paths are open.
+  The extracted jump-target scan agrees with the model table. JUMPI agrees for zero conditions and
+  correctly decoded targets. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register
