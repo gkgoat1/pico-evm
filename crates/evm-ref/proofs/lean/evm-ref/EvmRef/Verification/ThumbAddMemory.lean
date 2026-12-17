@@ -2,6 +2,7 @@ module
 
 public import EvmRef.Verification.ThumbAdd
 public import EvmRef.Verification.ThumbPop
+public import EvmRef.Verification.StopRefinement
 
 @[expose] public section
 
@@ -145,13 +146,15 @@ private theorem run_swap (mem : Memory) (dst a b n c : Nat) :
 /-- The ADD specialization of `evm_binop`, projected after loading the frame
 fields. The helper writes into the top operand's scratch slot. The next
 push copies that result back to the stack, or reports a full stack. -/
-def stackBody (mem : Memory) (base height cap : BitVec 32) (scratch : Nat) : ThumbPop.Outcome :=
-  let popped := ThumbPop.pop2 mem base height scratch
+def finishBody (popped : ThumbPop.Outcome) (base cap : BitVec 32) (scratch : Nat) : ThumbPop.Outcome :=
   if popped.status ≠ 0 then popped else
     let computed := (run popped.mem scratch scratch (scratch + 32) 32 0).1
     if cap ≤ popped.height then ⟨4, popped.height, computed⟩ else
       let dst := (ThumbPush.slotAddress base popped.height).toNat
       ⟨0, popped.height + 1, ThumbByteLoop.copy computed dst scratch 32⟩
+
+def stackBody (mem : Memory) (base height cap : BitVec 32) (scratch : Nat) : ThumbPop.Outcome :=
+  finishBody (ThumbPop.pop2 mem base height scratch) base cap scratch
 
 open Aeneas.Std RustM in
 /-- With two operands and a valid frame layout, the projected ADD body
@@ -193,7 +196,7 @@ theorem stackBody_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
   subst w
   have hr : stackBody mem base height cap scratch =
       ⟨0, popped.height + 1, ThumbByteLoop.copy computed dst scratch 32⟩ := by
-    unfold stackBody
+    unfold stackBody finishBody
     simp only [← show popped = ThumbPop.pop2 mem base height scratch from rfl,
       ite_eq_right (show ¬ popped.status ≠ 0 from fun hn => hn hp), ite_eq_right hroom, computed, dst]
   rw [hr]
@@ -236,8 +239,8 @@ theorem stackBody_short (mem : Memory) (base height cap : BitVec 32) (scratch : 
     have he : height.toNat = 0 ∨ height.toNat = 1 := by omega
     exact he.imp (fun hz => BitVec.eq_of_toNat_eq hz) (fun ho => BitVec.eq_of_toNat_eq ho)
   rcases casesHeight with rfl | rfl
-  · simp only [stackBody, ThumbPop.pop2_empty, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide), ite_true]
-  · simp only [stackBody, ThumbPop.pop2_singleton, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide),
+  · simp only [stackBody, finishBody, ThumbPop.pop2_empty, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide), ite_true]
+  · simp only [stackBody, finishBody, ThumbPop.pop2_singleton, ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide),
       ite_eq_right (show (1 : BitVec 32) ≠ 0 by decide)]
 
 open Aeneas.Std RustM in
@@ -259,5 +262,99 @@ theorem stackBody_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
   · intro i w hw
     rw [hstk] at hw
     simp at hw
+
+private theorem store_storeWord (mem : Memory) (addr dst : Nat) (v : BitVec 32) (d : BitVec 8)
+    (hd : dst < addr ∨ addr + 4 ≤ dst) :
+    store (ThumbMemory.storeWord mem addr v) dst d = ThumbMemory.storeWord (store mem dst d) addr v := by
+  funext q
+  by_cases he : q = dst
+  · subst q
+    rw [ThumbMemory.storeWord_outside _ _ _ _ hd]
+    simp [store]
+  · simp only [store, he, ite_false, ThumbMemory.storeWord_at]
+
+private theorem run_storeWord (mem : Memory) (dst a b n c addr : Nat) (v : BitVec 32)
+    (hd : addr + 4 ≤ dst ∨ dst + n ≤ addr)
+    (ha : addr + 4 ≤ a ∨ a + n ≤ addr)
+    (hb : addr + 4 ≤ b ∨ b + n ≤ addr) :
+    run (ThumbMemory.storeWord mem addr v) dst a b n c =
+      (ThumbMemory.storeWord (run mem dst a b n c).1 addr v, (run mem dst a b n c).2) := by
+  induction n generalizing mem c with
+  | zero => rfl
+  | succ n ih =>
+    simp only [run]
+    rw [ThumbMemory.storeWord_outside mem addr v (a + n) (by omega),
+      ThumbMemory.storeWord_outside mem addr v (b + n) (by omega),
+      store_storeWord _ _ _ _ _ (by omega)]
+    exact ih _ _ (by omega) (by omega) (by omega)
+
+def saveHeight (r : ThumbPop.Outcome) (addr : Nat) : ThumbPop.Outcome :=
+  {r with mem := ThumbMemory.storeWord r.mem addr r.height}
+
+/-- Resolved-input ADD body with the two pop stores and the final push store. -/
+def stackBodyStore (mem : Memory) (base height cap : BitVec 32) (addr scratch : Nat) : ThumbPop.Outcome :=
+  let result := finishBody (ThumbPop.pop2Store mem base height addr scratch) base cap scratch
+  if result.status = 0 then saveHeight result addr else result
+
+/-- The frame writes commute with disjoint operand and result accesses. A
+nonempty stack leaves the final projected height in the frame, even on error. -/
+theorem stackBodyStore_eq (mem : Memory) (base height cap : BitVec 32) (addr scratch : Nat)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height addr scratch)
+    (hsecond : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) addr (scratch + 32))
+    (hs : addr + 4 ≤ scratch ∨ scratch + 64 ≤ addr)
+    (hpush : let p := ThumbPop.pop2 mem base height scratch
+      let dst := (ThumbPush.slotAddress base p.height).toNat
+      (dst + 32 ≤ scratch ∨ scratch + 32 ≤ dst) ∧ (addr + 4 ≤ dst ∨ dst + 32 ≤ addr)) :
+    stackBodyStore mem base height cap addr scratch =
+      let r := stackBody mem base height cap scratch
+      if height = 0 then r else saveHeight r addr := by
+  by_cases hz : height = 0
+  · subst height
+    simp only [stackBodyStore, stackBody, ThumbPop.pop2_empty, finishBody,
+      ite_eq_left (show (3 : BitVec 32) ≠ 0 by decide), ite_true]
+    rfl
+  let p := ThumbPop.pop2 mem base height scratch
+  let dst := (ThumbPush.slotAddress base p.height).toNat
+  have ⟨hcopy, hd⟩ := hpush
+  unfold stackBodyStore stackBody
+  rw [ThumbPop.pop2Store_eq _ _ _ _ _ hfirst hsecond, ite_eq_right hz, ite_eq_right hz]
+  change (let result := finishBody (saveHeight p addr) base cap scratch
+    if result.status = 0 then saveHeight result addr else result) = saveHeight (finishBody p base cap scratch) addr
+  let computed := (run p.mem scratch scratch (scratch + 32) 32 0).1
+  by_cases hp : p.status = 0
+  · have hrun := run_storeWord p.mem scratch scratch (scratch + 32) 32 0 addr p.height
+      (by omega) (by omega) (by omega)
+    have hmem : (run (saveHeight p addr).mem scratch scratch (scratch + 32) 32 0).1 =
+        ThumbMemory.storeWord computed addr p.height := congrArg Prod.fst hrun
+    have reduce (q : ThumbPop.Outcome) (hs : q.status = 0) :
+        finishBody q base cap scratch =
+          let m := (run q.mem scratch scratch (scratch + 32) 32 0).1
+          if cap ≤ q.height then ⟨4, q.height, m⟩ else
+            ⟨0, q.height + 1, ThumbByteLoop.copy m (ThumbPush.slotAddress base q.height).toNat scratch 32⟩ := by
+      unfold finishBody
+      rw [ite_eq_right (fun hn => hn hs)]
+    rw [reduce p hp, reduce (saveHeight p addr) hp]
+    dsimp only
+    rw [hmem]
+    change (let result : ThumbPop.Outcome := if cap ≤ p.height then
+      ⟨4, p.height, ThumbMemory.storeWord computed addr p.height⟩ else
+      ⟨0, p.height + 1, ThumbByteLoop.copy (ThumbMemory.storeWord computed addr p.height) dst scratch 32⟩
+      if result.status = 0 then saveHeight result addr else result) =
+        saveHeight (if cap ≤ p.height then ⟨4, p.height, computed⟩ else
+          ⟨0, p.height + 1, ThumbByteLoop.copy computed dst scratch 32⟩) addr
+    by_cases hc : cap ≤ p.height
+    · rw [ite_eq_left hc, ite_eq_left hc]
+      rfl
+    · rw [ite_eq_right hc, ite_eq_right hc]
+      change ThumbPop.Outcome.mk 0 (p.height + 1)
+        (ThumbMemory.storeWord (ThumbByteLoop.copy (ThumbMemory.storeWord computed addr p.height) dst scratch 32)
+          addr (p.height + 1)) = _
+      rw [ThumbMemory.copy_storeWord _ dst scratch 32 _ _ hcopy hd (by omega),
+        ThumbMemory.storeWord_overwrite]
+      rfl
+  · have reduce (q : ThumbPop.Outcome) (hq : q.status ≠ 0) :
+        finishBody q base cap scratch = q := by simp only [finishBody, ite_eq_left hq]
+    rw [reduce p hp, reduce (saveHeight p addr) hp]
+    exact ite_eq_right hp
 
 end PicoEvm.ThumbAddMemory
