@@ -225,6 +225,13 @@ theorem table_agrees (code : EvmSpec.Code) (target : Nat) :
   · simp [h, hbound h]
   · by_cases ht : target < code.size <;> simp [h, ht]
 
+/-- A validated destination names an actual JUMPDEST byte in the code. -/
+theorem validJumpdest_fetch (code : EvmSpec.Code) (target : Nat)
+    (h : target ∈ EvmSpec.Bytecode.validJumpdests code) : code.toList[target]? = some 91 := by
+  obtain ⟨i, hi, hb⟩ := scan_hit code.toList 0 0 target h
+  rw [← hi, Nat.zero_add]
+  exact hb
+
 /-- Positions beyond the code cannot be valid jump destinations. -/
 theorem lookup_out_of_bounds (code : EvmSpec.Code) (target : Nat)
     (h : code.size ≤ target) : (EvmSpec.Bytecode.jumpdestTable code).getD target false = false := by

@@ -37,7 +37,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.byte_jumpdest_agrees PicoEvm.StopRefinement.threaded_jumpdest_agrees \
     PicoEvm.Guillotine.eof_runs \
     PicoEvm.Guillotine.truncated_push1_outcomes PicoEvm.StopRefinement.byte_eof_returns \
-    PicoEvm.JumpScan.agrees PicoEvm.JumpScan.lookup_agrees \
+    PicoEvm.JumpScan.agrees PicoEvm.JumpScan.lookup_agrees PicoEvm.JumpScan.validJumpdest_fetch \
     PicoEvm.StopRefinement.target_decode PicoEvm.Guillotine.target_decode_value \
     PicoEvm.Guillotine.jumpi_agreement PicoEvm.Guillotine.jumpi_underflow_agreement \
     PicoEvm.ThumbPush.push1_agrees PicoEvm.ThumbPush.truncated_agrees PicoEvm.ThumbPush.full_stack \
