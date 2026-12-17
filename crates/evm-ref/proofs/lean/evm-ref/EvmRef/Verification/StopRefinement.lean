@@ -36,6 +36,13 @@ theorem reference_stop (m : Machine) (hrun : m.status = .Running)
     Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
   rfl
 
+/-- At or beyond the end of code, the extracted step stops without fetching. -/
+theorem reference_eof (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.code.val.length ≤ m.pc.val) :
+    evm_ref.step m = ok (.Stop, {m with status := .Stop}) := by
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv, hpc]
+
 /-- Extracted JUMPDEST advances the PC and preserves the stack. Its
 instruction-boundary validity is a separate obligation for jump targets. -/
 theorem reference_jumpdest (m : Machine) (hrun : m.status = .Running)
@@ -106,6 +113,29 @@ theorem reference_push1 (m : Machine) (hrun : m.status = .Running)
       let p ← t.pc + 2#usize
       ok (t.status, { t with pc := p })) = _
   simp [hinc, UScalar.le_equiv, Nat.not_le.mpr hib, hidx, hbyte, hw, hpush, hadd, hrun]
+
+/-- A PUSH1 on the last byte rejects rather than padding the immediate. -/
+theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 96#u8) :
+    evm_ref.step m = ok (.Invalid, {m with status := .Invalid}) := by
+  have hlimit := m.code.property
+  obtain ⟨i, hi, hiv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hb : m.code.val.length ≤ i.val := by scalar_tac
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let idx ← m.pc + 1#usize
+    if idx ≥ Slice.len m.code then ok (Status.Invalid, {m with status := .Invalid}) else
+      let b ← alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT U8) m.code idx
+      let w ← word_u8 b
+      let t ← evm_ref.push m w
+      let p ← t.pc + 2#usize
+      ok (t.status, {t with pc := p})) = _
+  simp [hi, UScalar.le_equiv, hb]
 
 private theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
     (w : AddReference.WordBytes) (hs : m.stack.val = pre ++ [w]) :
@@ -214,6 +244,20 @@ theorem reference_loop_stop (m : Machine) (hrun : m.status = .Running)
   have hterminal : Status.Stop.read_discriminant.val ≠ Status.Running.read_discriminant.val := by
     simp [Status.read_discriminant]
   simp [evm_ref.run_loop.body, hfuel, reference_stop m hrun hpc hop,
+    core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq, hterminal]
+
+/-- The bounded runner takes its implicit STOP path with a tick available. -/
+theorem reference_loop_eof (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.code.val.length ≤ m.pc.val)
+    (iter next : core.ops.range.Range Usize) (tick : Usize)
+    (hfuel : core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter = ok (core.option.Option.Some tick, next)) :
+    evm_ref.run_loop iter m = ok (.Stop, {m with status := .Stop}) := by
+  unfold evm_ref.run_loop
+  rw [Aeneas.Std.loop.eq_1]
+  have hterminal : Status.Stop.read_discriminant.val ≠ Status.Running.read_discriminant.val := by
+    simp [Status.read_discriminant]
+  simp [evm_ref.run_loop.body, hfuel, reference_eof m hrun hpc,
     core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq, hterminal]
 
 /-- One nonterminal reference step consumes one loop iteration. -/

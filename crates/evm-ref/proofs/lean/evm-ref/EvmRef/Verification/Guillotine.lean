@@ -85,6 +85,31 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
       simp [decode_word_u8 _ _ hw]
 
+/-- Truncated PUSH1 is an intentional mismatch: Pico rejects the missing
+immediate, while the EVM model pads it with zero. -/
+theorem truncated_push1_outcomes (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hlast : m.pc.val + 1 = m.code.val.length) (hop : m.code.val[m.pc.val] = 96#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit) :
+    evm_ref.step m = ok (.Invalid, {m with status := .Invalid}) ∧
+    EvmSpec.step s = .ok (.running, { s with
+      pc := s.pc + 2
+      gas := s.gas - EvmSpec.Gas.veryLow
+      stack := s.stack.push 0 }) := by
+  refine ⟨StopRefinement.reference_truncated_push1 m hrun hpc hlast hop, ?_⟩
+  have hbyte : s.code.getD s.pc 0 = 96 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hsize : s.code.size = s.pc + 1 := by
+    rw [← _root_.Array.length_toList, h.2.1, List.length_map, h.1, hlast]
+  have hb : s.code.getD (s.pc + 1) 0 = 0 := by
+    rw [_root_.Array.getD_eq_getD_getElem?, ← hsize]
+    simp
+  have hread : EvmSpec.Bytecode.readPush s.code s.pc 1 = 0 := by
+    simp [EvmSpec.Bytecode.readPush, EvmSpec.Bytecode.readPadded, EvmSpec.Bytecode.bytesToNat,
+      _root_.Array.ofFn_succ, hb, EvmSpec.Word.ofNat]
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+    EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, Nat.not_le.mpr hspace,
+    hread, pure, Except.pure, Bind.bind, Except.bind]
+
 /-- Successful ADD replaces two operands by their modular sum, preserves
 all lower stack entries, and advances the bytecode PC by one. -/
 theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -183,6 +208,23 @@ def HasFuel (iter : CoreModels.core.ops.range.Range Usize) : Nat → Prop
       CoreModels.core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
         CoreModels.core.Usize.Insts.CoreIterRangeStep iter =
           ok (CoreModels.core.option.Option.Some tick, next) ∧ HasFuel next n
+
+/-- Both bounded runners stop at or beyond end of code without a fetch. -/
+theorem eof_runs (m : evm_ref.Machine) (s : EvmSpec.State)
+    (iter : CoreModels.core.ops.range.Range Usize) (fuel : Nat)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.code.val.length ≤ m.pc.val) (hfuel : HasFuel iter 1) :
+    evm_ref.run_loop iter m = ok (.Stop, {m with status := .Stop}) ∧
+    EvmSpec.run (fuel + 1) s = .ok {
+      status := .stop
+      gasRemaining := s.gas
+      refund := s.refund
+      output := #[] } ∧ FrameMatch {m with status := .Stop} s := by
+  obtain ⟨tick, next, hnext, _⟩ := hfuel
+  refine ⟨StopRefinement.reference_loop_eof m hrun hpc iter next tick hnext, ?_, h⟩
+  have hend : s.code.size ≤ s.pc := by
+    rwa [← _root_.Array.length_toList, h.2.1, List.length_map, h.1]
+  simp [EvmSpec.run, hend, pure, Except.pure]
 
 /-- A straight-line block of JUMPDESTs ending in an explicit STOP. -/
 def StopPrefix (code : List U8) (pc n : Nat) : Prop :=
