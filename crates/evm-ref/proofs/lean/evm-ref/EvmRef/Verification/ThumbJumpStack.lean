@@ -452,4 +452,138 @@ theorem byteJumpiExit_halt (mem : ThumbByteLoop.Memory) (base height len next : 
     ((preserve _ (hsep _ (by simp))).trans hpop) ((preserve _ (hsep _ (by simp))).trans hlit) htag
     ((preserve _ (hsep _ (by simp))).trans hwrite) ha hs' hne hreturn
 
+/-- Layout conditions for the writes in the loaded-input body. -/
+structure JumpiWriteLayout (base height : BitVec 32) (heightAddr scratch bitmap : Nat)
+    (len : BitVec 32) : Prop where
+  first : height ≠ 0 → ThumbPop.PopStoreLayout base height heightAddr scratch
+  second : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) heightAddr (scratch + 32)
+  scratchSep : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr
+  heightBitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8
+  targetBitmap : ∀ i < len.toNat, bitmap + i / 8 < scratch + 224 ∨ scratch + 228 ≤ bitmap + i / 8
+
+/-- Reads outside both scratch ranges and the height word survive the body. -/
+def OutsideJumpiWrites (heightAddr scratch : Nat) (addr : BitVec 32) : Prop :=
+  OutsidePopScratch scratch addr ∧
+  (addr.toNat + 4 ≤ heightAddr ∨ heightAddr + 4 ≤ addr.toNat) ∧
+  (addr.toNat + 4 ≤ scratch + 224 ∨ scratch + 228 ≤ addr.toNat)
+
+theorem byteJumpiStackWrites_preserves_word (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (readable : BitVec 32 → Bool) (addr : BitVec 32)
+    (layout : JumpiWriteLayout base height heightAddr scratch bitmap len)
+    (hout : OutsideJumpiWrites heightAddr scratch addr) :
+    ThumbMemory.wordView (byteJumpiStackWrites mem base height heightAddr scratch bitmap len next).2.mem
+      readable addr = ThumbMemory.wordView mem readable addr := by
+  apply ThumbMemory.wordView_congr
+  intro j hj
+  obtain ⟨hs, hh, ht⟩ := hout
+  unfold OutsidePopScratch at hs
+  rw [byteJumpiStackWrites_eq _ _ _ _ _ _ _ _ layout.first layout.second layout.scratchSep
+    layout.heightBitmap layout.targetBitmap]
+  dsimp only
+  have hpop : (ThumbPop.pop2 mem base height scratch).mem (addr.toNat + j) = mem (addr.toNat + j) :=
+    ThumbPop.pop2_outside mem base height scratch _ (by omega)
+  have hheight : (ThumbPop.pop2Store mem base height heightAddr scratch).mem (addr.toNat + j) =
+      mem (addr.toNat + j) := by
+    rw [ThumbPop.pop2Store_eq _ _ _ _ _ layout.first layout.second]
+    split
+    · exact hpop
+    · exact (ThumbMemory.storeWord_outside _ _ _ _ (by omega)).trans hpop
+  unfold byteJumpiStackStore
+  dsimp only
+  split
+  · exact (ThumbMemory.storeWord_outside _ _ _ _ (by omega)).trans hheight
+  · exact hheight
+
+/-- Run `DONE` on the same byte memory as the projected JUMPI body, including
+its height stores and conditional target save. -/
+def byteJumpiExitWrites (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral : BitVec 32)
+    (readable : BitVec 32 → Bool) : Option JumpiExit :=
+  let r := byteJumpiStackWrites mem base height heightAddr scratch bitmap len next
+  finishJumpi r.1 cpu sp frame succLiteral haltLiteral (ThumbMemory.wordView r.2.mem readable)
+
+/-- The continuation reads the same literal and saved LR after all projected
+body writes, and keeps the certified next bytecode PC. -/
+theorem byteJumpiExitWrites_resume (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral : BitVec 32)
+    (readable : BitVec 32 → Bool) (savedLR succSlot target : BitVec 32)
+    (layout : JumpiWriteLayout base height heightAddr scratch bitmap len)
+    (hz : (byteJumpiStack mem base height scratch bitmap len next).1.1 = 0)
+    (ha : ThumbReturn.aligned sp) (haSlot : ThumbReturn.aligned succSlot)
+    (hs : ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView mem readable succLiteral = some succSlot)
+    (htarget : ThumbMemory.wordView mem readable succSlot = some target) (htag : target.getLsbD 0 = true)
+    (hsep : ∀ addr ∈ [sp + 4, succLiteral, succSlot], OutsideJumpiWrites heightAddr scratch addr) :
+    ∃ c, byteJumpiExitWrites mem base height len next heightAddr scratch bitmap cpu sp frame succLiteral
+      haltLiteral readable = some (.resume c (sp + 8) (byteJumpiStack mem base height scratch bitmap len next).1.2) ∧
+      c.pc = target &&& 0xfffffffe := by
+  let r := byteJumpiStackWrites mem base height heightAddr scratch bitmap len next
+  have hdec : r.1 = (byteJumpiStack mem base height scratch bitmap len next).1 := by
+    dsimp only [r]
+    rw [byteJumpiStackWrites_eq mem base height heightAddr scratch bitmap len next
+      layout.first layout.second layout.scratchSep layout.heightBitmap layout.targetBitmap]
+  have preserve (addr : BitVec 32) (h : addr ∈ [sp + 4, succLiteral, succSlot]) :=
+    byteJumpiStackWrites_preserves_word mem base height len next heightAddr scratch bitmap readable addr layout
+      (hsep addr h)
+  obtain ⟨c, hc, hpc⟩ := finishJumpi_resume r.1 cpu sp frame succLiteral haltLiteral
+    (ThumbMemory.wordView r.2.mem readable) savedLR succSlot target (by rw [hdec]; exact hz) ha
+    ((preserve _ (by simp)).trans hs) ((preserve _ (by simp)).trans hlit) haSlot
+    ((preserve _ (by simp)).trans htarget) htag
+  rw [hdec] at hc
+  refine ⟨c, ?_, hpc⟩
+  change finishJumpi r.1 cpu sp frame succLiteral haltLiteral _ = _
+  rwa [hdec]
+
+/-- The halt path keeps the final body memory and adds the status store. -/
+theorem byteJumpiExitWrites_halt (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (cpu : ThumbStop.State)
+    (sp frame succLiteral haltLiteral halt : BitVec 32) (readable : BitVec 32 → Bool)
+    (saved : ThumbReturn.Saved) (savedLR old : BitVec 32)
+    (layout : JumpiWriteLayout base height heightAddr scratch bitmap len)
+    (hn : (byteJumpiStack mem base height scratch bitmap len next).1.1 ≠ 0)
+    (hsp : ThumbReturn.aligned sp)
+    (hpop : ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView mem readable haltLiteral = some halt) (htag : halt.getLsbD 0 = true)
+    (hwrite : ThumbMemory.wordView mem readable (frame + 80) = some old)
+    (hread : readable (frame + 80) = true)
+    (ha : ThumbReturn.aligned (frame + 80) ∧ ThumbReturn.aligned (sp + 8))
+    (hs : ThumbReturn.stackMatch (ThumbMemory.wordView mem readable) (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List (BitVec 32)), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true)
+    (hsep : ∀ addr ∈ [sp + 4, haltLiteral, frame + 80], OutsideJumpiWrites heightAddr scratch addr)
+    (hssep : ∀ i ∈ ([4, 8, 12, 16, 20] : List (BitVec 32)), OutsideJumpiWrites heightAddr scratch (sp + 8 + i)) :
+    let r := byteJumpiStackWrites mem base height heightAddr scratch bitmap len next
+    let status := (byteJumpiStack mem base height scratch bitmap len next).1.1
+    byteJumpiExitWrites mem base height len next heightAddr scratch bitmap cpu sp frame succLiteral haltLiteral
+      readable = some (.halt {
+        status := status
+        pc := saved.lr &&& 0xfffffffe
+        sp := sp + 8 + 24
+        r4 := saved.r4
+        r5 := saved.r5
+        r6 := saved.r6
+        r7 := saved.r7
+        memory := ThumbMemory.wordView (ThumbMemory.storeWord r.2.mem (frame + 80).toNat status) readable }) := by
+  let r := byteJumpiStackWrites mem base height heightAddr scratch bitmap len next
+  have hdec : r.1 = (byteJumpiStack mem base height scratch bitmap len next).1 := by
+    dsimp only [r]
+    rw [byteJumpiStackWrites_eq mem base height heightAddr scratch bitmap len next
+      layout.first layout.second layout.scratchSep layout.heightBitmap layout.targetBitmap]
+  have preserve (addr : BitVec 32) (h : OutsideJumpiWrites heightAddr scratch addr) :=
+    byteJumpiStackWrites_preserves_word mem base height len next heightAddr scratch bitmap readable addr layout h
+  have hs' : ThumbReturn.stackMatch (ThumbMemory.wordView r.2.mem readable) (sp + 8) saved := by
+    unfold ThumbReturn.stackMatch at hs ⊢
+    rwa [preserve _ (hssep 4 (by simp)), preserve _ (hssep 8 (by simp)), preserve _ (hssep 12 (by simp)),
+      preserve _ (hssep 16 (by simp)), preserve _ (hssep 20 (by simp))]
+  have result := finishJumpi_halt r.1 cpu sp frame succLiteral haltLiteral halt
+    (ThumbMemory.wordView r.2.mem readable) saved savedLR old (by rw [hdec]; exact hn) hsp
+    ((preserve _ (hsep _ (by simp))).trans hpop) ((preserve _ (hsep _ (by simp))).trans hlit) htag
+    ((preserve _ (hsep _ (by simp))).trans hwrite) ha hs' hne hreturn
+  rw [hdec] at result
+  unfold byteJumpiExitWrites
+  dsimp only
+  change finishJumpi r.1 cpu sp frame succLiteral haltLiteral _ = _
+  rw [hdec, ThumbMemory.wordView_storeWord _ _ _ _ ha.1 hread]
+  exact result
+
 end PicoEvm.ThumbJump

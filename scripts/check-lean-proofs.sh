@@ -62,6 +62,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.finishJumpi_resume PicoEvm.ThumbJump.finishJumpi_halt \
     PicoEvm.ThumbPop.pop2_outside PicoEvm.ThumbJump.pop2_word_preserved \
     PicoEvm.ThumbJump.byteJumpiExit_resume PicoEvm.ThumbJump.byteJumpiExit_halt \
+    PicoEvm.ThumbJump.byteJumpiStackWrites_preserves_word \
+    PicoEvm.ThumbJump.byteJumpiExitWrites_resume PicoEvm.ThumbJump.byteJumpiExitWrites_halt \
     PicoEvm.ThumbJump.loadJumpiFrame_correct PicoEvm.ThumbJump.loadJumpiFrame_missing_scratch \
     PicoEvm.ThumbJump.byteJumpiFromFrame_agrees PicoEvm.ThumbJump.byteJumpiFromFrame_underflow
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \

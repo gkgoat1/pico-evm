@@ -1,6 +1,6 @@
-# Proof checkpoint — 2026-12-16
+# Proof checkpoint — 2026-12-17
 
-Window: 2026-12-13 to 2026-12-16. Baseline: the first proof checkpoint at `0a7a17e`.
+Window: 2026-12-13 to 2026-12-17. Baseline: the first proof checkpoint at `0a7a17e`.
 
 ## 1. Headline
 
@@ -40,7 +40,8 @@ from the frame snapshot in byte memory. When the height word is disjoint from th
 bitmap reads, the projected JUMPI keeps the same branch result with the `pop2` height stores included.
 The projected body now combines the height stores with the target save and reload. It preserves the
 previous branch result under the stated separation conditions and retains both sets of memory writes.
-Repeated frame loads, the helper ABI, and threaded jumps remain open.
+The continuation and halt rules now read that final memory. The halt rule adds the status store without
+losing the body writes. Repeated frame loads, the helper ABI, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
