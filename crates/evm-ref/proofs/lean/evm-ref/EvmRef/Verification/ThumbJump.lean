@@ -304,4 +304,106 @@ theorem byteJumpiSaveTarget_eq (mem : ThumbByteLoop.Memory) (cond dest bitmap : 
     cases fits <;> rfl
   · rfl
 
+/-- `evm_is_dest` reads the code length first, and only reads the bitmap
+pointer if the target is in bounds. Byte accesses are assumed successful. -/
+def isDestFromFrame (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame target : BitVec 32) : Option (BitVec 32) := do
+  let len ← ThumbMemory.wordView mem readable (frame + 4)
+  if len.toNat ≤ target.toNat then some 6 else
+    let bitmap ← ThumbMemory.wordView mem readable (frame + 40)
+    some (isDest mem bitmap.toNat len target)
+
+theorem isDestFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame target len bitmap : BitVec 32)
+    (hlen : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (hbitmap : target.toNat < len.toNat → ThumbMemory.wordView mem readable (frame + 40) = some bitmap) :
+    isDestFromFrame mem readable frame target = some (isDest mem bitmap.toNat len target) := by
+  unfold isDestFromFrame
+  rw [hlen]
+  change (if len.toNat ≤ target.toNat then _ else _) = _
+  by_cases h : len.toNat ≤ target.toNat
+  · rw [ite_eq_left h]
+    simp only [isDest, ite_eq_left h]
+  · rw [ite_eq_right h, hbitmap (Nat.lt_of_not_ge h)]
+    rfl
+
+theorem isDestFromFrame_oob (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame target len : BitVec 32)
+    (hlen : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (h : len.toNat ≤ target.toNat) : isDestFromFrame mem readable frame target = some 6 := by
+  rw [isDestFromFrame_eq mem readable frame target len 0 hlen (fun hin => (Nat.not_lt_of_ge h hin).elim)]
+  simp only [isDest, ite_eq_left h]
+
+/-- The byte-mode `evm_take_jump` body with ordered frame reads. This is
+specialized to a null jump map; helper stack traffic is not modeled. -/
+def takeJumpFromFrame (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame dest next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbByteLoop.Memory) := do
+  let (fits, target) := fitU32 mem dest.toNat
+  if fits then
+    let scratch ← ThumbMemory.wordView mem readable (frame + 48)
+    let after := ThumbMemory.storeWord mem (scratch + 224).toNat target
+    let status ← isDestFromFrame after readable frame target
+    if status = 0 then
+      let scratch' ← ThumbMemory.wordView after readable (frame + 48)
+      let saved ← ThumbMemory.wordView after readable (scratch' + 224)
+      some ((status, saved), after)
+    else some ((status, next), after)
+  else some ((6, next), mem)
+
+/-- A fitting destination is saved before validation. With disjoint frame
+words, validation sees the original fields and a successful reload sees
+exactly the target stored at scratch+224. -/
+theorem takeJumpFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame scratch next len bitmap : BitVec 32)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (hl : ThumbMemory.wordView mem readable (frame + 4) = some len)
+    (hb : ThumbMemory.wordView mem readable (frame + 40) = some bitmap)
+    (ha : ThumbReturn.aligned (scratch + 224)) (hr : readable (scratch + 224) = true)
+    (hne : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ scratch + 224)
+    (hfit : scratch.toNat + 224 < 2^32) :
+    takeJumpFromFrame mem readable frame scratch next = some
+      (let (fits, target) := fitU32 mem scratch.toNat
+       if fits then
+         let after := ThumbMemory.storeWord mem (scratch.toNat + 224) target
+         let status := isDest after bitmap.toNat len target
+         ((status, if status = 0 then target else next), after)
+       else ((6, next), mem)) := by
+  unfold takeJumpFromFrame
+  rcases fitU32 mem scratch.toNat with ⟨fits, target⟩
+  cases fits
+  · rfl
+  · dsimp only
+    simp only [ite_true]
+    rw [hs]
+    let after := ThumbMemory.storeWord mem (scratch + 224).toNat target
+    have hv := ThumbMemory.wordView_storeWord mem readable (scratch + 224) target ha hr
+    have keep (addr : BitVec 32) (h : addr ∈ [frame + 4, frame + 40, frame + 48]) :
+        ThumbMemory.wordView after readable addr = ThumbMemory.wordView mem readable addr := by
+      change ThumbMemory.wordView (ThumbMemory.storeWord mem (scratch + 224).toNat target) readable addr = _
+      rw [hv]
+      exact ite_eq_right (hne addr h)
+    have hval := isDestFromFrame_eq after readable frame target len bitmap
+      ((keep _ (by simp)).trans hl) (fun _ => (keep _ (by simp)).trans hb)
+    change (do
+      let status ← isDestFromFrame after readable frame target
+      _) = _
+    rw [hval]
+    have haddr : (scratch + 224).toNat = scratch.toNat + 224 := by
+      rw [BitVec.toNat_add]
+      exact Nat.mod_eq_of_lt hfit
+    have he : after = ThumbMemory.storeWord mem (scratch.toNat + 224) target := by
+      dsimp only [after]
+      rw [haddr]
+    rw [← he]
+    change (if isDest after bitmap.toNat len target = 0 then _ else _) = _
+    split <;> rename_i h
+    · rw [(keep _ (by simp)).trans hs]
+      change (do let saved ← ThumbMemory.wordView after readable (scratch + 224); _) = _
+      rw [show ThumbMemory.wordView after readable (scratch + 224) = some target by
+        dsimp only [after]
+        rw [hv]
+        exact ite_eq_left rfl]
+      rfl
+    · rfl
+
 end PicoEvm.ThumbJump
