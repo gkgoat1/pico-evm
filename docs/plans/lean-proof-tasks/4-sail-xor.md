@@ -7,7 +7,7 @@ Phase 4 — connect the extracted XOR instruction proof to the generated Sail mo
 ## 2. What the developer needs to know
 
 - `MpcRef/Verification/Rv32Xor.lean` proves the extracted instruction step.
-- Generated `LeanRV32D/InstsEnd.lean` defines Sail's R-type execution clause.
+- Generated `LeanRV32IM/MextInsts.lean` defines Sail's R-type execution clause.
 - `scripts/check-sail-rv32.sh` builds the required generated modules and audits the bridge.
 
 The bridge assumes the Sail source reads return the reconstructed Rust operands. It does not establish the

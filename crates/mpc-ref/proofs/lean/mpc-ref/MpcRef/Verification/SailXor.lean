@@ -1,4 +1,4 @@
-import LeanRV32D.InstsEnd
+import LeanRV32IM.MextInsts
 import MpcRef.Verification.Rv32Xor
 import Lean.Util.CollectAxioms
 
@@ -6,7 +6,7 @@ import Lean.Util.CollectAxioms
 register-read effects remain explicit; this is not fetch or state refinement. -/
 
 open Aeneas.Std RustM
-open LeanRV32D LeanRV32D.Functions
+open LeanRV32IM LeanRV32IM.Functions
 open Sail.ArchSem
 
 namespace MpcRef.SailXor
@@ -24,12 +24,12 @@ private theorem free_bind_assoc {Eff : Type v} [Sail.ArchSem.Effect Eff]
     exact ih r
 
 theorem execute_xor (rs2 rs1 rd : regidx) :
-    execute_Make_instruction_R (.RTYPE (rs2, rs1, rd, .XOR)) = (do
+    execute_RTYPE rs2 rs1 rd .XOR = (do
       let a ← rX_bits rs1
       let b ← rX_bits rs2
       wX_bits rd (a ^^^ b)
       pure RETIRE_SUCCESS) := by
-  unfold execute_Make_instruction_R
+  unfold execute_RTYPE
   simp only [free_bind_assoc]
   rfl
 
@@ -59,7 +59,7 @@ theorem execute_xor_agrees {M : Type → Type} [Monad M] [LawfulMonad M]
     ∃ out value,
       mpc_ref.rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool) ∧
       mpc_ref.rv32.clear_u32 out = ok value ∧
-      FreeM.liftM handle (execute_Make_instruction_R (.RTYPE (rs2, rs1, rd, .XOR))) = (do
+      FreeM.liftM handle (execute_RTYPE rs2 rs1 rd .XOR) = (do
         FreeM.liftM handle (wX_bits rd value.bv)
         pure RETIRE_SUCCESS) := by
   obtain ⟨out, a, b, ha, hb, hreg, ho⟩ := Rv32Xor.op_reg_xor g inst pool h
@@ -74,10 +74,5 @@ open Lean in
 run_cmd do
   for theoremName in [``MpcRef.SailXor.execute_xor, ``MpcRef.SailXor.execute_xor_agrees] do
     for axiomName in ← collectAxioms theoremName do
-      -- InstsEnd combines integer and floating-point instruction bodies in
-      -- one definition. Only this external-model gate permits that footprint.
-      unless [``propext, ``Quot.sound, ``Classical.choice,
-          `riscv_f16Add, `riscv_f16Lt_quiet, `riscv_f16ToF32, `riscv_f32Add,
-          `riscv_f32Lt_quiet, `riscv_f32ToF64, `riscv_f64Add, `riscv_f64Lt_quiet,
-          `sys_enable_experimental_extensions].contains axiomName do
+      unless [``propext, ``Quot.sound, ``Classical.choice].contains axiomName do
         throwError "Unexpected axiom in {theoremName}: {axiomName}"

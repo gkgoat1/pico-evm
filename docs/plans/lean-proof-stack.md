@@ -196,11 +196,13 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
 - Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and successful
-  ADD have checked reference-to-model proofs. The remaining opcode, host, and sentinel paths are open.
-- Phase 4: The pinned Sail RV32D model builds. Signed comparison and the XOR execution clause have checked bridges.
-  A standalone RV32IM configuration and guest-state refinement are open.
-- Phases 5–7: Byte dispatch through STOP return and threaded NEXT through JUMPDEST are checked from explicit
-  cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
+  ADD have checked reference-to-model proofs. EOF agrees; truncated PUSH1 intentionally differs.
+  The remaining opcode, host, and sentinel paths are open.
+- Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
+  the XOR execution clause pass the standard axiom audit. A standalone hart configuration and guest-state
+  refinement are open.
+- Phases 5–7: Byte dispatch through STOP return, the byte-mode EOF return, and threaded NEXT through JUMPDEST
+  are checked from explicit cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
   checked steps through STOP; the full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate
   schedules have reconstruction and pre-output view simulation under an ideal dealer. Guest-wide privacy is open.

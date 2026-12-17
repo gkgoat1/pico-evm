@@ -1,4 +1,4 @@
-import LeanRV32D.Prelude
+import LeanRV32IM.Prelude
 import MpcRef.Verification.Rv32Compare
 import Lean.Util.CollectAxioms
 
@@ -10,7 +10,7 @@ open Aeneas.Std RustM
 
 namespace MpcRef.SailCompare
 
-open LeanRV32D.Functions
+open LeanRV32IM.Functions
 
 theorem blt_agrees (a b : U32) :
     mpc_ref.rv32.signed_lt a b = ok (zopz0zI_s a.bv b.bv) := by
