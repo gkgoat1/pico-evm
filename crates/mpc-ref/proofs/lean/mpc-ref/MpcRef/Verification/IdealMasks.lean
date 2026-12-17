@@ -18,7 +18,7 @@ namespace MpcRef.IdealMasks
   (input.1 ^^^ masks.1, input.2 ^^^ masks.2)
 
 /-- Independent uniform hidden masks give independent uniform opening messages. -/
-def uniformOpenings {w : Nat} (input : BitVec w × BitVec w) :
+@[expose] def uniformOpenings {w : Nat} (input : BitVec w × BitVec w) :
     (BitVec w × BitVec w) ≃ (BitVec w × BitVec w) where
   toFun := openings input
   invFun := openings input

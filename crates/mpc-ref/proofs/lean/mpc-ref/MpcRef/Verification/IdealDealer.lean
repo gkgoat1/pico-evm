@@ -107,4 +107,73 @@ theorem views_coupled (right : Bool) (x y : BitVec w × BitVec w) :
   rw [he]
   simp [changeInputs, IdealMasks.openings, ← BitVec.xor_assoc]
 
+/-- Everything observed in a round before applying the local gate update. -/
+abbrev View (w : Nat) := (BitVec w × BitVec w × BitVec w) × (BitVec w × BitVec w)
+
+/-- Reindex the dealer's five coins as the observer's five visible words.
+For uniform coins, the simulator can therefore sample the five words directly. -/
+def viewEquiv (right : Bool) (input : BitVec w × BitVec w) : Coins w ≃ View w :=
+  (observerCoordinates right).trans {
+    toFun := fun c => ((c.aLocal, c.bLocal, c.cLocal), IdealMasks.openings input (c.aPeer, c.bPeer))
+    invFun := fun ((a, b, c), msg) =>
+      let p := (IdealMasks.uniformOpenings input).symm msg
+      ⟨a, b, c, p.1, p.2⟩
+    left_inv := by
+      intro c
+      have h := (IdealMasks.uniformOpenings input).symm_apply_apply (c.aPeer, c.bPeer)
+      change (IdealMasks.uniformOpenings input).symm (IdealMasks.openings input (c.aPeer, c.bPeer)) = _ at h
+      rcases c with ⟨a, b, c, p, q⟩
+      simp only [h]
+    right_inv := by
+      rintro ⟨⟨a, b, c⟩, msg⟩
+      exact congrArg (fun m => ((a, b, c), m)) ((IdealMasks.uniformOpenings input).apply_symm_apply msg) }
+
+theorem viewEquiv_apply (right : Bool) (input : BitVec w × BitVec w) (coins : Coins w) :
+    viewEquiv right input coins = view right input coins := rfl
+
+/-- The peer's next pair of input shares may depend on the entire previous
+observed view, including local triple shares, not just on the openings. -/
+inductive ViewStrategy (w : Nat) : Nat → Type where
+  | done : ViewStrategy w 0
+  | ask {n : Nat} (input : BitVec w × BitVec w) (next : View w → ViewStrategy w n) :
+      ViewStrategy w (n + 1)
+
+/-- Sample a fresh dealer triple at each round and record the observer's view. -/
+def transcript (right : Bool) : ViewStrategy w n → IdealMasks.Rounds (Coins w) n →
+    IdealMasks.Rounds (View w) n
+  | .done, _ => ()
+  | .ask input next, (coins, rest) =>
+      let msg := view right input coins
+      (msg, transcript right (next msg) rest)
+
+private def recoverCoins (right : Bool) : ViewStrategy w n → IdealMasks.Rounds (View w) n →
+    IdealMasks.Rounds (Coins w) n
+  | .done, _ => ()
+  | .ask input next, (msg, rest) =>
+      ((viewEquiv right input).symm msg, recoverCoins right (next msg) rest)
+
+/-- With independent uniform dealer coins, a fixed number of adaptive rounds
+is simulated by independent uniform view samples. This equivalence is over
+the entire transcript including the observer's local triple shares. -/
+theorem adaptive_view_simulator (right : Bool) (s : ViewStrategy w n) :
+    ∃ reindex : IdealMasks.Rounds (Coins w) n ≃ IdealMasks.Rounds (View w) n,
+      ∀ coins, transcript right s coins = reindex coins := by
+  refine ⟨⟨transcript right s, recoverCoins right s, ?_, ?_⟩, fun _ => rfl⟩
+  · intro coins
+    induction s with
+    | done => cases coins; rfl
+    | ask input next ih =>
+      obtain ⟨c, rest⟩ := coins
+      simp only [transcript, recoverCoins, ih, ← viewEquiv_apply, Equiv.symm_apply_apply]
+      rfl
+  · intro msgs
+    induction s with
+    | done => cases msgs; rfl
+    | ask input next ih =>
+      obtain ⟨msg, rest⟩ := msgs
+      have hm : view right input ((viewEquiv right input).symm msg) = msg :=
+        (viewEquiv right input).apply_symm_apply msg
+      simp only [transcript, recoverCoins, hm, ih]
+      rfl
+
 end MpcRef.IdealDealer
