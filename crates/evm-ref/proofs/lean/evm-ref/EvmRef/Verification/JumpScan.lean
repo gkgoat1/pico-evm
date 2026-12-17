@@ -513,6 +513,53 @@ theorem reference_jumpi_taken (m : evm_ref.Machine) (hrun : m.status = .Running)
   refine ⟨{m with stack := stk, pc := pc}, ?_, hrun, rfl, hstk, hv⟩
   simpa [hc, hd, hlook] using hstep
 
+/-- The Rust reference can execute the validated JUMPDEST immediately after
+JUMPI. The second step advances by one without changing the remaining stack. -/
+theorem reference_jumpdest_at_valid_target (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (model : EvmSpec.Code) (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max)
+    (hdest : m.pc.val ∈ EvmSpec.Bytecode.validJumpdests model) :
+    ∃ m', evm_ref.step m = ok (.Running, m') ∧ m'.status = .Running ∧
+      m'.code = m.code ∧ m'.stack = m.stack ∧ m'.pc.val = m.pc.val + 1 := by
+  have hfetch := JumpScan.validJumpdest_fetch model m.pc.val hdest
+  rw [hcode, List.getElem?_map] at hfetch
+  have hpc : m.pc.val < m.code.val.length := by
+    by_contra hn
+    rw [List.getElem?_eq_none (Nat.le_of_not_gt hn)] at hfetch
+    contradiction
+  rw [List.getElem?_eq_getElem hpc] at hfetch
+  have hop : m.code.val[m.pc.val] = 91#u8 := by
+    apply UScalar.eq_of_val_eq
+    have hv := congrArg UInt8.toNat (Option.some.inj hfetch)
+    have hf : m.code.val[m.pc.val].val < 256 := m.code.val[m.pc.val].bv.isLt
+    simpa [Nat.mod_eq_of_lt hf] using hv
+  obtain ⟨pc', hnext, hval⟩ := StopRefinement.pc_add m.pc 1#usize (by
+    change m.pc.val + 1 ≤ Usize.max
+    omega)
+  exact ⟨{m with pc := pc'}, StopRefinement.reference_jumpdest m hrun hpc hop pc' hnext,
+    hrun, rfl, rfl, hval⟩
+
+/-- The extracted JUMPI and its target JUMPDEST compose without a second
+fetch assumption. -/
+theorem reference_jumpi_jumpdest (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest]) (model : EvmSpec.Code)
+    (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max)
+    (hcond : cond.val.any (fun b => b.val != 0) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b.val != 0) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests model) :
+    ∃ m' m'', evm_ref.step m = ok (.Running, m') ∧ evm_ref.step m' = ok (.Running, m'') ∧
+      m''.status = .Running ∧ m''.code = m.code ∧ m''.stack.val = pre ∧
+      m''.pc.val = (StopRefinement.targetLow dest).bv.toNat + 1 := by
+  obtain ⟨m', hstep, hrun', hcode', hstk, htarget⟩ := reference_jumpi_taken m hrun hpc hop pre cond dest
+    hs model hcode hcap hcond hhigh hdest
+  obtain ⟨m'', hd, hr, hc, hs, hp⟩ := reference_jumpdest_at_valid_target m' hrun' model
+    (by rw [hcode']; exact hcode) (by rwa [hcode']) (by rwa [htarget])
+  exact ⟨m', m'', hstep, hd, hr, hc.trans hcode', (congrArg (·.val) hs).trans hstk,
+    hp.trans (congrArg (· + 1) htarget)⟩
+
 /-- The byte-mode branch decision matches the extracted step after two successful
 pops. A rejected jump passes status 6 to DONE and keeps the post-dispatch r7;
 the reference reports Invalid and keeps its original opcode PC. -/
