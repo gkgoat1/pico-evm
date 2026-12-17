@@ -157,4 +157,39 @@ theorem step_and_private (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
     Rv32Xor.step_write_suffix g inst ts rest zero out {pool with i := i} hz hsuffix
       (decode_and before inst pool _ out h he)⟩
 
+/-- A public operand selects a triple-free AND path, even on an empty pool. -/
+theorem step_and_public (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (h : IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hpublic : let before := {g with regs := g.regs.set 0#usize zero}
+      let a := Rv32Xor.readField before inst 15
+      let b := Rv32Xor.readField before inst 20
+      rv32.is_public a = ok true ∨ (rv32.is_public a = ok false ∧ rv32.is_public b = ok true)) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let a := Rv32Xor.readField before inst 15
+    let b := Rv32Xor.readField before inst 20
+    let rd := Rv32Xor.regField inst 7
+    ∃ out : Share,
+      (rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y))) ∧
+      let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+      rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+        regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, ts) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let a := Rv32Xor.readField before inst 15
+  let b := Rv32Xor.readField before inst 20
+  let pool : rv32.Pool := ⟨ts, 0#usize⟩
+  have hs : ∃ out, rv32.and_regs a b pool = ok (.Ok out, pool) ∧
+      rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y)) := by
+    rcases hpublic with ha | ⟨ha, hb⟩
+    · exact and_regs_public_left a b pool ha
+    · exact and_regs_public_right a b pool ha hb
+  obtain ⟨out, he, hc⟩ := hs
+  exact ⟨out, hc, Rv32Xor.step_write_no_triples g inst ts zero out hz
+    (decode_and before inst pool pool out h he)⟩
+
 end MpcRef.Rv32And
