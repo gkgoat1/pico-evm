@@ -189,50 +189,111 @@ private theorem value_zero (bs : List (BitVec 8)) :
     · rintro ⟨rfl, ht⟩
       exact ⟨rfl, ht⟩
 
-private theorem nonzero_word (w : AddReference.WordBytes) :
-    (w.val.any (fun b => b != 0#u8)) = decide ((decodeWord w).toNat ≠ 0) := by
+private theorem decoded_value (w : AddReference.WordBytes) :
+    (decodeWord w).toNat = ThumbAdd.value (w.val.map U8.bv).reverse := by
   let bs := (w.val.map U8.bv).reverse
   have hlen : bs.length = 32 := by simp [bs]
-  have hval : (decodeWord w).toNat = ThumbAdd.value bs := by
-    have hlt := Nat.lt_of_lt_of_eq (BitVec.fromLEBytes bs).isLt
-      (congrArg (fun n => 2^(8*n)) hlen)
-    simp only [decodeWord, BitVec.fromBEBytes, BitVec.toNat_setWidth, BitVec.toNat_cast]
-    change (BitVec.fromLEBytes bs).toNat % 2^256 = _
-    rw [Nat.mod_eq_of_lt hlt, AddReference.fromLEBytes_value]
-  have hz : w.val.any (fun b => b != 0#u8) = false ↔ (decodeWord w).toNat = 0 := by
-    rw [hval, value_zero, List.any_eq_false]
-    simp only [bs, List.mem_reverse, List.mem_map, Bool.not_eq_true, bne_eq_false_iff_eq]
+  have hlt := Nat.lt_of_lt_of_eq (BitVec.fromLEBytes bs).isLt
+    (congrArg (fun n => 2^(8*n)) hlen)
+  simp only [decodeWord, BitVec.fromBEBytes, BitVec.toNat_setWidth, BitVec.toNat_cast]
+  change (BitVec.fromLEBytes bs).toNat % 2^256 = _
+  rw [Nat.mod_eq_of_lt hlt, AddReference.fromLEBytes_value]
+
+private theorem bytes_zero (xs : List U8) :
+    xs.any (fun b => b != 0#u8) = false ↔ ThumbAdd.value (xs.map U8.bv).reverse = 0 := by
+    rw [value_zero, List.any_eq_false]
+    simp only [List.mem_reverse, List.mem_map, Bool.not_eq_true, bne_eq_false_iff_eq]
     constructor
     · rintro h _ ⟨b, hb, rfl⟩
       rw [h b hb]; rfl
     · intro h b hb
       exact U8.bv_eq_imp_eq _ _ (h _ ⟨b, hb, rfl⟩)
+private theorem nonzero_word (w : AddReference.WordBytes) :
+    (w.val.any (fun b => b != 0#u8)) = decide ((decodeWord w).toNat ≠ 0) := by
+  have hz : w.val.any (fun b => b != 0#u8) = false ↔ (decodeWord w).toNat = 0 := by
+    rw [decoded_value, bytes_zero]
   cases ha : w.val.any (fun b => b != 0#u8) with
   | false => simp [hz.mp ha]
   | true =>
     have hn : (decodeWord w).toNat ≠ 0 := fun he => Bool.noConfusion (ha.symm.trans (hz.mpr he))
     simp [hn]
 
-/-- A zero condition falls through. Otherwise the model and reference apply
-identical target checks, given the extracted decoder's result and its numeric
-interpretation. Oversized target words are outside this statement. -/
+private theorem value_append (xs ys : List (BitVec 8)) :
+    ThumbAdd.value (xs ++ ys) = ThumbAdd.value xs + 256^xs.length * ThumbAdd.value ys := by
+  induction xs with
+  | nil => simp [ThumbAdd.value]
+  | cons x xs ih => simp [ThumbAdd.value, ih, Nat.pow_succ, Nat.mul_add, Nat.mul_comm,
+      Nat.mul_assoc, Nat.add_assoc]
+
+private theorem low_bytes (w : AddReference.WordBytes) :
+    w.val.drop 28 = [w.val[28]'(by simp), w.val[29]'(by simp),
+      w.val[30]'(by simp), w.val[31]'(by simp)] := by
+  apply List.ext_getElem
+  · simp
+  · intro i hi _
+    have h : i < 4 := by simpa using hi
+    have hi' : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases hi' with rfl | rfl | rfl | rfl <;> simp
+
+private theorem target_value (w : AddReference.WordBytes) :
+    (decodeWord w).toNat = (StopRefinement.targetLow w).val +
+      2^32 * ThumbAdd.value ((w.val.take 28).map U8.bv).reverse := by
+  have hlow : (StopRefinement.targetLow w).val = ThumbAdd.value ((w.val.drop 28).map U8.bv).reverse := by
+    rw [low_bytes]
+    unfold StopRefinement.targetLow Aeneas.Std.core.num.U32.from_be_bytes
+    simp only [UScalar.val, BitVec.toNat_cast]
+    rw [BitVec.fromBEBytes, BitVec.toNat_cast, AddReference.fromLEBytes_value]
+    rfl
+  rw [decoded_value, hlow]
+  have he : (w.val.map U8.bv).reverse = ((w.val.drop 28).map U8.bv).reverse ++
+      ((w.val.take 28).map U8.bv).reverse := by
+    rw [← List.reverse_append, ← List.map_append, List.take_append_drop]
+  rw [he, value_append]
+  simp
+
+/-- The target decoder either supplies the exact address or rejects a word
+outside the 32-bit range. -/
+theorem target_decode_value (w : AddReference.WordBytes) :
+    (∃ p : Usize, evm_ref.dest_index w = ok (.Some p) ∧ p.val = (decodeWord w).toNat) ∨
+    (evm_ref.dest_index w = ok .None ∧ 2^32 ≤ (decodeWord w).toNat) := by
+  have hv := target_value w
+  cases hb : (w.val.take 28).any (fun b => b != 0#u8) with
+  | false =>
+    have hz := (bytes_zero _).mp hb
+    refine Or.inl ⟨UScalar.cast .Usize (StopRefinement.targetLow w), ?_, ?_⟩
+    · rw [StopRefinement.target_decode, hb]; rfl
+    · rw [UScalar.cast_val_eq, hv, hz]
+      have hbits : 2^32 ≤ 2^UScalarTy.Usize.numBits := by
+        change 2^32 ≤ 2^System.Platform.numBits
+        rcases System.Platform.numBits_eq with hh | hh <;> (rw [hh]; try decide)
+      simpa using Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (StopRefinement.targetLow w).bv.isLt hbits)
+  | true =>
+    have hn : ThumbAdd.value ((w.val.take 28).map U8.bv).reverse ≠ 0 := by
+      intro he
+      have hf := (bytes_zero _).mpr he
+      rw [hb] at hf
+      contradiction
+    refine Or.inr ⟨?_, by omega⟩
+    rw [StopRefinement.target_decode, hb]; rfl
+
+/-- A zero condition falls through without decoding the target. A taken
+branch agrees on all 256-bit targets, including words too large for the
+reference's 32-bit decoder, provided the code fits in that address space. -/
 theorem jumpi_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
     (hop : m.code.val[m.pc.val] = 87#u8) (hgas : EvmSpec.Gas.high ≤ s.gas)
     (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
     (hs : m.stack.val = (pre ++ [cond]) ++ [dest])
     (hcap : m.code.val.length + 32 ≤ Usize.max)
-    (htable : s.jumpdests = EvmSpec.Bytecode.jumpdestTable s.code)
-    (target : Usize)
-    (hdecode : (decodeWord cond).toNat ≠ 0 →
-      evm_ref.dest_index dest = ok (.Some target) ∧ target.val = (decodeWord dest).toNat) :
+    (hsize : s.code.size ≤ 2^32)
+    (htable : s.jumpdests = EvmSpec.Bytecode.jumpdestTable s.code) :
     let base := {s with stack := (pre.map decodeWord).toArray, gas := s.gas - EvmSpec.Gas.high}
-    if (decodeWord cond).toNat ≠ 0 ∧ s.jumpdests.getD target.val false = false then
+    if (decodeWord cond).toNat ≠ 0 ∧ s.jumpdests.getD (decodeWord dest).toNat false = false then
       EvmSpec.step s = .error .invalidJump ∧
         ∃ m', evm_ref.step m = ok (.Invalid, m') ∧ m'.status = .Invalid ∧
           m'.pc = m.pc ∧ m'.code = m.code ∧ m'.stack.val = pre
     else
-      let s' := {base with pc := if (decodeWord cond).toNat = 0 then s.pc + 1 else target.val}
+      let s' := {base with pc := if (decodeWord cond).toNat = 0 then s.pc + 1 else (decodeWord dest).toNat}
       EvmSpec.step s = .ok (.running, s') ∧
         ∃ m', evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
   obtain ⟨stk, next, hstk, hnext, hstep⟩ := StopRefinement.reference_jumpi m hrun hpc hop pre cond dest hs
@@ -241,9 +302,6 @@ theorem jumpi_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
   have hst : s.stack = (stackBase.push (decodeWord cond)).push (decodeWord dest) := by
     apply _root_.Array.toList_inj.mp
     simp [h.2.2, hs, stackBase]
-  have hvalid : evm_ref.is_jumpdest m.code target = ok (s.jumpdests.getD target.val false) := by
-    rw [htable]
-    exact JumpScan.lookup_agrees m.code target s.code h.2.1 hcap
   rw [nonzero_word] at hstep
   by_cases hz : (decodeWord cond).toNat = 0
   · dsimp only
@@ -254,25 +312,45 @@ theorem jumpi_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
         hz, pure, Except.pure, Bind.bind, Except.bind]
     · simpa [hz] using hstep
     · exact ⟨by simp [hnext, h.1], h.2.1, by simp [hstk]⟩
-  · obtain ⟨hd, hn⟩ := hdecode hz
-    by_cases hv : s.jumpdests.getD target.val false = false
+  · have hcheck : (do
+        let decoded ← evm_ref.dest_index dest
+        match decoded with
+        | .None => ok false
+        | .Some target => evm_ref.is_jumpdest m.code target) =
+        ok (s.jumpdests.getD (decodeWord dest).toNat false) := by
+      rcases target_decode_value dest with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+      · rw [hd, ← hn, htable]
+        exact (Aeneas.Std.bind_ok _ _).trans (JumpScan.lookup_agrees m.code target s.code h.2.1 hcap)
+      · rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn), hd]
+        exact Aeneas.Std.bind_ok _ _
+    by_cases hv : s.jumpdests.getD (decodeWord dest).toNat false = false
     · dsimp only
       rw [ite_eq_left ⟨hz, hv⟩]
       refine ⟨?_, {m with stack := stk, status := .Invalid}, ?_, rfl, rfl, rfl, hstk⟩
       · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
-          EvmSpec.State.charge, Nat.not_lt.mpr hgas, hz, ← hn, hv,
+          EvmSpec.State.charge, Nat.not_lt.mpr hgas, hz, hv,
           pure, Except.pure, Bind.bind, Except.bind]
         rfl
-      · simpa [hz, hd, hvalid, hv] using hstep
+      · rcases target_decode_value dest with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+        · rw [hd, hv] at hcheck
+          have ht : evm_ref.is_jumpdest m.code target = ok false :=
+            (Aeneas.Std.bind_ok (CoreModels.core.option.Option.Some target) _).symm.trans hcheck
+          simpa [hz, hd, ht] using hstep
+        · simpa [hz, hd] using hstep
     · dsimp only
       rw [ite_eq_right (fun hh => hv hh.2), ite_eq_right hz]
-      have hv' : s.jumpdests.getD target.val false = true := Bool.eq_true_of_not_eq_false hv
-      refine ⟨?_, {m with stack := stk, pc := target}, ?_, ?_, hrun⟩
-      · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst, stackBase,
-          EvmSpec.State.charge, Nat.not_lt.mpr hgas, hz, ← hn, hv',
-          pure, Except.pure, Bind.bind, Except.bind]
-      · simpa [hz, hd, hvalid, hv'] using hstep
-      · exact ⟨rfl, h.2.1, by simp [hstk]⟩
+      have hv' := Bool.eq_true_of_not_eq_false hv
+      rcases target_decode_value dest with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+      · rw [hd, hv'] at hcheck
+        have ht : evm_ref.is_jumpdest m.code target = ok true :=
+          (Aeneas.Std.bind_ok (CoreModels.core.option.Option.Some target) _).symm.trans hcheck
+        refine ⟨?_, {m with stack := stk, pc := target}, ?_, ?_, hrun⟩
+        · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst, stackBase,
+            EvmSpec.State.charge, Nat.not_lt.mpr hgas, hz, hv',
+            pure, Except.pure, Bind.bind, Except.bind]
+        · simpa [hz, hd, ht] using hstep
+        · exact ⟨hn.symm, h.2.1, by simp [hstk]⟩
+      · exact (hv (by rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn)])).elim
 
 /-- Both independent bytecode interpreters stop at STOP, without a gas or
 stack-size precondition. The reference changes only its run status. -/

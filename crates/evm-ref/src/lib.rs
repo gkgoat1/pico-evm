@@ -220,7 +220,7 @@ fn dest_index(word: &[u8; 32]) -> Option<usize> {
     if word[..28].iter().any(|b| *b != 0) {
         return None;
     }
-    Some(u32::from_be_bytes(word[28..32].try_into().ok()?) as usize)
+    Some(u32::from_be_bytes([word[28], word[29], word[30], word[31]]) as usize)
 }
 
 /// An instruction-start JUMPDEST, not a byte in a PUSH immediate.
@@ -326,6 +326,19 @@ mod tests {
         let mut m = Machine::new(code);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn jumpi_only_checks_an_oversized_target_when_taken() {
+        let mut target = word_u8(1);
+        target[27] = 1; // 2^32 + 1, whose low 32 bits are a valid JUMPDEST.
+        for (cond, status, pc) in [(0, Status::Running, 1), (1, Status::Invalid, 0)] {
+            let mut m = Machine::new(vec![0x57, 0x5b]);
+            m.stack.extend([word_u8(42), word_u8(cond), target]);
+            assert_eq!(step(&mut m), status);
+            assert_eq!(m.pc, pc);
+            assert_eq!(m.stack, vec![word_u8(42)]);
+        }
     }
 
     #[test]

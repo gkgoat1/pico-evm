@@ -617,24 +617,14 @@ def dest_index
   if b
   then ok core.option.Option.None
   else
-    let s1 ←
-      core.Array.Insts.CoreOpsIndexIndex.index
-        (core.Slice.Insts.CoreOpsIndexIndex
-        (core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexSliceSlice
-        Std.U8)) word { start := 28#usize, «end» := 32#usize }
-    let r ←
-      core.Array.Insts.CoreConvertTryFromShared0SliceTryFromSliceError.try_from
-        4#usize core.U8.Insts.CoreMarkerCopy s1
-    let o ← core.result.Result.ok r
-    let cf ← core.option.Option.Insts.CoreOpsTry_traitTry.branch o
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let i1 ← core.num.U32.from_be_bytes val
-      let i2 ← lift (UScalar.cast .Usize i1)
-      ok (core.option.Option.Some i2)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.option.Option.Insts.CoreOpsTry_traitFromResidualOptionNever.from_residual
-        Std.Usize residual
+    let i1 ← Array.index_usize word 28#usize
+    let i2 ← Array.index_usize word 29#usize
+    let i3 ← Array.index_usize word 30#usize
+    let i4 ← Array.index_usize word 31#usize
+    let i5 ←
+      core.num.U32.from_be_bytes (Array.make 4#usize [ i1, i2, i3, i4 ])
+    let i6 ← lift (UScalar.cast .Usize i5)
+    ok (core.option.Option.Some i6)
 
 /-- [evm_ref::step::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}::call_mut]:
     Source: 'crates/evm-ref/src/lib.rs', lines 188:46-188:57 -/

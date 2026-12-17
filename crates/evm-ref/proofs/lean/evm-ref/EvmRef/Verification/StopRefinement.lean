@@ -224,8 +224,9 @@ theorem reference_add (m : Machine) (hrun : m.status = .Running)
 private abbrev byteIter := core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT U8
 private abbrev nonzeroByte := evm_ref.step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
 
-private theorem any_nonzero (it : core.slice.iter.Iter U8) :
-    ∃ tail, core.iter.traits.iterator.iter_any_loop byteIter nonzeroByte it () =
+private theorem any_nonzero {F : Type} (f : core.ops.function.FnMut F U8 Bool)
+    (hf : ∀ x b, f.call_mut x b = ok (b != 0#u8, x)) (x : F) (it : core.slice.iter.Iter U8) :
+    ∃ tail, core.iter.traits.iterator.iter_any_loop byteIter f it x =
       ok (it.val.any (fun b => b != 0#u8), tail) := by
   unfold core.iter.traits.iterator.iter_any_loop
   rw [Aeneas.Std.loop.eq_1]
@@ -246,18 +247,62 @@ private theorem any_nonzero (it : core.slice.iter.Iter U8) :
         rust_primitives.sequence.seq_len, rust_primitives.sequence.seq_remove, UScalar.eq_equiv, h, rest]
       rfl
     by_cases hb : b = 0#u8
-    · obtain ⟨tail, ht⟩ := any_nonzero rest
+    · obtain ⟨tail, ht⟩ := any_nonzero f hf x rest
       refine ⟨tail, ?_⟩
       subst b
       simpa [h, hr, core.iter.traits.iterator.iter_any_loop.body, hn,
-        step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut,
+        hf,
         core.iter.traits.iterator.iter_any_loop] using ht
     · refine ⟨rest, ?_⟩
       have hbv : b.val ≠ 0 := fun he => hb (UScalar.eq_of_val_eq he)
       simp [hb, hbv, core.iter.traits.iterator.iter_any_loop.body, hn,
-        step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut]
+        hf]
 termination_by it.val.length
 decreasing_by rw [hr, h]; simp
+
+def targetLow (word : AddReference.WordBytes) : U32 :=
+  Aeneas.Std.core.num.U32.from_be_bytes (Array.make 4#usize
+    [word.val[28]'(by simp), word.val[29]'(by simp), word.val[30]'(by simp), word.val[31]'(by simp)])
+
+/-- The decoder rejects nonzero high bytes and reads the low four in big-endian order. -/
+theorem target_decode (word : AddReference.WordBytes) :
+    evm_ref.dest_index word = (if (word.val.take 28).any (fun b => b != 0#u8) then ok .None
+      else ok (.Some (UScalar.cast .Usize (targetLow word)))) := by
+  have hl : word.val.length = 32 := word.property
+  let high : Slice U8 := Slice.from (word.val.take 28) (by scalar_tac)
+  have hh : high.val = word.val.take 28 := Slice.from_val _ _
+  have hslice : Slice.subslice (Array.to_slice word) ⟨0#usize, 28#usize⟩ = ok high := by
+    simp [Slice.subslice, Array.to_slice, List.slice, hl, high]
+  have hprefix : core.Array.Insts.CoreOpsIndexIndex.index
+      (core.Slice.Insts.CoreOpsIndexIndex
+        (core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexSliceSlice U8))
+      word { «end» := 28#usize } = ok high := by
+    simp [core.Array.Insts.CoreOpsIndexIndex.index, core.array.Array.as_slice,
+      rust_primitives.slice.array_as_slice, core.Slice.Insts.CoreOpsIndexIndex.index,
+      core.ops.range.RangeToUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
+      rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, hslice]
+  obtain ⟨tail, ha⟩ := any_nonzero
+    evm_ref.dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool
+    (fun _ _ => rfl) () high
+  unfold evm_ref.dest_index
+  simp [hprefix, core.slice.Slice.iter, rust_primitives.sequence.seq_from_slice,
+    core.iter.traits.iterator.Iterator.any.default]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  change (do
+    let r ← core.iter.traits.iterator.iter_any_loop byteIter
+      evm_ref.dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool high ()
+    _) = _
+  rw [ha]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  rw [hh]
+  split <;> rename_i h
+  · have hb : (word.val.take 28).any (fun b => b != 0#u8) = true := by simpa using h
+    rw [hb]
+    rfl
+  · have hb : (word.val.take 28).any (fun b => b != 0#u8) = false :=
+      Bool.eq_false_of_not_eq_true (by simpa using h)
+    simp [hb, targetLow, Array.index_usize, hl,
+      core.num.U32.from_be_bytes, rust_primitives.arithmetic.from_be_bytes_u32, lift]
 
 /-- With two operands, the extracted JUMPI first removes the destination
 and condition. The target decoder is used only for a nonzero condition. -/
@@ -282,7 +327,7 @@ theorem reference_jumpi (m : Machine) (hrun : m.status = .Running)
   obtain ⟨st₂, hst₂, hp₂⟩ := pop_last {m with stack := st₁} pre cond hst₁
   have hcap := m.code.property
   obtain ⟨next, hnext, hn⟩ := pc_add m.pc 1#usize (by scalar_tac)
-  obtain ⟨tail, hscan⟩ := any_nonzero (Array.to_slice cond)
+  obtain ⟨tail, hscan⟩ := any_nonzero nonzeroByte (fun _ _ => rfl) () (Array.to_slice cond)
   refine ⟨st₂, next, hst₂, by simpa using hn, ?_⟩
   simp only [hrun] at hp₂
   unfold evm_ref.step

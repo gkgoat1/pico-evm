@@ -225,6 +225,17 @@ theorem table_agrees (code : EvmSpec.Code) (target : Nat) :
   · simp [h, hbound h]
   · by_cases ht : target < code.size <;> simp [h, ht]
 
+/-- Positions beyond the code cannot be valid jump destinations. -/
+theorem lookup_out_of_bounds (code : EvmSpec.Code) (target : Nat)
+    (h : code.size ≤ target) : (EvmSpec.Bytecode.jumpdestTable code).getD target false = false := by
+  rw [table_agrees]
+  apply decide_eq_false_iff_not.mpr
+  intro hm
+  obtain ⟨i, hi, hb⟩ := scan_hit code.toList 0 0 target hm
+  have hi' := (List.getElem?_eq_some_iff.mp hb).1
+  simp only [Array.length_toList, Nat.zero_add] at hi hi'
+  omega
+
 /-- Bridge the extracted validator to the initialized lookup used by JUMP and JUMPI. -/
 theorem lookup_agrees (code : Slice U8) (target : Usize) (s : EvmSpec.Code)
     (hcode : s.toList = code.val.map (fun b => UInt8.ofNat b.val))
