@@ -19,6 +19,47 @@ def Op.Matches (op : Op) (inst : U32) : Prop :=
   | .xor => Rv32Xor.IsXor inst
   | .immediate logic => Rv32Immediate.IsLogic logic inst
 
+private instance (op : Op) (inst : U32) : Decidable (op.Matches inst) := by
+  cases op with
+  | xor => unfold Op.Matches Rv32Xor.IsXor; infer_instance
+  | immediate logic => unfold Op.Matches Rv32Immediate.IsLogic; infer_instance
+
+/-- Classify an instruction solely from its public bits. -/
+def classify (inst : U32) : Option Op :=
+  if Op.Matches .xor inst then some .xor
+  else if Op.Matches (.immediate .xor) inst then some (.immediate .xor)
+  else if Op.Matches (.immediate .or) inst then some (.immediate .or)
+  else if Op.Matches (.immediate .and) inst then some (.immediate .and)
+  else none
+
+private theorem matches_unique (inst : U32) (a b : Op)
+    (ha : a.Matches inst) (hb : b.Matches inst) : a = b := by
+  cases a <;> cases b <;> try rfl
+  · exact False.elim (by have h := ha.1.symm.trans hb.1; contradiction)
+  · exact False.elim (by have h := ha.1.symm.trans hb.1; contradiction)
+  · rename_i a b
+    have h := ha.2.symm.trans hb.2
+    cases a <;> cases b <;> first | rfl | contradiction
+
+/-- Classification accepts exactly the supported instruction encodings. -/
+theorem classify_eq_some (inst : U32) (op : Op) : classify inst = some op ↔ op.Matches inst := by
+  unfold classify
+  split <;> rename_i h1
+  · simpa only [Option.some.injEq] using
+      (show Op.xor = op ↔ op.Matches inst from ⟨(· ▸ h1), matches_unique inst _ _ h1⟩)
+  split <;> rename_i h2
+  · simpa only [Option.some.injEq] using
+      (show Op.immediate .xor = op ↔ op.Matches inst from ⟨(· ▸ h2), matches_unique inst _ _ h2⟩)
+  split <;> rename_i h3
+  · simpa only [Option.some.injEq] using
+      (show Op.immediate .or = op ↔ op.Matches inst from ⟨(· ▸ h3), matches_unique inst _ _ h3⟩)
+  split <;> rename_i h4
+  · simpa only [Option.some.injEq] using
+      (show Op.immediate .and = op ↔ op.Matches inst from ⟨(· ▸ h4), matches_unique inst _ _ h4⟩)
+  · cases op with
+    | xor => simp [h1]
+    | immediate op => cases op <;> simp [h2, h3, h4]
+
 def Op.clear (op : Op) (inst : U32) : List U32 → List U32 :=
   match op with
   | .xor => Rv32Xor.clearXor inst

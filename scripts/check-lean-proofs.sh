@@ -112,6 +112,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32Immediate.simulate_logic_lane MpcRef.Rv32Immediate.step_logic_clear \
     MpcRef.Rv32Xor.run_loop_linear_suffix MpcRef.Rv32LocalLogic.step_correct \
     MpcRef.Rv32LocalLogic.run_supplied_correct MpcRef.Rv32LocalLogic.run_correct \
+    MpcRef.Rv32LocalLogic.classify_eq_some \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
