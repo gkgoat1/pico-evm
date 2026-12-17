@@ -56,6 +56,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.byteJumpiStack_withBitmap \
     PicoEvm.ThumbJump.byteJumpi_agrees \
     PicoEvm.ThumbPop.pop2_success PicoEvm.ThumbPop.pop2_empty PicoEvm.ThumbPop.pop2_singleton \
+    PicoEvm.ThumbPop.pop2Store_operands \
     PicoEvm.ThumbJump.byteJumpiStack_agrees PicoEvm.ThumbJump.byteJumpiStack_underflow \
     PicoEvm.ThumbJump.byteJumpi_congr PicoEvm.ThumbJump.byteJumpiStackStore_eq \
     PicoEvm.ThumbJump.byteJumpiSaveTarget_eq PicoEvm.ThumbJump.byteJumpiStackWrites_eq \

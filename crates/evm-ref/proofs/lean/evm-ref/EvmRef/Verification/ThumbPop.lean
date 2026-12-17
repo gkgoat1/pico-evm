@@ -371,4 +371,37 @@ theorem pop2Store_preserves_word (mem : Memory) (base height : Word) (heightAddr
   exact pop2Store_outside mem base height heightAddr scratch (addr.toNat + i) hfirst hsecond
     (by omega) (by omega)
 
+/-- The height store does not alter the two copied operands. -/
+theorem pop2Store_operands (mem : Memory) (base height : Word) (heightAddr scratch : Nat)
+    (pre : List StackWord) (cond dest : StackWord)
+    (hh : height.toNat = pre.length + 2)
+    (hfit : base.toNat + 32 * height.toNat < 2^32)
+    (hsep : scratch + 64 ≤ base.toNat ∨ base.toNat + 32 * height.toNat ≤ scratch)
+    (hheight : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr)
+    (hmatch : StackMatch mem base.toNat ((pre ++ [cond]) ++ [dest]))
+    (hfirst : height ≠ 0 → PopStoreLayout base height heightAddr scratch)
+    (hsecond : height - 1 ≠ 0 → PopStoreLayout base (height - 1) heightAddr (scratch + 32)) :
+    let r := pop2Store mem base height heightAddr scratch
+    r.status = 0 ∧ r.height.toNat = pre.length ∧
+      WordMatch r.mem scratch dest ∧ WordMatch r.mem (scratch + 32) cond := by
+  obtain ⟨hs, hn, _, hd, hc, _⟩ := pop2_success mem base height scratch pre cond dest hh hfit hsep hmatch
+  have hz : height ≠ 0 := by
+    intro he
+    rw [he] at hh
+    change 0 = pre.length + 2 at hh
+    omega
+  dsimp only
+  rw [pop2Store_eq _ _ _ _ _ hfirst hsecond, ite_eq_right hz]
+  refine ⟨hs, hn, ?_, ?_⟩
+  · intro j
+    have hj := j.isLt
+    dsimp only
+    rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
+    exact hd j
+  · intro j
+    have hj := j.isLt
+    dsimp only
+    rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
+    exact hc j
+
 end PicoEvm.ThumbPop
