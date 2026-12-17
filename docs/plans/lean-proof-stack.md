@@ -219,8 +219,10 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 - Phase 8a: The extracted RV32 runner fetches and executes programs of up to 10,000 XOR, XORI, ORI,
   and ANDI words from PC zero without consuming triples. The registers reconstruct to the clear
   execution, and each party can replay its final register file from its own initial register bytes.
-  Separate public bitwise gate proofs cover reconstruction and simulation, including authorized final
-  openings, under an ideal dealer. Guest-wide privacy is open.
+  Register AND also has checked single-step reconstruction and exact pool accounting, including exhaustion.
+  Encoded ideal samples connect the extracted Beaver gate to both parties’ honest local updates and
+  couple its modeled views. The circuit model proves simulation with authorized final openings; the
+  extracted guest’s public tests, program composition, and transport are not covered by that theorem.
 - Phase 8b: OT refill remains deferred as agreed.
 
 Run `scripts/check-lean-proofs.sh` to build both packages, check modeled assembly slices against source, and audit

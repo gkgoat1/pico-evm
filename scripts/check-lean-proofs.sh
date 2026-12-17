@@ -128,6 +128,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.BeaverBytes.beaver_lanes MpcRef.BeaverBytes.beaver_open_bytes MpcRef.BeaverBytes.beaver_open_low32 \
     MpcRef.DealerBytes.lanes_encode MpcRef.DealerBytes.encoded_valid \
     MpcRef.DealerBytes.beaver_matches MpcRef.DealerBytes.beaver_local_result \
+    MpcRef.DealerBytes.incoming_matches MpcRef.DealerBytes.gate_views_coupled \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \

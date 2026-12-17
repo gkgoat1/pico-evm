@@ -73,4 +73,64 @@ theorem beaver_local_result (x y : mpc_ref.Share) (coins : Samples) :
   rw [hl i]
   exact (IdealDealer.localResult_correct right (coins i) (lanes x i) (lanes y i)).symm
 
+def inputs (right : Bool) (x y : mpc_ref.Share) (i : Fin 32) : BitVec 8 × BitVec 8 :=
+  (select right (lanes x i), select right (lanes y i))
+
+/-- A modeled incoming view at a byte position, using the extracted input
+and triple representations. `beaver_and` itself does not record a trace. -/
+def incoming (right : Bool) (x y : mpc_ref.Share) (t : mpc_ref.Triple) (i : Fin 32) :
+    IdealDealer.View 8 :=
+  ((select right (lanes t.a i), select right (lanes t.b i), select right (lanes t.c i)),
+    IdealMasks.openings (inputs (!right) x y i)
+      (select (!right) (lanes t.a i), select (!right) (lanes t.b i)))
+
+theorem incoming_matches (right : Bool) (x y : mpc_ref.Share) (coins : Samples) (i : Fin 32) :
+    incoming right x y (encodeTriple coins) i = view right (inputs (!right) x y i) (coins i) := by
+  unfold incoming view
+  rw [IdealDealer.observerCoordinates_triple]
+  simp only [encodeTriple, lanes_encode]
+
+/-- Independent uniform byte coins couple the whole modeled gate view, including
+both directions of messages and the observer's extracted output lane. This is
+conditional on running the gate, not a claim about the RV32 public tests. -/
+theorem gate_views_coupled (right : Bool) (x y x' y' : mpc_ref.Share)
+    (hinputs : ∀ i, inputs right x y i = inputs right x' y' i) :
+    ∃ reindex : Samples ≃ Samples, ∀ coins, ∃ out out',
+      mpc_ref.rv32.beaver_and x y (encodeTriple coins) = ok out ∧
+      mpc_ref.rv32.beaver_and x' y' (encodeTriple (reindex coins)) = ok out' ∧ ∀ i,
+        let v := incoming right x y (encodeTriple coins) i
+        let v' := incoming right x' y' (encodeTriple (reindex coins)) i
+        (v, outgoing (inputs right x y i) v, select right (lanes out i)) =
+          (v', outgoing (inputs right x' y' i) v', select right (lanes out' i)) := by
+  let e (i : Fin 32) := (IdealDealer.viewEquiv right (inputs (!right) x y i)).trans
+    (IdealDealer.viewEquiv right (inputs (!right) x' y' i)).symm
+  refine ⟨⟨fun s i => e i (s i), fun s i => (e i).symm (s i), ?_, ?_⟩, ?_⟩
+  · intro s; funext i; exact (e i).symm_apply_apply (s i)
+  · intro s; funext i; exact (e i).apply_symm_apply (s i)
+  · intro coins
+    let coins' : Samples := fun i => e i (coins i)
+    obtain ⟨out, he, ho⟩ := beaver_local_result x y coins
+    obtain ⟨out', he', ho'⟩ := beaver_local_result x' y' coins'
+    refine ⟨out, out', he, he', fun i => ?_⟩
+    have hv : view right (inputs (!right) x' y' i) (coins' i) =
+        view right (inputs (!right) x y i) (coins i) := by
+      rw [← IdealDealer.viewEquiv_apply, ← IdealDealer.viewEquiv_apply]
+      exact (IdealDealer.viewEquiv right (inputs (!right) x' y' i)).apply_symm_apply _
+    change (incoming right x y (encodeTriple coins) i,
+        outgoing (inputs right x y i) (incoming right x y (encodeTriple coins) i),
+        select right (lanes out i)) =
+      (incoming right x' y' (encodeTriple coins') i,
+        outgoing (inputs right x' y' i) (incoming right x' y' (encodeTriple coins') i),
+        select right (lanes out' i))
+    have hm : incoming right x' y' (encodeTriple coins') i =
+        incoming right x y (encodeTriple coins) i :=
+      (incoming_matches right x' y' coins' i).trans (hv.trans (incoming_matches right x y coins i).symm)
+    have result (a b : mpc_ref.Share) (s : Samples) (o : mpc_ref.Share)
+        (h : select right (lanes o i) = localResult right (inputs right a b i)
+          (view right (inputs (!right) a b i) (s i))) :
+        select right (lanes o i) = localResult right (inputs right a b i)
+          (incoming right a b (encodeTriple s) i) := by
+      rw [incoming_matches]; exact h
+    rw [result x y coins out (ho i right), result x' y' coins' out' (ho' i right), hm, hinputs i]
+
 end MpcRef.DealerBytes
