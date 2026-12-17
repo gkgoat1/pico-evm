@@ -83,6 +83,9 @@ stacks return status 3 before arithmetic. With a separated frame, the ordered bo
 pointer, cap, base, and height, and retains the final height store. The projected tail uses the
 post-body memory to reach the tagged continuation or return through the interpreter epilogue.
 Those transfer proofs assume readable saved words and resolved literals.
+The projected MUL helper now computes the full 64-byte product and writes the low 32 bytes in
+big-endian order. The temporary product buffer must be disjoint from the inputs and destination,
+but the destination may alias either input. The extracted Rust MUL and handler ABI are still open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

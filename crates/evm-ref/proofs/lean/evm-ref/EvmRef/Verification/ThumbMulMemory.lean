@@ -221,4 +221,99 @@ theorem fullMem_outside (mem : Memory) (prod a b q : Nat) (hq : q < prod ∨ pro
   exact (rowsMem_outside _ _ _ _ _ _ _ hq).trans
     ((ThumbByteLoop.zero_at mem prod 64 q).trans (ite_eq_right (by omega)))
 
+private theorem readBytes_take (mem : Memory) (base n k : Nat) (hk : k ≤ n) :
+    (readBytes mem base n).take k = readBytes mem base k := by
+  induction k generalizing n base with
+  | zero => simp [readBytes]
+  | succ k ih =>
+    cases n with
+    | zero => omega
+    | succ n =>
+      simp only [readBytes, List.take_succ_cons, ih _ _ (by omega : k ≤ n)]
+
+private theorem readBytes_snoc (mem : Memory) (base n : Nat) :
+    readBytes mem base (n + 1) = readBytes mem base n ++ [mem (base + n)] := by
+  induction n generalizing base with
+  | zero => simp [readBytes]
+  | succ n ih =>
+    rw [readBytes, ih (base + 1), readBytes, List.cons_append]
+    rw [show base + 1 + n = base + (n + 1) by omega]
+
+theorem descending_eq_reverse (mem : Memory) (base n : Nat) :
+    descending mem base n = (readBytes mem base n).reverse := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [descending, readBytes_snoc, List.reverse_append, ih]
+    rfl
+
+/-- The wrapper reads low product bytes in ascending order and writes the
+result from its lowest byte to its highest byte (descending addresses). -/
+def reverseCopy (mem : Memory) (dst src : Nat) : Nat → Memory
+  | 0 => mem
+  | n + 1 => reverseCopy (store mem (dst + n) (mem src)) dst (src + 1) n
+
+theorem reverseCopy_outside (mem : Memory) (dst src n q : Nat)
+    (h : q < dst ∨ dst + n ≤ q) : reverseCopy mem dst src n q = mem q := by
+  induction n generalizing mem src with
+  | zero => rfl
+  | succ n ih =>
+    rw [reverseCopy, ih _ _ (by omega)]
+    exact ite_eq_right (by omega)
+
+theorem reverseCopy_reads (mem : Memory) (dst src n : Nat)
+    (hsep : dst + n ≤ src ∨ src + n ≤ dst) :
+    descending (reverseCopy mem dst src n) dst n = readBytes mem src n := by
+  induction n generalizing mem src with
+  | zero => rfl
+  | succ n ih =>
+    let next := store mem (dst + n) (mem src)
+    have htail := ih next (src + 1) (by omega)
+    have hkeep : readBytes next (src + 1) n = readBytes mem (src + 1) n := by
+      apply readBytes_congr
+      intro q hq hq'
+      exact ite_eq_right (by omega)
+    have hhead : reverseCopy next dst (src + 1) n (dst + n) = mem src :=
+      (reverseCopy_outside next dst (src + 1) n _ (Or.inr (Nat.le_refl _))).trans (ite_eq_left rfl)
+    change reverseCopy next dst (src + 1) n (dst + n) ::
+      descending (reverseCopy next dst (src + 1) n) dst n = mem src :: readBytes mem (src + 1) n
+    rw [hhead, htail, hkeep]
+
+/-- The wrapper finishes all operand reads before touching the destination. -/
+def lowMem (mem : Memory) (prod dst a b : Nat) : Memory :=
+  reverseCopy (fullMem mem prod a b) dst prod 32
+
+/-- Only the product buffer and destination may change. -/
+theorem lowMem_outside (mem : Memory) (prod dst a b q : Nat)
+    (hp : q < prod ∨ prod + 64 ≤ q) (hd : q < dst ∨ dst + 32 ≤ q) :
+    lowMem mem prod dst a b q = mem q :=
+  (reverseCopy_outside _ _ _ _ _ hd).trans (fullMem_outside _ _ _ _ _ hp)
+
+/-- The destination gets the modular product even when it aliases either
+operand. The 64-byte temporary must be separate from both inputs and output. -/
+theorem lowMem_reads (mem : Memory) (prod dst a b : Nat)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b)
+    (hd : dst + 32 ≤ prod ∨ prod + 64 ≤ dst) :
+    readBytes (lowMem mem prod dst a b) dst 32 =
+      ThumbMul.lowProductBE (readBytes mem a 32) (readBytes mem b 32) := by
+  have h := reverseCopy_reads (fullMem mem prod a b) dst prod 32 (by omega)
+  change descending (lowMem mem prod dst a b) dst 32 = _ at h
+  rw [descending_eq_reverse] at h
+  have ha' := descending_eq_reverse mem a 32
+  have hb' := descending_eq_reverse mem b 32
+  have hp := fullMem_reads mem prod a b ha hb
+  rw [ha', hb'] at hp
+  rw [← readBytes_take (fullMem mem prod a b) prod 64 32 (by decide), hp] at h
+  simpa only [List.reverse_reverse, ThumbMul.lowProductBE] using congrArg List.reverse h
+
+/-- Decoding the destination word yields the modular product of the entry words. -/
+theorem lowMem_correct (mem : Memory) (prod dst a b : Nat)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b)
+    (hd : dst + 32 ≤ prod ∨ prod + 64 ≤ dst) :
+    (BitVec.fromBEBytes (readBytes (lowMem mem prod dst a b) dst 32)).setWidth 256 =
+      (BitVec.fromBEBytes (readBytes mem a 32)).setWidth 256 *
+        (BitVec.fromBEBytes (readBytes mem b 32)).setWidth 256 := by
+  rw [lowMem_reads mem prod dst a b ha hb hd]
+  exact ThumbMul.lowProductBE_correct _ _ (readBytes_length ..) (readBytes_length ..)
+
 end PicoEvm.ThumbMulMemory
