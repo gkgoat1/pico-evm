@@ -13,3 +13,4 @@ import EvmRef.Verification.ThumbJump
 import EvmRef.Verification.ThumbJumpStack
 import EvmRef.Verification.ThreadImage
 import EvmRef.Verification.AddReference
+import EvmRef.Verification.ThumbAddMemory
