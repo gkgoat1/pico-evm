@@ -90,7 +90,9 @@ public tests, success requires a pointwise valid first triple and returns the re
 With an empty slice, private AND returns `ShortTriples` from the extracted step without advancing PC.
 Ideal dealer samples encode as pointwise valid Rust shares. For an isolated Beaver gate, a bijection on
 those samples preserves both modeled message directions, the observer’s triple shares, and its actual
-extracted output bytes. This proof does not cover the public tests, instruction selection, or transport.
+extracted output bytes. For two extracted RV32 AND steps that both take the private path, the coupling
+preserves the observer’s modeled messages and final register file, including when `rd = x0`. Both runs
+return the exact unused triple suffix. This does not hide the public tests or establish transport privacy.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 

@@ -320,7 +320,7 @@ theorem simulateXorLane_length (inst : U32) (input : LaneRegisters) :
   dsimp only
   split <;> simp
 
-private theorem laneRead (server : Bool) (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
+theorem laneRead (server : Bool) (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
     (laneRegisters server g)[(regField inst shift).val]?.getD zeroLane = lane server (readField g inst shift) := by
   have h : (regField inst shift).val < g.regs.val.length := by simpa using regField_lt inst shift
   simp only [laneRegisters, List.getElem?_map, List.getElem?_eq_getElem h, Option.map_some, Option.getD_some]

@@ -1,4 +1,5 @@
 import MpcRef.Verification.Rv32And
+import MpcRef.Verification.Rv32Xor
 import MpcRef.Verification.DealerBytes
 
 open Aeneas.Std hiding namespace core alloc
@@ -78,5 +79,95 @@ theorem private_helper_views (right : Bool) (a b a' b' : Share)
   · intro i
     have he : observerByte right z i = observerByte right z' i := congrArg (fun v => v.2.2) (hview i)
     rw [masked_byte _ _ _ _ ho, masked_byte _ _ _ _ ho', he]
+
+private def normalize (g : rv32.RvGuest) (zero : Share) : rv32.RvGuest :=
+  {g with regs := g.regs.set 0#usize zero}
+
+private theorem lane_eq_of_bytes (right : Bool) (a b : Share)
+    (h : ∀ i, observerByte right a i = observerByte right b i) :
+    Rv32Xor.lane right a = Rv32Xor.lane right b := by
+  apply Aeneas.Std.Array.ext
+  apply List.ext_getElem (by simp)
+  intro i ha _
+  have hi : i < 32 := by simpa using ha
+  have he := h ⟨i, hi⟩
+  apply UScalar.eq_of_val_eq
+  cases right <;> exact congrArg BitVec.toNat he
+
+private theorem read_byte_eq (right : Bool) (g g' : rv32.RvGuest) (inst : U32) (shift : Nat)
+    (h : Rv32Xor.laneRegisters right g = Rv32Xor.laneRegisters right g') (i : Fin 32) :
+    observerByte right (Rv32Xor.readField g inst shift) i =
+      observerByte right (Rv32Xor.readField g' inst shift) i := by
+  have he := (Rv32Xor.laneRead right g inst shift).symm.trans
+    ((congrArg (fun r : Rv32Xor.LaneRegisters =>
+      r[(Rv32Xor.regField inst shift).val]?.getD Rv32Xor.zeroLane) h).trans
+      (Rv32Xor.laneRead right g' inst shift))
+  cases right <;> exact congrArg (fun bytes => BeaverBytes.byte bytes i) he
+
+private def writeResult (g : rv32.RvGuest) (inst : U32) (zero out : Share) : rv32.RvGuest :=
+  let before := normalize g zero
+  let rd := Rv32Xor.regField inst 7
+  let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+  {g with regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}
+
+private theorem finish_step (g : rv32.RvGuest) (inst : U32) (zero out : Share) (ts : Slice Triple)
+    (k : Usize) (h : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hk : k.val = 1) (hlen : 1 ≤ ts.val.length)
+    (he : let before := normalize g zero
+      rv32.and_regs (Rv32Xor.readField before inst 15) (Rv32Xor.readField before inst 20)
+        ⟨ts, 0#usize⟩ = ok (.Ok out, ⟨ts, k⟩)) :
+    ∃ rest : Slice Triple, rest.val = ts.val.drop 1 ∧
+      rv32.RvGuest.step g inst ts = ok (.Ok (), writeResult g inst zero out, rest) := by
+  obtain ⟨rest, hr, hs⟩ := Rv32Pool.suffix_at ts k (by omega)
+  refine ⟨rest, hr.trans (congrArg (fun n => ts.val.drop n) hk), ?_⟩
+  exact Rv32Xor.step_write_suffix g inst ts rest zero out ⟨ts, k⟩ hz hs
+    (Rv32And.decode_and (normalize g zero) inst ⟨ts, 0#usize⟩ ⟨ts, k⟩ out h he)
+
+/-- Conditional one-step coupling of private AND. The view includes the
+modeled messages even for rd = x0; both runs return their exact pool suffix. -/
+theorem private_step_views (right : Bool) (g g' : rv32.RvGuest) (inst : U32) (zero : Share)
+    (hi : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hl : Rv32Xor.laneRegisters right g = Rv32Xor.laneRegisters right g')
+    (ha : rv32.is_public (Rv32Xor.readField (normalize g zero) inst 15) = ok false)
+    (hb : rv32.is_public (Rv32Xor.readField (normalize g zero) inst 20) = ok false)
+    (ha' : rv32.is_public (Rv32Xor.readField (normalize g' zero) inst 15) = ok false)
+    (hb' : rv32.is_public (Rv32Xor.readField (normalize g' zero) inst 20) = ok false) :
+    ∃ x y x' y',
+      rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 15) = ok x ∧
+      rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 20) = ok y ∧
+      rv32.mask_low32 (Rv32Xor.readField (normalize g' zero) inst 15) = ok x' ∧
+      rv32.mask_low32 (Rv32Xor.readField (normalize g' zero) inst 20) = ok y' ∧
+      ∃ reindex : Samples ≃ Samples, ∀ (coins : Samples) (ts ts' : Slice Triple),
+        ts.val[0]? = some (encodeTriple coins) →
+        ts'.val[0]? = some (encodeTriple (reindex coins)) →
+        ∃ (after after' : rv32.RvGuest) (rest rest' : Slice Triple),
+          rv32.RvGuest.step g inst ts = ok (.Ok (), after, rest) ∧
+          rv32.RvGuest.step g' inst ts' = ok (.Ok (), after', rest') ∧
+          rest.val = ts.val.drop 1 ∧ rest'.val = ts'.val.drop 1 ∧
+          Rv32Xor.laneRegisters right after = Rv32Xor.laneRegisters right after' ∧
+          ∀ i, messages right x y coins i = messages right x' y' (reindex coins) i := by
+  have hbefore : Rv32Xor.laneRegisters right (normalize g zero) =
+      Rv32Xor.laneRegisters right (normalize g' zero) := by
+    simp only [normalize, Rv32Xor.laneRegisters, Array.set_val_eq, List.map_set] at *
+    rw [hl]
+  obtain ⟨x, y, x', y', hx, hy, hx', hy', reindex, hc⟩ :=
+    private_helper_views right _ _ _ _ ha hb ha' hb' (fun i => Prod.ext
+      (read_byte_eq right _ _ inst 15 hbefore i) (read_byte_eq right _ _ inst 20 hbefore i))
+  refine ⟨x, y, x', y', hx, hy, hx', hy', reindex, fun coins ts ts' hread hread' => ?_⟩
+  obtain ⟨o, o', k, k', hk, hk', he, he', hm, ho⟩ := hc coins ⟨ts, 0#usize⟩ ⟨ts', 0#usize⟩ hread hread'
+  have hk₁ : k.val = 1 := hk
+  have hk₁' : k'.val = 1 := hk'
+  obtain ⟨rest, hr, hs⟩ := finish_step g inst zero o ts k hi hz hk₁
+    (List.getElem?_eq_some_iff.mp hread).1 he
+  obtain ⟨rest', hr', hs'⟩ := finish_step g' inst zero o' ts' k' hi hz hk₁'
+    (List.getElem?_eq_some_iff.mp hread').1 he'
+  refine ⟨_, _, rest, rest', hs, hs', hr, hr', ?_, hm⟩
+  have hol := lane_eq_of_bytes right o o' ho
+  simp only [Rv32Xor.laneRegisters] at hbefore
+  by_cases hrd : Rv32Xor.regField inst 7 = 0#usize
+  · simp only [writeResult, hrd, ite_true, Rv32Xor.laneRegisters, Array.set_val_eq, List.map_set]
+    rw [hbefore]
+  · simp only [writeResult, hrd, ite_false, Rv32Xor.laneRegisters, Array.set_val_eq, List.map_set]
+    rw [hbefore, hol]
 
 end MpcRef.Rv32AndView
