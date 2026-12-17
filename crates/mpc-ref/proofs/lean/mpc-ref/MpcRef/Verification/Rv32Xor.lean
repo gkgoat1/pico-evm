@@ -1,0 +1,199 @@
+module
+
+public import MpcRef.Verification.ShareEncoding
+
+@[expose] public section
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open RustM
+open mpc_ref
+
+namespace MpcRef.Rv32Xor
+
+/-- RV32 register indices are five-bit fields. -/
+def regField (inst : U32) (shift : Nat) : Usize :=
+  UScalar.cast .Usize (@UScalar.mk .U32 ((inst.bv >>> shift) &&& (31 : BitVec 32)))
+
+private theorem shr (v : U32) (i : I32) (hn : 0 ≤ i.val) (hb : i.toNat < 32) :
+    (v >>> i : RustM U32) = ok ⟨v.bv >>> i.toNat⟩ := by
+  change UScalar.shiftRight_IScalar v i = _
+  simp [UScalar.shiftRight_IScalar, UScalar.shiftRight, hn, hb]
+
+theorem rs1_of_correct (inst : U32) : rv32.rs1_of inst = ok (regField inst 15) := by
+  simp [rv32.rs1_of, regField, shr inst 15#i32 (by decide) (by decide), lift]
+  rfl
+
+theorem rs2_of_correct (inst : U32) : rv32.rs2_of inst = ok (regField inst 20) := by
+  simp [rv32.rs2_of, regField, shr inst 20#i32 (by decide) (by decide), lift]
+  rfl
+
+theorem rd_of_correct (inst : U32) : rv32.rd_of inst = ok (regField inst 7) := by
+  simp [rv32.rd_of, regField, shr inst 7#i32 (by decide) (by decide), lift]
+  rfl
+
+private theorem regField_lt (inst : U32) (shift : Nat) : (regField inst shift).val < 32 := by
+  unfold regField
+  rw [UScalar.cast_val_eq]
+  change (((inst.bv >>> shift) &&& 31).toNat % 2^UScalarTy.Usize.numBits) < 32
+  have hm : ((inst.bv >>> shift) &&& 31).toNat < 32 := by
+    rw [BitVec.toNat_and]
+    change (inst.bv >>> shift).toNat &&& 31 < 32
+    rw [show ∀ n : Nat, n &&& 31 = n % 32 from fun n => Nat.and_two_pow_sub_one_eq_mod n 5]
+    exact Nat.mod_lt _ (by decide)
+  exact Nat.lt_of_le_of_lt (Nat.mod_le ..) hm
+
+/-- Standard R-type XOR encoding. -/
+def IsXor (inst : U32) : Prop :=
+  inst.bv &&& 127 = 0x33 ∧ (inst.bv >>> 12) &&& 7 = 4 ∧ (inst.bv >>> 25) &&& 127 = 0
+
+def readField (g : rv32.RvGuest) (inst : U32) (shift : Nat) : Share :=
+  g.regs.val[(regField inst shift).val]'(by simpa using regField_lt inst shift)
+
+private theorem index_reg (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
+    Array.index_usize g.regs (regField inst shift) = ok (readField g inst shift) := by
+  have h : (regField inst shift).val < g.regs.val.length := by simpa using regField_lt inst shift
+  simp [Array.index_usize, readField, List.getElem?_eq_getElem h]
+
+/-- The extracted R-type path reads the encoded source registers, reconstructs
+XOR and leaves its triple pool unchanged. This does not commit the destination. -/
+theorem op_reg_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
+    ∃ (out : Share) (a b : U32),
+      rv32.clear_u32 (readField g inst 15) = ok a ∧
+      rv32.clear_u32 (readField g inst 20) = ok b ∧
+      rv32.RvGuest.op_reg g inst pool = ok (.Ok out, pool) ∧
+      rv32.clear_u32 out = ok (a ^^^ b) := by
+  have h1 := index_reg g inst 15
+  have h2 := index_reg g inst 20
+  have h3 : rv32.funct3 inst = ok 4#u32 := by
+    simp [rv32.funct3, shr inst 12#i32 (by decide) (by decide)]
+    exact congrArg (@UScalar.mk .U32) h.2.1
+  have h7 : rv32.funct7 inst = ok 0#u32 := by
+    simp [rv32.funct7, shr inst 25#i32 (by decide) (by decide)]
+    exact congrArg (@UScalar.mk .U32) h.2.2
+  obtain ⟨out, a, b, ha, hb, hx, ho⟩ := ShareEncoding.xor_regs_open
+    (readField g inst 15) (readField g inst 20)
+  refine ⟨out, a, b, ha, hb, ?_, ho⟩
+  simp [rv32.RvGuest.op_reg, rs1_of_correct, rs2_of_correct, h1, h2, h3, h7]
+  change (do let x ← rv32.xor_regs _ _; ok (core.result.Result.Ok x, pool)) = _
+  rw [hx]
+  exact bind_ok _ _
+
+/-- Decode a valid XOR into the exact writeback outcome, without consuming triples. -/
+theorem decode_xor (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsXor inst) :
+    ∃ (out : Share) (a b : U32),
+      rv32.clear_u32 (readField g inst 15) = ok a ∧
+      rv32.clear_u32 (readField g inst 20) = ok b ∧
+      rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
+        (g.pc.wrapping_add 4#u32)), pool) ∧
+      rv32.clear_u32 out = ok (a ^^^ b) := by
+  obtain ⟨out, a, b, ha, hb, hreg, ho⟩ := op_reg_xor g inst pool h
+  have hop : rv32.opcode inst = ok 51#u32 :=
+    congrArg (fun v : BitVec 32 => ok (@UScalar.mk .U32 v)) h.1
+  refine ⟨out, a, b, ha, hb, ?_, ho⟩
+  simp [rv32.RvGuest.decode, rd_of_correct, core.num.U32.wrapping_add,
+    rust_primitives.arithmetic.wrapping_add_u32, hop]
+  change (do
+    let (r, p) ← rv32.RvGuest.op_reg g inst pool
+    let c ← core.result.Result.Insts.CoreOpsTry_traitTry.branch r
+    match c with
+    | .Continue v => do
+      let o ← rv32.finish (regField inst 7) v (g.pc.wrapping_add 4#u32)
+      ok (core.result.Result.Ok o, p)
+    | .Break res => do
+      let e ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResultNeverE.from_residual
+        rv32.Outcome (core.convert.From.Blanket rv32.StepError) res
+      ok (e, p)) = _
+  simp [hreg, core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
+
+/-- The writeback rule for XOR: x0 discards the result, all other destinations
+write exactly one in-bounds array slot, and both paths advance the PC. -/
+theorem commit_xor (g : rv32.RvGuest) (inst : U32) (out : Share) :
+    let rd := regField inst 7
+    let regs := if rd = 0#usize then g.regs else g.regs.set rd out
+    rv32.RvGuest.commit g (.Write (.Some rd) out (g.pc.wrapping_add 4#u32)) =
+      ok (.Ok (), {g with regs := regs, pc := g.pc.wrapping_add 4#u32}) := by
+  dsimp only
+  have hi : (regField inst 7).val < g.regs.val.length := by simpa using regField_lt inst 7
+  have hu : g.regs.update (regField inst 7) out = ok (g.regs.set (regField inst 7) out) := by
+    simp [Array.update, List.getElem?_eq_getElem hi]
+    apply Aeneas.Std.Array.ext
+    simp [Aeneas.Std.Array.set_val_eq]
+  by_cases hz : regField inst 7 = 0#usize
+  · simp [rv32.RvGuest.commit, hz]
+  · simp [rv32.RvGuest.commit, hz, hu]
+
+private theorem update_reg (g : rv32.RvGuest) (i : Usize) (w : Share) (h : i.val < 32) :
+    g.regs.update i w = ok (g.regs.set i w) := by
+  have hi : i.val < g.regs.val.length := by simpa using h
+  simp [Array.update, List.getElem?_eq_getElem hi]
+  apply Aeneas.Std.Array.ext
+  simp [Aeneas.Std.Array.set_val_eq]
+
+private theorem full_suffix (ts : Slice Triple) :
+    core.Slice.Insts.CoreOpsIndexIndex.index
+      (core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice Triple)
+      ts {start := 0#usize} = ok ts := by
+  simp [core.Slice.Insts.CoreOpsIndexIndex.index,
+    core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
+    rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice]
+
+/-- Complete extracted XOR step, given the shared zero returned by the
+initializer. Read sources after resetting x0, discard a write to x0, and
+leave RAM, seed state and the entire triple slice unchanged. -/
+theorem step_xor (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst)
+    (zero : Share) (hz : rv32.zero_share = ok zero) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let rd := regField inst 7
+    ∃ (out : Share) (a b : U32),
+      rv32.clear_u32 (readField before inst 15) = ok a ∧
+      rv32.clear_u32 (readField before inst 20) = ok b ∧
+      rv32.clear_u32 out = ok (a ^^^ b) ∧
+      let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+      rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+        regs := regs.set 0#usize zero
+        pc := g.pc.wrapping_add 4#u32 }, ts) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let pool : rv32.Pool := {triples := ts, i := 0#usize}
+  obtain ⟨out, a, b, ha, hb, hdec, ho⟩ := decode_xor before inst pool h
+  let regs := if regField inst 7 = 0#usize then before.regs else before.regs.set (regField inst 7) out
+  let after := {before with regs := regs, pc := g.pc.wrapping_add 4#u32}
+  have hcommit : rv32.RvGuest.commit before (.Write (.Some (regField inst 7)) out
+      (g.pc.wrapping_add 4#u32)) = ok (.Ok (), after) := commit_xor before inst out
+  refine ⟨out, a, b, ha, hb, ho, ?_⟩
+  have hinit := update_reg g 0#usize zero (by decide)
+  have hfinal := update_reg after 0#usize zero (by decide)
+  unfold rv32.RvGuest.step
+  simp [hz, hinit, rv32.Pool.new, hdec, before, pool,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
+    hcommit, rv32.Pool.used, full_suffix, hfinal]
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- The shared x0 initializer returns zero in both lanes. -/
+theorem zero_share_correct : ∃ zero : Share, rv32.zero_share = ok zero ∧
+    zero.device.val = List.replicate 32 (0#u8) ∧ zero.server.val = List.replicate 32 (0#u8) := by
+  obtain ⟨z, hz, hd, hs⟩ := ShareEncoding.from_u32_shares_correct 0#u32 0#u32
+  have hb : ShareEncoding.lowBytes 0#u32 = List.replicate 4 (0#u8) := by
+    simp [ShareEncoding.lowBytes, BitVec.toBEBytes, BitVec.toLEBytes, List.replicate_succ]
+    rfl
+  refine ⟨z, by simpa [rv32.zero_share] using hz, ?_, ?_⟩
+  · rw [hd, hb, ← List.replicate_add]
+  · rw [hs, hb, ← List.replicate_add]
+
+/-- Discharge the initializer premise in `step_xor` for every valid XOR word. -/
+theorem step_xor_total (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst) :
+    ∃ zero : Share, zero.device.val = List.replicate 32 (0#u8) ∧
+      zero.server.val = List.replicate 32 (0#u8) ∧
+      let before := {g with regs := g.regs.set 0#usize zero}
+      let rd := regField inst 7
+      ∃ (out : Share) (a b : U32),
+        rv32.clear_u32 (readField before inst 15) = ok a ∧
+        rv32.clear_u32 (readField before inst 20) = ok b ∧
+        rv32.clear_u32 out = ok (a ^^^ b) ∧
+        let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+        rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+          regs := regs.set 0#usize zero
+          pc := g.pc.wrapping_add 4#u32 }, ts) := by
+  obtain ⟨zero, hz, hd, hs⟩ := zero_share_correct
+  exact ⟨zero, hd, hs, step_xor g inst ts h zero hz⟩
+
+end MpcRef.Rv32Xor

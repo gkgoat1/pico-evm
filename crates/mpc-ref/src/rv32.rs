@@ -417,10 +417,7 @@ fn imm_j(inst: u32) -> i32 {
 }
 
 fn zero_share() -> Share {
-    Share {
-        device: [0; 32],
-        server: [0; 32],
-    }
+    from_u32_shares(0, 0)
 }
 
 fn encode_u32(v: u32) -> [u8; 32] {
