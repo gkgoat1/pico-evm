@@ -85,6 +85,39 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
       simp [decode_word_u8 _ _ hw]
 
+/-- Successful ADD replaces two operands by their modular sum, preserves
+all lower stack entries, and advances the bytecode PC by one. -/
+theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 1#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (decodeWord second + decodeWord top) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' := by
+  obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ := StopRefinement.reference_add m hrun hpc hop pre second top hs
+  have hw' : decodeWord w = decodeWord second + decodeWord top := hw
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = (base.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 1 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.add, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind, BitVec.add_comm (decodeWord top)]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw']
+
 /-- Both independent bytecode interpreters stop at STOP, without a gas or
 stack-size precondition. The reference changes only its run status. -/
 theorem stop_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)

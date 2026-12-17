@@ -3,6 +3,7 @@ module
 public import EvmRef.Assumptions.EvmModel
 public import EvmRef.Extraction
 public import EvmRef.Verification.ThumbDispatch
+public import EvmRef.Verification.AddReference
 
 @[expose] public section
 open Aeneas CoreModels
@@ -105,6 +106,90 @@ theorem reference_push1 (m : Machine) (hrun : m.status = .Running)
       let p ← t.pc + 2#usize
       ok (t.status, { t with pc := p })) = _
   simp [hinc, UScalar.le_equiv, Nat.not_le.mpr hib, hidx, hbyte, hw, hpush, hadd, hrun]
+
+private theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
+    (w : AddReference.WordBytes) (hs : m.stack.val = pre ++ [w]) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
+      evm_ref.pop m = ok (.Ok w, { m with stack := stk }) := by
+  let n := Slice.len m.stack
+  have hn : n.val = pre.length + 1 := by simp [n, hs]
+  have hd : ¬ n.val < (1#usize).val := by change ¬ n.val < 1; omega
+  let i : Usize := ⟨BitVec.ofNat _ (n.val - 1)⟩
+  have hi : (n - 1#usize : RustM Usize) = ok i := by
+    change UScalar.sub n 1#usize = _
+    rw [UScalar.sub, ite_eq_right hd]
+    rfl
+  have hiv : i.val = pre.length := by
+    change (BitVec.ofNat UScalarTy.Usize.numBits (n.val - 1)).toNat = pre.length
+    have hnlt : n.val < 2^UScalarTy.Usize.numBits := n.bv.isLt
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) hnlt)]
+    omega
+  have hib : i.val < m.stack.val.length := by simp [hiv, hs]
+  have hl : pre.length ≤ Usize.max := by
+    have := m.stack.property
+    simp [hs] at this
+    omega
+  let stk : alloc.vec.Vec AddReference.WordBytes := Slice.from pre hl
+  have hrest : m.stack.val.take i.val ++ m.stack.val.drop (i.val + 1) = pre := by
+    rw [hiv, hs, List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+    simp
+  have hlast : m.stack.val[i.val] = w := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hib, hiv, hs, List.getElem?_append_right (Nat.le_refl _)]
+    simp
+  have hrem : rust_primitives.sequence.seq_remove m.stack i = ok (w, stk) := by
+    simp [rust_primitives.sequence.seq_remove, hib, hlast, stk, hrest]
+  refine ⟨stk, Slice.from_val _ _, ?_⟩
+  have hpos : 0 < m.stack.val.length := by simp [hs]
+  have hi' : (Slice.len m.stack - 1#usize : RustM Usize) = ok i := hi
+  simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hpos,
+    hi', hrem, core.option.Option.ok_or]
+
+
+/-- ADD with two operands replaces the stack suffix and advances one byte. -/
+theorem reference_add (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w = AddReference.decode second + AddReference.decode top ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨st₁, hst₁, hpop₁⟩ := pop_last m (pre ++ [second]) top hs
+  obtain ⟨st₂, hst₂, hpop₂⟩ := pop_last {m with stack := st₁} pre second hst₁
+  obtain ⟨w, hw, hwv⟩ := AddReference.wrapping_add_word second top
+  have hlim := m.code.property
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hcap : pre.length + 1 ≤ Usize.max := by
+    have hm := m.stack.property
+    simp [hs] at hm
+    omega
+  let stk : alloc.vec.Vec AddReference.WordBytes := Slice.from (pre ++ [w]) (by simpa using hcap)
+  have hpush : evm_ref.push { m with stack := st₂ } w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₂, hcap, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨p, stk, w, by simpa using hpv, Slice.from_val _ _, hwv, ?_⟩
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let (r, m₁) ← evm_ref.pop m
+    let (r', m₂) ← evm_ref.pop m₁
+    match r with
+    | .Ok a =>
+      match r' with
+      | .Ok b => do
+        let w ← evm_ref.wrapping_add b a
+        let t ← evm_ref.push m₂ w
+        let p' ← t.pc + 1#usize
+        ok (t.status, { t with pc := p' })
+      | .Err _ => ok (Status.Underflow, {m₂ with status := .Underflow})
+    | .Err _ => ok (Status.Underflow, {m₂ with status := .Underflow})) = _
+  have hpop₂' := hpop₂
+  have hpush' := hpush
+  simp only [hrun] at hpop₂' hpush'
+  simp [hpop₁, hpop₂', hw, hpush', hp, hrun]
 
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)

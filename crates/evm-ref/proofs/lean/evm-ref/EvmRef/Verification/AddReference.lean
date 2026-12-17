@@ -126,4 +126,45 @@ theorem wrapping_add_agrees (a b : WordBytes) :
     exact hr
   · simpa [bytes, size] using hbytes
 
+private theorem fromLEBytes_value (bs : List (BitVec 8)) :
+    (BitVec.fromLEBytes bs).toNat = ThumbAdd.value bs := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    have hb : b.toNat < 2^8 := b.isLt
+    have hv := (BitVec.fromLEBytes bs).isLt
+    have hw : 8 * bs.length + 8 = 8 * (b :: bs).length := by simp [Nat.mul_add]
+    have hshift : (BitVec.fromLEBytes bs).toNat * 2^8 < 2^(8 * (b :: bs).length) := by
+      rw [← hw, Nat.pow_add]
+      exact Nat.mul_lt_mul_of_pos_right hv (by decide)
+    rw [BitVec.fromLEBytes.eq_2, BitVec.toNat_or,
+      BitVec.toNat_setWidth_of_le (by simp), BitVec.toNat_shiftLeft,
+      BitVec.toNat_setWidth_of_le (by simp [Nat.mul_add])]
+    rw [Nat.mod_eq_of_lt (by rwa [Nat.shiftLeft_eq]), Nat.or_comm,
+      ← Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq, ThumbAdd.value, ← ih]
+    omega
+
+/-- Big-endian decoding of a reference word, independent of the ADD loop. -/
+def decode (a : WordBytes) : BitVec 256 := (BitVec.fromBEBytes (bytes a)).setWidth 256
+
+private theorem decode_value (a : WordBytes) :
+    decode a = BitVec.ofNat 256 (ThumbAdd.value (bytes a).reverse) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [decode, BitVec.toNat_setWidth, BitVec.fromBEBytes, BitVec.toNat_cast,
+    fromLEBytes_value, BitVec.toNat_ofNat]
+
+/-- The extracted ADD word result decodes to standard 256-bit modular addition. -/
+theorem wrapping_add_word (a b : WordBytes) :
+    ∃ result, evm_ref.wrapping_add a b = ok result ∧ decode result = decode a + decode b := by
+  obtain ⟨r, hr, he⟩ := wrapping_add_agrees a b
+  have hl (w : WordBytes) : (bytes w).length = 32 := by simp [bytes]
+  have hp : pairs a b 32 = (bytes a).reverse.zip (bytes b).reverse := by
+    unfold pairs
+    rw [← hl a, List.take_length, List.take_of_length_le (by rw [hl b, hl a])]
+  have hlen (w : WordBytes) : (bytes w).reverse.length = 32 := by simpa using hl w
+  have h := ThumbAdd.addDigits_word (pairs a b 32) (by simp [hp, hlen])
+  refine ⟨r, hr, ?_⟩
+  rw [decode_value r, he, h, hp, List.map_fst_zip (by simp [hlen]),
+    List.map_snd_zip (by simp [hlen]), ← decode_value, ← decode_value]
+
 end PicoEvm.AddReference
