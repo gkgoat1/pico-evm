@@ -1,5 +1,6 @@
 import MpcRef.Verification.ByteRange
 import MpcRef.Verification.RegisterLogic
+import MpcRef.Verification.BeaverBytes
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -85,6 +86,28 @@ theorem mask_low32_bytes (s : Share) :
   obtain ⟨out, he, hb⟩ := mask_loop ⟨0#usize, 28#usize⟩ s (by scalar_tac)
   refine ⟨out, he, fun j => ?_⟩
   simpa using hb j
+
+/-- The byte-level observer sees zeros above the low word and the original bytes within it. -/
+theorem mask_low32_lanes (s : Share) :
+    ∃ out, rv32.mask_low32 s = ok out ∧ ∀ j : Fin 32,
+      BeaverBytes.byte out.device j = (if j.val < 28 then 0 else BeaverBytes.byte s.device j) ∧
+      BeaverBytes.byte out.server j = (if j.val < 28 then 0 else BeaverBytes.byte s.server j) := by
+  obtain ⟨out, he, hb⟩ := mask_low32_bytes s
+  refine ⟨out, he, fun j => ?_⟩
+  have byte_eq (a b : Array U8 32#usize)
+      (h : a.val[j.val]? = (if j.val < 28 then some 0#u8 else b.val[j.val]?)) :
+      BeaverBytes.byte a j = (if j.val < 28 then 0 else BeaverBytes.byte b j) := by
+    have ha : j.val < a.val.length := by simp
+    have ht : j.val < b.val.length := by simp
+    by_cases hj : j.val < 28
+    · simp only [hj, ite_true, List.getElem?_eq_getElem ha, Option.some.injEq] at h
+      rw [ite_eq_left hj]
+      exact congrArg UScalar.bv h
+    · simp only [hj, ite_false, List.getElem?_eq_getElem ha, List.getElem?_eq_getElem ht,
+        Option.some.injEq] at h
+      rw [ite_eq_right hj]
+      exact congrArg UScalar.bv h
+  exact ⟨byte_eq _ _ (hb j.val).1, byte_eq _ _ (hb j.val).2⟩
 
 private theorem lowWord_congr (a b : Array U8 32#usize)
     (h : ∀ j : Nat, 28 ≤ j → a.val[j]? = b.val[j]?) :
