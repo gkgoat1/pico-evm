@@ -59,4 +59,25 @@ theorem step_xor_clear (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : 
     rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hr)]
     simp [before, Array.set_val_eq, List.map_set, hzero]
 
+/-- Evaluate public XOR instructions in order on clear registers. -/
+def clearXorSequence (words : List U32) (regs : List U32) : List U32 :=
+  words.foldl (fun rs inst => clearXor inst rs) regs
+
+/-- Reconstruct the entire final register file after executing a supplied
+list of valid XOR instructions. -/
+theorem run_supplied_xor_clear (words : List U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (valid : ∀ inst ∈ words, IsXor inst) :
+    ∃ after, runSupplied g ts words = ok (.Ok (), after, ts) ∧
+      clearRegisters after = clearXorSequence words (clearRegisters g) := by
+  induction words generalizing g with
+  | nil => exact ⟨g, rfl, rfl⟩
+  | cons inst tail ih =>
+    obtain ⟨next, hstep, hclear⟩ := step_xor_clear g inst ts (valid inst (by simp))
+    obtain ⟨after, hrun, hafter⟩ := ih next (fun word hm => valid word (List.mem_cons_of_mem _ hm))
+    refine ⟨after, ?_, ?_⟩
+    · rw [runSupplied, hstep, bind_ok]
+      exact hrun
+    · rw [hafter, hclear]
+      rfl
+
 end MpcRef.Rv32Xor
