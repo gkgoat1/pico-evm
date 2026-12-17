@@ -121,4 +121,40 @@ theorem decode_and (g : rv32.RvGuest) (inst : U32) (pool used : rv32.Pool)
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
   rfl
 
+/-- The private AND instruction uses the first triple, returns the unused
+suffix and reconstructs the result of AND on the normalized operands.
+The encoded result is discarded if the destination is x0. -/
+theorem step_and_private (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (triple : Triple) (h : IsAnd inst)
+    (hz : rv32.zero_share = ok zero) (hread : ts.val[0]? = some triple)
+    (valid : ∀ j : Fin 32, BeaverBytes.openedByte triple.c j =
+      BeaverBytes.openedByte triple.a j &&& BeaverBytes.openedByte triple.b j)
+    (ha : rv32.is_public (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst 15) = ok false)
+    (hb : rv32.is_public (Rv32Xor.readField {g with regs := g.regs.set 0#usize zero} inst 20) = ok false) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let a := Rv32Xor.readField before inst 15
+    let b := Rv32Xor.readField before inst 20
+    let rd := Rv32Xor.regField inst 7
+    ∃ (out : Share) (rest : Slice Triple), rest.val = ts.val.drop 1 ∧
+      (rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 a
+        let y ← rv32.clear_u32 b
+        ok (x &&& y))) ∧
+      let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+      rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+        regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, rest) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let pool : rv32.Pool := ⟨ts, 0#usize⟩
+  have h0 : pool.i.val = 0 := by simp [pool]
+  have ht : pool.triples.val[pool.i.val]? = some triple := by simpa [pool] using hread
+  obtain ⟨out, i, hi, he, hc⟩ := and_regs_private_correct
+    (Rv32Xor.readField before inst 15) (Rv32Xor.readField before inst 20) pool triple ha hb ht valid
+  have hi' : i.val = 1 := by rw [hi, h0]
+  obtain ⟨rest, hrest, hsuffix⟩ := Rv32Pool.suffix_at ts i (by
+    have hts := (List.getElem?_eq_some_iff.mp hread).1
+    omega)
+  exact ⟨out, rest, by simpa only [hi'] using hrest, hc,
+    Rv32Xor.step_write_suffix g inst ts rest zero out {pool with i := i} hz hsuffix
+      (decode_and before inst pool _ out h he)⟩
+
 end MpcRef.Rv32And
