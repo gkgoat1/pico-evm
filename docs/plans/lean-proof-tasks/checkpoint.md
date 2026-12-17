@@ -52,8 +52,9 @@ the map only after successful validation. A readable null pointer disjoint from 
 the byte-mode helper. The ordered JUMPI body now uses this helper: when the pop and target writes
 preserve a readable null map, its result and memory agree with the byte-mode body. For a valid taken
 threaded jump, the routed stream address and stored byte PC feed the checked `NEXT` tail. The theorem
-assumes a populated map, a tagged stream word, and entry after `evm_ensure_pc` and the bounds check.
-Map construction, the path through `DONE` to that cutpoint, and helper stack traffic remain open.
+assumes entry after `evm_ensure_pc` and the bounds check. The projected image relation now supplies
+both the map entry and the resolved JUMPDEST handler, using the same PUSH-aware walk as the EVM scan.
+The runtime and AOT image producers, the path through `DONE` to `NEXT`, and helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

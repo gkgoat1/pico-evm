@@ -1,4 +1,4 @@
-import EvmRef.Verification.JumpScan
+import EvmRef.Verification.ThumbJumpStack
 
 namespace PicoEvm.ThreadImage
 
@@ -149,5 +149,42 @@ theorem destination (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
     simpa [mapWord, hn, entry] using hr
   · rw [ho] at hx
     exact hi.streamRead i pc.toNat 0x5b hx
+
+/-- A readable word necessarily has an aligned address. -/
+private theorem aligned_of_read (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (addr value : BitVec 32) (h : ThumbMemory.wordView mem readable addr = some value) :
+    ThumbReturn.aligned addr := by
+  by_contra hn
+  unfold ThumbMemory.wordView at h
+  rw [ite_eq_right (fun ha => hn ha.1)] at h
+  contradiction
+
+/-- From a taken, validated JUMPI to the NEXT tail, the image relation
+supplies both reads and selects the JUMPDEST handler. This does not prove
+that the runtime constructed the image or that DONE reaches this cutpoint. -/
+theorem jumpi_next (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (handler : UInt8 → BitVec 32) (cpu : ThumbStop.State)
+    (frame mapSlot next scratch target stream map : BitVec 32) (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hstatus : popped.status = 0)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (htaken : ThumbJump.iszero popped.mem (scratch + 32).toNat 32 = 0)
+    (hvalid : ThumbJump.takeJumpFromFrame popped.mem readable frame scratch next = some ((0, target), after))
+    (hdest : target.toNat ∈ EvmSpec.Bytecode.validJumpdests code)
+    (hi : Matches after readable code stream map handler)
+    (hmap : ThumbMemory.wordView after readable mapSlot = some map) (hmapNonzero : map ≠ 0)
+    (hsep : ∀ entry, ThumbMemory.wordView after readable (map + (target <<< 2)) = some entry →
+      entry ≠ frame + 84)
+    (ha : ThumbReturn.aligned (frame + 84)) (hr : readable (frame + 84) = true)
+    (htag : (handler 0x5b).getLsbD 0 = true) :
+    ∃ entry body, ThumbJump.jumpiOrderedWithMap mem readable frame mapSlot next = some ((0, entry), body) ∧
+      let view := ThumbMemory.wordView body.mem readable
+      view (frame + 84) = some target ∧
+      ∃ t, ThumbDispatch.threadedTail target ⟨cpu, frame, entry, view⟩ = some t ∧
+        t.cpu.pc = handler 0x5b &&& 0xfffffffe ∧ t.streamPC = entry + 4 ∧
+        t.mem (frame + 84) = some (target + 1) := by
+  obtain ⟨entry, hn, he, hw⟩ := destination after readable code stream map target handler hi hdest
+  exact ⟨entry, ThumbJump.jumpiOrderedWithMap_next mem after readable cpu frame mapSlot next scratch
+    target map entry (handler 0x5b) popped hpop hstatus hs htaken hvalid hmap hmapNonzero he hn
+    (hsep entry he) ⟨aligned_of_read after readable entry (handler 0x5b) hw, ha⟩ hr hw htag⟩
 
 end PicoEvm.ThreadImage
