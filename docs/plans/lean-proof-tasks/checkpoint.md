@@ -11,7 +11,7 @@ Window: 2026-12-13 to 2026-12-16. Baseline: the first proof checkpoint at `0a7a1
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
 | 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
-| 5–6: Thumb and handlers | Byte STOP and EOF returns; byte and threaded JUMPDEST; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
+| 5–6: Thumb and handlers | Byte STOP and EOF returns; JUMPDEST dispatch; PUSH1 effects; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
 | 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
 | 8a: Ideal MPC | Extracted RV32 XOR step; public schedules reconstruct and simulate authorized output openings | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
 
@@ -30,6 +30,8 @@ underflow before checking gas or destination; the extracted Rust step consumes a
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
+The byte-mode PUSH1 proof compares projected effects. It does not prove helper accesses or the ABI.
+At capacity, firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 

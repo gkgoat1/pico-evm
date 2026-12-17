@@ -90,6 +90,96 @@ b1b
 movr0,r3
 EPI' crates/evm-fw/asm/arith.S
 
+# Source anchors for the projected byte-mode PUSH1 effects, not ABI proofs.
+check_block 'op_push:' 'op_dup_t:' 'push{lr}
+subsp,#4
+subsr0,r7,#1
+ldrbr0,[r6,r0]
+subsr0,#0x5f
+push{r0}
+subsp,#4
+ldrr0,[r4,#48]
+movsr1,#32
+blevm_bzero
+addsp,#4
+pop{r3}
+ldrr0,[r4,#48]
+addsr0,#32
+subsr0,r0,r3
+movr1,r3
+1:
+cmpr1,#0
+beq2f
+ldrr2,[r4,#4]
+cmpr7,r2
+bhs3f
+ldrbr2,[r6,r7]
+strbr2,[r0]
+addsr0,#1
+addsr7,#1
+subsr1,#1
+b1b
+2:
+ldrr0,[r4,#48]
+blpush_word
+b4f
+3:
+movsr0,#2
+4:
+DONE'
+
+check_block 'FN push_word' 'FN pop1' 'PRO
+movr6,r4
+movr5,r0
+ldrr0,[r6,#36]
+ldrr1,[r6,#32]
+cmpr0,r1
+bhs1f
+ldrr1,[r6,#28]
+lslsr2,r0,#5
+addsr1,r1,r2
+movr0,r1
+movr1,r5
+movsr2,#32
+blevm_memcpy
+ldrr0,[r6,#36]
+addsr0,#1
+strr0,[r6,#36]
+movsr0,#0
+b2f
+1:
+movsr0,#4
+2:
+EPI'
+
+check_block 'FN evm_bzero' 'FN evm_memcpy' 'PRO
+movr4,r0
+movr5,r1
+1:
+cmpr5,#0
+beq2f
+movsr0,#0
+strbr0,[r4]
+addsr4,#1
+subsr5,#1
+b1b
+2:
+EPI' crates/evm-fw/asm/arith.S
+
+check_block '.macro DONE' '.endm' 'cmpr0,#0
+bne9f
+addsp,#4
+pop{r1}
+ldrr0,=evm_succ
+ldrr0,[r0]
+bxr0
+9:
+addsp,#4
+pop{r1}
+ldrr1,=evm_halt+1
+bxr1
+.ltorg'
+
 # The local label 1 is reused elsewhere; scope it to evm_loop.
 dispatch=$(awk '
     /^evm_loop:$/ { loop_seen++; in_loop = 1; next }
@@ -141,7 +231,8 @@ awk '
     active { active = 0 }
     END {
         if (tables != 1 || n != 256 || entry[0] != ".wordop_stop+1" ||
-            entry[91] != ".wordop_jumpdest+1" || entry[254] != ".wordop_invalid+1") {
+            entry[91] != ".wordop_jumpdest+1" || entry[96] != ".wordop_push+1" ||
+            entry[254] != ".wordop_invalid+1") {
             print "The checked opcode table entries changed." > "/dev/stderr"
             exit 1
         }
