@@ -43,6 +43,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbPush.push1_agrees PicoEvm.ThumbPush.truncated_agrees PicoEvm.ThumbPush.full_stack \
     PicoEvm.ThumbByteLoop.zero_at PicoEvm.ThumbByteLoop.copy_at \
     PicoEvm.ThumbMemory.wordView_congr PicoEvm.ThumbMemory.wordView_storeWord \
+    PicoEvm.ThumbMemory.storeWords_outside PicoEvm.ThumbMemory.load_storeWords \
     PicoEvm.ThumbMemory.copy_storeWord PicoEvm.ThumbPop.pop2Store_eq PicoEvm.ThumbPop.pop2Store_height \
     PicoEvm.ThumbPush.push1Bytes_at PicoEvm.ThumbPush.push1Bytes_agrees \
     PicoEvm.ThumbPush.slotAddress_toNat PicoEvm.ThumbPush.push1_stack_agrees \

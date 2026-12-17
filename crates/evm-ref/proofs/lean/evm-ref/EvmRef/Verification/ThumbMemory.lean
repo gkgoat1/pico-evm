@@ -127,6 +127,39 @@ theorem wordView_storeWord (mem : Memory) (readable : Word → Bool) (addr value
       have hn : ¬(aligned q ∧ readable q = true) := fun h => hq h.1
       rw [ite_eq_right hn, ite_eq_right hn]
 
+/-- Write consecutive little-endian words at four-byte stride. The caller
+supplies the writable region and ensures it does not wrap. -/
+def storeWords (mem : Memory) (base : Nat) : List Word → Memory
+  | [] => mem
+  | w :: ws => storeWords (storeWord mem base w) (base + 4) ws
+
+theorem storeWords_outside (mem : Memory) (base : Nat) (ws : List Word) (addr : Nat)
+    (h : addr < base ∨ base + 4 * ws.length ≤ addr) : storeWords mem base ws addr = mem addr := by
+  induction ws generalizing mem base with
+  | nil => rfl
+  | cons w ws ih =>
+    simp only [List.length_cons] at h
+    rw [storeWords, ih _ _ (by omega), storeWord_outside _ _ _ _ (by omega)]
+
+theorem load_storeWords (mem : Memory) (base : Nat) (ws : List Word) (i : Nat) (w : Word)
+    (h : ws[i]? = some w) : load (storeWords mem base ws) (base + 4 * i) = w := by
+  induction ws generalizing mem base i with
+  | nil => simp at h
+  | cons v ws ih =>
+    cases i with
+    | zero =>
+      have hv : v = w := Option.some.inj h
+      subst w
+      simp only [Nat.mul_zero, Nat.add_zero, storeWords, load]
+      rw [storeWords_outside _ _ _ (base + 3) (Or.inl (by omega)),
+        storeWords_outside _ _ _ (base + 2) (Or.inl (by omega)),
+        storeWords_outside _ _ _ (base + 1) (Or.inl (by omega)),
+        storeWords_outside _ _ _ base (Or.inl (by omega))]
+      exact load_store_same mem base v
+    | succ i =>
+      rw [storeWords, show base + 4 * (i + 1) = base + 4 + 4 * i by omega]
+      exact ih _ _ _ h
+
 example : wordView (fun i => if i = 0 then 0x78 else if i = 1 then 0x56
     else if i = 2 then 0x34 else 0x12) (fun _ => true) 0 = some 0x12345678 := by
   decide
