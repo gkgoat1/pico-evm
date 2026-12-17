@@ -126,6 +126,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.ByteLogic.xor_loop_bytes MpcRef.ByteLogic.and_loop_bytes \
     MpcRef.ByteLogic.xor_bytes MpcRef.ByteLogic.and_bytes \
     MpcRef.BeaverBytes.beaver_lanes MpcRef.BeaverBytes.beaver_open_bytes MpcRef.BeaverBytes.beaver_open_low32 \
+    MpcRef.DealerBytes.lanes_encode MpcRef.DealerBytes.encoded_valid \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
