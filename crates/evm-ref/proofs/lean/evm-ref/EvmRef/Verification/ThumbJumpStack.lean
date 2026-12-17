@@ -600,7 +600,7 @@ theorem byteJumpiFromFrame_underflow (m : evm_ref.Machine) (hrun : m.status = .R
 
 /-- The endpoint of the projected handler, including the shared `DONE` tail. -/
 inductive JumpiExit where
-  | resume (cpu : ThumbStop.State) (sp bytePC : BitVec 32)
+  | resume (cpu : ThumbStop.State) (sp r7 : BitVec 32)
   | halt (result : ThumbReturn.Returned)
 
 /-- At this seam byte memory describes operand copies, while word memory is
@@ -628,6 +628,45 @@ theorem finishJumpi_resume (decision : BitVec 32 × BitVec 32) (cpu : ThumbStop.
   rw [ite_eq_left hz, ThumbReturn.doneTail_success _ sp succLiteral haltLiteral mem savedLR succSlot target
     hz ha hs hlit haSlot htarget htag]
   exact ⟨_, rfl, rfl⟩
+
+/-- Start at a successful map-backed handler body. Preserve its r7 as the
+stream PC while DONE unwinds the handler and selects the NEXT continuation.
+Nonzero status and paged execution are outside this success projection. -/
+def resumeThreadedJumpi (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame mapSlot next sp succLiteral haltLiteral nextTag counter paged : BitVec 32) :
+    Option (BitVec 32 × ThumbDispatch.NextOutcome) := do
+  let (decision, body) ← jumpiOrderedWithMap mem readable frame mapSlot next
+  if decision.1 ≠ 0 then none else
+    let view := ThumbMemory.wordView body.mem readable
+    match ← finishJumpi decision cpu sp frame succLiteral haltLiteral view with
+    | .halt _ => none
+    | .resume c sp' stream =>
+      if c.pc = nextTag &&& 0xfffffffe then
+        (ThumbDispatch.nonpagedNext counter paged ⟨c, frame, stream, view⟩).map (fun r => (sp', r))
+      else none
+
+/-- The resolved NEXT continuation receives the post-body memory and stream
+PC, with the handler's eight-byte save area removed. -/
+theorem resumeThreadedJumpi_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame mapSlot next sp succLiteral haltLiteral nextTag counter paged : BitVec 32)
+    (entry savedLR succSlot : BitVec 32) (body : ThumbPop.Outcome)
+    (hbody : jumpiOrderedWithMap mem readable frame mapSlot next = some ((0, entry), body))
+    (ha : ThumbReturn.aligned sp)
+    (hs : ThumbMemory.wordView body.mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView body.mem readable succLiteral = some succSlot)
+    (haSlot : ThumbReturn.aligned succSlot)
+    (htarget : ThumbMemory.wordView body.mem readable succSlot = some nextTag)
+    (htag : nextTag.getLsbD 0 = true) :
+    ∃ c, c.pc = nextTag &&& 0xfffffffe ∧
+      resumeThreadedJumpi mem readable cpu frame mapSlot next sp succLiteral haltLiteral nextTag counter paged =
+        (ThumbDispatch.nonpagedNext counter paged
+          ⟨c, frame, entry, ThumbMemory.wordView body.mem readable⟩).map (fun r => (sp + 8, r)) := by
+  obtain ⟨c, hc, hpc⟩ := finishJumpi_resume (0, entry) cpu sp frame succLiteral haltLiteral
+    (ThumbMemory.wordView body.mem readable) savedLR succSlot nextTag rfl ha hs hlit haSlot htarget htag
+  refine ⟨c, hpc, ?_⟩
+  unfold resumeThreadedJumpi
+  rw [hbody]
+  simp only [Bind.bind, Option.bind, ne_eq, not_true_eq_false, ite_false, hc, hpc, ite_true]
 
 /-- Either error certified by the stack projection (3 or 6) propagates
 unchanged through the same return path. The halt literal is assumed resolved
