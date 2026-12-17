@@ -1,6 +1,7 @@
 import EvmRef.Verification.JumpScan
 import EvmRef.Verification.ThumbPop
 import EvmRef.Verification.ThumbMemory
+import EvmRef.Verification.ThumbDispatch
 
 open Aeneas.Std RustM
 
@@ -361,6 +362,51 @@ theorem jumpiOrderedWithMap_taken (mem : ThumbByteLoop.Memory) (readable : BitVe
   rw [ite_eq_left hstatus, hs]
   simp only [Bind.bind, Option.bind, hnonzero, beq_self_eq_true, ite_true]
   cases takeJumpWithMap popped.mem readable frame mapSlot scratch next <;> rfl
+
+/-- After a routed, taken JUMPI and successful NEXT bounds check, the
+stream word selects the next handler. The saved byte PC advances separately.
+This starts at the NEXT tail, after `DONE` and `evm_ensure_pc`. -/
+theorem jumpiOrderedWithMap_next (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame mapSlot next scratch target map entry tagged : BitVec 32)
+    (popped : ThumbPop.Outcome)
+    (hpop : ThumbPop.pop2FromFrame mem readable frame = some popped) (hstatus : popped.status = 0)
+    (hs : ThumbMemory.wordView popped.mem readable (frame + 48) = some scratch)
+    (htaken : iszero popped.mem (scratch + 32).toNat 32 = 0)
+    (hvalid : takeJumpFromFrame popped.mem readable frame scratch next = some ((0, target), after))
+    (hmap : ThumbMemory.wordView after readable mapSlot = some map) (hmapNonzero : map ≠ 0)
+    (hentry : ThumbMemory.wordView after readable (map + (target <<< 2)) = some entry)
+    (hentryNonzero : entry ≠ 0) (hentrySep : entry ≠ frame + 84)
+    (ha : ThumbReturn.aligned entry ∧ ThumbReturn.aligned (frame + 84))
+    (hr : readable (frame + 84) = true)
+    (hstream : ThumbMemory.wordView after readable entry = some tagged)
+    (htag : tagged.getLsbD 0 = true) :
+    ∃ body, jumpiOrderedWithMap mem readable frame mapSlot next = some ((0, entry), body) ∧
+      let view := ThumbMemory.wordView body.mem readable
+      view (frame + 84) = some target ∧
+      ∃ t, ThumbDispatch.threadedTail target ⟨cpu, frame, entry, view⟩ = some t ∧
+        t.cpu.pc = tagged &&& 0xfffffffe ∧ t.streamPC = entry + 4 ∧
+        t.mem (frame + 84) = some (target + 1) := by
+  let body := {popped with mem := ThumbMemory.storeWord after (frame + 84).toNat target}
+  refine ⟨body, ?_, ?_⟩
+  · rw [jumpiOrderedWithMap_taken mem readable frame mapSlot next scratch popped hpop hstatus hs htaken,
+      takeJumpWithMap_threaded popped.mem after readable frame mapSlot scratch next target map entry
+        hmapNonzero hvalid hmap hentry, ite_eq_right hentryNonzero]
+    rfl
+  · dsimp only
+    have hview := ThumbMemory.wordView_storeWord after readable (frame + 84) target ha.2 hr
+    have hpc : ThumbMemory.wordView body.mem readable (frame + 84) = some target := by
+      change ThumbMemory.wordView (ThumbMemory.storeWord after (frame + 84).toNat target)
+        readable (frame + 84) = some target
+      rw [hview]
+      exact ite_eq_left rfl
+    have htagged : ThumbMemory.wordView body.mem readable entry = some tagged := by
+      change ThumbMemory.wordView (ThumbMemory.storeWord after (frame + 84).toNat target)
+        readable entry = some tagged
+      rw [hview]
+      exact (ite_eq_right hentrySep).trans hstream
+    obtain ⟨t, he, hp, hn, _, hm, _⟩ := ThumbDispatch.threadedTail_correct
+      ⟨cpu, frame, entry, ThumbMemory.wordView body.mem readable⟩ target tagged ha htagged hpc htag
+    exact ⟨hpc, t, he, hp, hn, hm⟩
 
 /-- Ordered validation sees the same length and bitmap as the resolved-body
 projection when the operand, height, and target writes leave those words intact. -/
