@@ -341,21 +341,53 @@ def advancePC (pc : U32) : Nat → U32
   | 0 => pc
   | n + 1 => advancePC (pc.wrapping_add 4#u32) n
 
+/-- Replay a supplied sequence from one party's initial register file. -/
+def simulateXorSequence (words : List U32) (input : LaneRegisters) : LaneRegisters :=
+  words.foldl (fun regs inst => simulateXorLane inst regs) input
+
+/-- Both register views are reproduced by the local replay. The same
+execution also advances the public PC and retains the entire triple slice. -/
+theorem run_supplied_xor_views (words : List U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (valid : ∀ inst ∈ words, IsXor inst) :
+    ∃ after, runSupplied g ts words = ok (.Ok (), after, ts) ∧
+      after.pc = advancePC g.pc words.length ∧
+      ∀ server, laneRegisters server after = simulateXorSequence words (laneRegisters server g) := by
+  induction words generalizing g with
+  | nil => exact ⟨g, rfl, rfl, fun _ => rfl⟩
+  | cons inst tail ih =>
+    obtain ⟨next, hstep, hpc, hview⟩ := simulate_xor_lane g inst ts (valid inst (by simp))
+    obtain ⟨after, hrun, hafter, hviews⟩ := ih next (fun word hm => valid word (List.mem_cons_of_mem _ hm))
+    refine ⟨after, ?_, ?_, fun server => ?_⟩
+    · rw [runSupplied, hstep, bind_ok]
+      exact hrun
+    · rw [hafter, hpc]
+      rfl
+    · rw [hviews server, hview server]
+      rfl
+
 /-- A list of valid XOR words runs to completion, advances the PC once per
 word, and never consumes a triple. -/
 theorem run_supplied_xor_total (words : List U32) (g : rv32.RvGuest) (ts : Slice Triple)
     (valid : ∀ inst ∈ words, IsXor inst) :
     ∃ after, runSupplied g ts words = ok (.Ok (), after, ts) ∧
       after.pc = advancePC g.pc words.length := by
-  induction words generalizing g with
-  | nil => exact ⟨g, rfl, rfl⟩
-  | cons inst tail ih =>
-    obtain ⟨next, hstep, hpc, _⟩ := simulate_xor_lane g inst ts (valid inst (by simp))
-    obtain ⟨after, hrun, hafter⟩ := ih next (fun word hm => valid word (List.mem_cons_of_mem _ hm))
-    refine ⟨after, ?_, ?_⟩
-    · rw [runSupplied, hstep, bind_ok]
-      exact hrun
-    · rw [hafter, hpc]
-      rfl
+  obtain ⟨after, hrun, hpc, _⟩ := run_supplied_xor_views words g ts valid
+  exact ⟨after, hrun, hpc⟩
+
+/-- For a fixed public schedule, changing the other party's lane (or the
+unused triples) does not change the observer's final register view. -/
+theorem run_supplied_xor_same_view (words : List U32) (valid : ∀ inst ∈ words, IsXor inst)
+    (server : Bool) (a b a' b' : rv32.RvGuest) (ta tb : Slice Triple)
+    (hinput : laneRegisters server a = laneRegisters server b)
+    (ha : runSupplied a ta words = ok (.Ok (), a', ta))
+    (hb : runSupplied b tb words = ok (.Ok (), b', tb)) :
+    laneRegisters server a' = laneRegisters server b' := by
+  obtain ⟨x, hx, _, hvx⟩ := run_supplied_xor_views words a ta valid
+  obtain ⟨y, hy, _, hvy⟩ := run_supplied_xor_views words b tb valid
+  have hxa := congrArg (fun r => r.2.1) (RustM.ok_injective (hx.symm.trans ha))
+  have hyb := congrArg (fun r => r.2.1) (RustM.ok_injective (hy.symm.trans hb))
+  change x = a' at hxa
+  change y = b' at hyb
+  rw [← hxa, ← hyb, hvx server, hvy server, hinput]
 
 end MpcRef.Rv32Xor

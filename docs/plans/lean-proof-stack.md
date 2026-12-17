@@ -216,8 +216,8 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   `DONE` and nonpaged `NEXT` to JUMPDEST dispatch. Paged execution and actual image construction remain open.
   ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked
   steps through STOP. The full firmware theorem is open.
-- Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. A party can
-  reproduce its XOR register writeback from its own register bytes and the public instruction. Public
+- Phase 8a: For a supplied list of valid XOR words, the extracted RV32 steps consume no triples and
+  each party can replay its final register file from its own initial register bytes. Fetch is open. Public
   bitwise gate schedules reconstruct and simulate both parties’ local views, including authorized final
   openings, under an ideal dealer. Guest-wide privacy is open.
 - Phase 8b: OT refill remains deferred as agreed.
