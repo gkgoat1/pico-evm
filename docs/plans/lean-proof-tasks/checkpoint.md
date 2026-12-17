@@ -33,8 +33,8 @@ The source checker and a STOP disassembly spot check do not establish decoder or
 The byte-mode PUSH1 proof composes the clear, byte store, and copy bodies to write the extracted Rust word.
 With non-wrapping addresses and scratch disjoint from the live and appended slots, the modeled shift and add
 select the next slot, all old words survive, and the incremented height matches Rust. Frame loads,
-instruction-level control flow, and the helper ABI remain open.
-At capacity, firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
+instruction-level control flow, and the helper ABI remain open. From the projected truncated PUSH1 status,
+`DONE` and `evm_halt` compose to return status 2 and restore the caller registers. At capacity, firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 

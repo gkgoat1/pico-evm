@@ -43,7 +43,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbPush.push1_agrees PicoEvm.ThumbPush.truncated_agrees PicoEvm.ThumbPush.full_stack \
     PicoEvm.ThumbByteLoop.zero_at PicoEvm.ThumbByteLoop.copy_at \
     PicoEvm.ThumbPush.push1Bytes_at PicoEvm.ThumbPush.push1Bytes_agrees \
-    PicoEvm.ThumbPush.slotAddress_toNat PicoEvm.ThumbPush.push1_stack_agrees
+    PicoEvm.ThumbPush.slotAddress_toNat PicoEvm.ThumbPush.push1_stack_agrees \
+    PicoEvm.ThumbReturn.doneTail_success PicoEvm.ThumbReturn.doneTail_error \
+    PicoEvm.ThumbReturn.doneTail_untagged_error PicoEvm.ThumbPush.truncated_returns
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

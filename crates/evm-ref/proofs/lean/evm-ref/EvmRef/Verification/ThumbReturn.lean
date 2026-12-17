@@ -120,4 +120,93 @@ theorem byteEofReturn_eq (cpu : ThumbStop.State) (frame sp bytePC len : Word) (m
   erw [hread]
   exact ite_eq_left hpc
 
+/-- `DONE` begins with `cmp r0,#0`, removes the handler's padding and saved
+LR, and branches through `evm_succ` or to `evm_halt`. The literal addresses
+are already resolved. The returned stack pointer is that of the interpreter
+frame, not the interpreter's caller. -/
+def doneTail (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word) (mem : Memory) :
+    Option (ThumbStop.State × Word) := do
+  if aligned sp then
+    let savedLR ← mem (sp + 4)
+    let c := {cpu with r1 := savedLR, n := cpu.r0.msb, z := cpu.r0 == 0, c := true, v := false}
+    if cpu.r0 = 0 then
+      let succSlot ← mem succLiteral
+      if aligned succSlot then
+        let target ← mem succSlot
+        if target.getLsbD 0 then
+          some ({c with pc := target &&& 0xfffffffe, r0 := target}, sp + 8)
+        else none
+      else none
+    else
+      let target ← mem haltLiteral
+      if target.getLsbD 0 then
+        some ({c with pc := target &&& 0xfffffffe, r1 := target}, sp + 8)
+      else none
+  else none
+
+theorem doneTail_success (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word) (mem : Memory)
+    (savedLR succSlot target : Word) (hz : cpu.r0 = 0)
+    (ha : aligned sp) (hs : mem (sp + 4) = some savedLR)
+    (hlit : mem succLiteral = some succSlot) (haSlot : aligned succSlot)
+    (htarget : mem succSlot = some target) (htag : target.getLsbD 0 = true) :
+    doneTail cpu sp succLiteral haltLiteral mem = some
+      ({ cpu with
+        pc := target &&& 0xfffffffe
+        r0 := target
+        r1 := savedLR
+        n := false
+        z := true
+        c := true
+        v := false }, sp + 8) := by
+  unfold doneTail
+  erw [ite_eq_left ha]
+  simp only [Bind.bind, Option.bind]
+  erw [hs]
+  simp only [hz, ite_true]
+  erw [hlit]
+  change (if aligned succSlot then _ else none) = _
+  rw [ite_eq_left haSlot]
+  erw [htarget]
+  change (if target.getLsbD 0 then _ else none) = _
+  rw [ite_eq_left htag]
+  rfl
+
+theorem doneTail_error (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word) (mem : Memory)
+    (savedLR target : Word) (hn : cpu.r0 ≠ 0)
+    (ha : aligned sp) (hs : mem (sp + 4) = some savedLR)
+    (hlit : mem haltLiteral = some target) (htag : target.getLsbD 0 = true) :
+    doneTail cpu sp succLiteral haltLiteral mem = some
+      ({ cpu with
+        pc := target &&& 0xfffffffe
+        r1 := target
+        n := cpu.r0.msb
+        z := false
+        c := true
+        v := false }, sp + 8) := by
+  unfold doneTail
+  erw [ite_eq_left ha]
+  simp only [Bind.bind, Option.bind]
+  erw [hs]
+  change (if cpu.r0 = 0 then _ else _) = _
+  rw [ite_eq_right hn]
+  erw [hlit]
+  change (if target.getLsbD 0 then _ else none) = _
+  rw [ite_eq_left htag]
+  simp only [beq_eq_false_iff_ne.mpr hn]
+
+theorem doneTail_untagged_error (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word)
+    (mem : Memory) (savedLR target : Word) (hn : cpu.r0 ≠ 0)
+    (ha : aligned sp) (hs : mem (sp + 4) = some savedLR)
+    (hlit : mem haltLiteral = some target) (htag : target.getLsbD 0 = false) :
+    doneTail cpu sp succLiteral haltLiteral mem = none := by
+  unfold doneTail
+  erw [ite_eq_left ha]
+  simp only [Bind.bind, Option.bind]
+  erw [hs]
+  change (if cpu.r0 = 0 then _ else _) = _
+  rw [ite_eq_right hn]
+  erw [hlit]
+  change (if target.getLsbD 0 then _ else none) = _
+  rw [ite_eq_right (by simp only [htag, Bool.false_eq_true, not_false_eq_true])]
+
 end PicoEvm.ThumbReturn

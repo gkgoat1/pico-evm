@@ -209,7 +209,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   dispatch through JUMPDEST are checked from explicit cutpoints. The projected byte-mode PUSH1 effects agree with the
   reference on successful and truncated inputs below the applicable limits. The clear and copy loops compose
   to write the extracted stack word in disjoint byte memory. The slot arithmetic and full live-stack relation
-  are checked after frame loads and immediate fetch; instruction-level control flow and ABI proofs are open. ADD
+  are checked after frame loads and immediate fetch. From the projected truncated PUSH1 outcome, `DONE`
+  and `evm_halt` return status 2 through the interpreter epilogue. Handler execution and helper ABI proofs are open. ADD
   arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked steps, including
   successful JUMPI branches, through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate

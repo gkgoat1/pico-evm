@@ -62,6 +62,43 @@ theorem truncated_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
   refine ⟨?_, StopRefinement.reference_truncated_push1 m hrun hpc hlast hop⟩
   simp [push1Effect, List.getElem?_eq_none (Nat.le_of_eq hlast.symm)]
 
+/-- From the truncated handler's projected status through `DONE` and
+`evm_halt`, the interpreter returns status 2 and restores its saved registers.
+The word-memory input is the layout at `DONE`, after the handler body. -/
+theorem truncated_returns (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 96#u8) (cap : Nat)
+    (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral target : ThumbReturn.Word)
+    (mem : ThumbReturn.Memory) (saved : ThumbReturn.Saved) (savedLR old : ThumbReturn.Word)
+    (hsp : ThumbReturn.aligned sp) (hpop : mem (sp + 4) = some savedLR)
+    (hlit : mem haltLiteral = some target) (htag : target.getLsbD 0 = true)
+    (hwrite : mem (frame + 80) = some old)
+    (ha : ThumbReturn.aligned (frame + 80) ∧ ThumbReturn.aligned (sp + 8))
+    (hs : ThumbReturn.stackMatch mem (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List ThumbReturn.Word), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true) :
+    let outcome := push1Effect m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val))
+    (do
+      let (c, sp') ← ThumbReturn.doneTail {cpu with r0 := BitVec.ofNat 32 outcome.status}
+        sp succLiteral haltLiteral mem
+      ThumbReturn.haltReturn c frame sp' mem) = some {
+        status := 2
+        pc := saved.lr &&& 0xfffffffe
+        sp := sp + 8 + 24
+        r4 := saved.r4
+        r5 := saved.r5
+        r6 := saved.r6
+        r7 := saved.r7
+        memory := ThumbReturn.writeWord mem (frame + 80) 2 } ∧
+    evm_ref.step m = ok (.Invalid, {m with status := .Invalid}) := by
+  obtain ⟨hout, href⟩ := truncated_agrees m hrun hpc hlast hop cap
+  dsimp only
+  rw [hout]
+  refine ⟨?_, href⟩
+  rw [ThumbReturn.doneTail_error _ sp succLiteral haltLiteral mem savedLR target
+    (by change (2 : BitVec 32) ≠ 0; decide) hsp hpop hlit htag]
+  exact ThumbReturn.haltReturn_correct _ frame (sp + 8) mem saved old hwrite ha hs hne hreturn
+
 /-- `push_word` refuses the update at capacity, after `op_push` consumed the
 immediate. This cap is not enforced by the extracted reference step. -/
 theorem full_stack (code : List U8) (nextPC cap : Nat) (stack : List WordBytes)
