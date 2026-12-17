@@ -1,5 +1,5 @@
 import MpcRef.Verification.ByteLogic
-import MpcRef.Verification.Algebra
+import MpcRef.Verification.RegisterLogic
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -83,5 +83,52 @@ theorem beaver_open_bytes (x y : Share) (t : Triple)
   change byte out.device j ^^^ byte out.server j = _
   rw [hd, hs]
   exact Algebra.beaver_open_8 _ _ _ _ _ _ _ _ _ _ (valid j)
+
+private theorem consLE (b : BitVec 8) (l : List (BitVec 8)) :
+    BitVec.fromLEBytes (b :: l) = BitVec.fromLEBytes l ++ b := by
+  rw [BitVec.fromLEBytes.eq_2, ← (BitVec.setWidth_append_eq_shiftLeft_setWidth_or
+    (b := BitVec.fromLEBytes l) (b' := b)).trans (BitVec.or_comm ..)]
+  apply BitVec.eq_of_toNat_eq
+  exact BitVec.toNat_setWidth_of_le (by simp [Nat.mul_add])
+
+private theorem pack (a b c d : BitVec 8) :
+    BitVec.fromBEBytes [a, b, c, d] = ((a ++ b) ++ c) ++ d := by
+  change BitVec.fromLEBytes [d, c, b, a] = _
+  simp only [consLE, BitVec.fromLEBytes.eq_1]
+  change (((0#0 ++ a) ++ b) ++ c) ++ d = _
+  have hz : (0#0 ++ a) = a := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_append]
+    simp only [BitVec.toNat_zero, Nat.zero_shiftLeft, Nat.zero_or]
+  rw [hz]
+
+private theorem low_pack (a : Bytes) :
+    (RegisterLogic.lowWord a).bv = ((byte a 28 ++ byte a 29) ++ byte a 30) ++ byte a 31 := by
+  unfold RegisterLogic.lowWord Aeneas.Std.core.num.U32.from_be_bytes
+  change BitVec.fromBEBytes [a.val[28]!.bv, a.val[29]!.bv, a.val[30]!.bv, a.val[31]!.bv] = _
+  rw [pack]
+  simp [byte]
+
+/-- The low four reconstructed bytes give the reconstructed RV32 word. -/
+theorem beaver_open_low32 (x y : Share) (t : Triple)
+    (valid : ∀ j : Fin 32, openedByte t.c j = openedByte t.a j &&& openedByte t.b j) :
+    ∃ out, rv32.beaver_and x y t = ok out ∧
+      rv32.clear_u32 out = (do
+        let a ← rv32.clear_u32 x
+        let b ← rv32.clear_u32 y
+        ok (a &&& b)) := by
+  obtain ⟨out, he, hb⟩ := beaver_open_bytes x y t valid
+  refine ⟨out, he, ?_⟩
+  simp only [RegisterLogic.clear_u32_correct, bind_ok]
+  apply congrArg (RustM.ok : U32 → RustM U32)
+  apply UScalar.eq_of_val_eq
+  apply congrArg (BitVec.toNat : BitVec 32 → Nat)
+  simp only [UScalar.bv_xor, UScalar.bv_and, low_pack]
+  let low (a : Bytes) : BitVec (8 + 8 + 8 + 8) := ((byte a 28 ++ byte a 29) ++ byte a 30) ++ byte a 31
+  change low out.device ^^^ low out.server =
+    (low x.device ^^^ low x.server) &&& (low y.device ^^^ low y.server)
+  simp only [low, BitVec.xor_append, BitVec.and_append]
+  simp only [openedByte] at hb
+  rw [hb 28, hb 29, hb 30, hb 31]
 
 end MpcRef.BeaverBytes
