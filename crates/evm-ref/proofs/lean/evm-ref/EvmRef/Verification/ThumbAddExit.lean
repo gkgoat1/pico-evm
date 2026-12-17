@@ -57,4 +57,42 @@ theorem tail_untagged_error (cpu : ThumbStop.State) (sp succLiteral haltLiteral 
   rw [tail_eq_done cpu sp succLiteral haltLiteral mem fn ha hf]
   exact ThumbReturn.doneTail_untagged_error cpu sp succLiteral haltLiteral mem savedLR target hn ha hlr ht htag
 
+/-- Continue from the ordered body, using its final byte memory for both
+saved-word and literal reads. -/
+def fromFrame (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame : Word) (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word) :
+    Option (ThumbPop.Outcome × (ThumbStop.State × Word)) := do
+  let body ← ThumbAddMemory.stackBodyFromFrame mem readable frame
+  let exit ← tail {cpu with r0 := body.status} sp succLiteral haltLiteral
+    (ThumbMemory.wordView body.mem readable)
+  some (body, exit)
+
+theorem fromFrame_resume (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame : Word) (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word)
+    (body : ThumbPop.Outcome) (fn savedLR slot target : Word)
+    (hbody : ThumbAddMemory.stackBodyFromFrame mem readable frame = some body)
+    (hz : body.status = 0) (ha : aligned sp)
+    (hf : ThumbMemory.wordView body.mem readable sp = some fn)
+    (hlr : ThumbMemory.wordView body.mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView body.mem readable succLiteral = some slot)
+    (hslot : aligned slot) (ht : ThumbMemory.wordView body.mem readable slot = some target)
+    (htag : target.getLsbD 0 = true) :
+    fromFrame mem readable frame cpu sp succLiteral haltLiteral = some (body, ({ cpu with
+        pc := target &&& 0xfffffffe
+        r0 := target
+        r1 := savedLR
+        n := false
+        z := true
+        c := true
+        v := false }, sp + 8)) := by
+  unfold fromFrame
+  rw [hbody]
+  change (do
+    let exit ← tail {cpu with r0 := body.status} sp succLiteral haltLiteral
+      (ThumbMemory.wordView body.mem readable)
+    some (body, exit)) = _
+  rw [tail_eq_done _ _ _ _ _ fn ha hf,
+    ThumbReturn.doneTail_success _ _ _ _ _ savedLR slot target hz ha hlr hlit hslot ht htag]
+  rfl
+
 end PicoEvm.ThumbAddExit
