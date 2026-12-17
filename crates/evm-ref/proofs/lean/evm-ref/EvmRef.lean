@@ -16,3 +16,4 @@ import EvmRef.Verification.AddReference
 import EvmRef.Verification.ThumbAddMemory
 import EvmRef.Verification.ThumbAddExit
 import EvmRef.Verification.ThumbAddSuccess
+import EvmRef.Verification.ThumbMul

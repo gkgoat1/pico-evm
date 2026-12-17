@@ -252,6 +252,24 @@ b1b
 2:
 EPI' crates/evm-fw/asm/arith.S
 
+check_block 'FN evm_ripple' 'FN evm_u256_iszero' 'PRO
+1:
+cmpr2,#0
+beq2f
+cmpr1,#64
+bhs2f
+ldrbr3,[r0,r1]
+addsr3,r3,r2
+movsr6,#0xff
+movr2,r3
+andsr2,r6
+strbr2,[r0,r1]
+lsrsr2,r3,#8
+addsr1,#1
+b1b
+2:
+EPI' crates/evm-fw/asm/arith.S
+
 check_block 'FN evm_u256_iszero' 'FN evm_u256_setbool' 'PRO
 movr4,r0
 movsr5,#0
