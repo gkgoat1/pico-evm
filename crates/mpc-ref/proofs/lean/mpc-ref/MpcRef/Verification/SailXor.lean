@@ -1,6 +1,9 @@
 import LeanRV32IM.MextInsts
 import MpcRef.Verification.Rv32Xor
 import Lean.Util.CollectAxioms
+import Sail.ArchSemSequential
+import Mathlib.Tactic.FinCases
+import Mathlib.Data.Fintype.Basic
 
 /-! Connect the extracted XOR path to the generated execution clause. The
 register-read effects remain explicit; this is not fetch or state refinement. -/
@@ -151,13 +154,180 @@ theorem decoded_xor_agrees {M : Type → Type} [Monad M] [LawfulMonad M]
   obtain ⟨out, value, hrust, hopen, hsail⟩ := execute_xor_agrees handle g inst pool h _ _ _ h1 h2
   exact ⟨out, value, hrust, hopen, decode_xor inst h, hsail⟩
 
+abbrev State := SequentialState LeanRV32IM.RegisterType
+
+private def slot : Nat → Register
+  | 1 => .x1
+  | 2 => .x2
+  | 3 => .x3
+  | 4 => .x4
+  | 5 => .x5
+  | 6 => .x6
+  | 7 => .x7
+  | 8 => .x8
+  | 9 => .x9
+  | 10 => .x10
+  | 11 => .x11
+  | 12 => .x12
+  | 13 => .x13
+  | 14 => .x14
+  | 15 => .x15
+  | 16 => .x16
+  | 17 => .x17
+  | 18 => .x18
+  | 19 => .x19
+  | 20 => .x20
+  | 21 => .x21
+  | 22 => .x22
+  | 23 => .x23
+  | 24 => .x24
+  | 25 => .x25
+  | 26 => .x26
+  | 27 => .x27
+  | 28 => .x28
+  | 29 => .x29
+  | 30 => .x30
+  | _ => .x31
+
+private theorem slot_type (i : Fin 32) : RegisterType (slot i.val) = BitVec 32 := by
+  fin_cases i <;> rfl
+
+private def cell (s : State) (i : Fin 32) : Option (BitVec 32) :=
+  (s.regs.get? (slot i.val)).map (cast (slot_type i))
+
+def put (s : State) (i : Fin 32) (w : BitVec 32) : State :=
+  if i.val = 0 then s
+  else {s with regs := s.regs.insert (slot i.val) (cast (slot_type i).symm w)}
+
+def value (s : State) (i : BitVec 5) : Option (BitVec 32) :=
+  if i = 0 then some 0 else cell s i.toFin
+
+private def slotNumber : Register → Nat
+  | .x1 => 1
+  | .x2 => 2
+  | .x3 => 3
+  | .x4 => 4
+  | .x5 => 5
+  | .x6 => 6
+  | .x7 => 7
+  | .x8 => 8
+  | .x9 => 9
+  | .x10 => 10
+  | .x11 => 11
+  | .x12 => 12
+  | .x13 => 13
+  | .x14 => 14
+  | .x15 => 15
+  | .x16 => 16
+  | .x17 => 17
+  | .x18 => 18
+  | .x19 => 19
+  | .x20 => 20
+  | .x21 => 21
+  | .x22 => 22
+  | .x23 => 23
+  | .x24 => 24
+  | .x25 => 25
+  | .x26 => 26
+  | .x27 => 27
+  | .x28 => 28
+  | .x29 => 29
+  | .x30 => 30
+  | .x31 => 31
+  | _ => 0
+
+private theorem slotNumber_slot (i : Fin 32) (hi : i.val ≠ 0) :
+    slotNumber (slot i.val) = i.val := by
+  fin_cases i
+  · exact (hi rfl).elim
+  all_goals rfl
+
+private theorem slot_injective_nonzero (i j : Fin 32) (hi : i.val ≠ 0) (hj : j.val ≠ 0)
+    (h : slot i.val = slot j.val) : i = j :=
+  Fin.ext ((slotNumber_slot i hi).symm.trans ((congrArg slotNumber h).trans (slotNumber_slot j hj)))
+
+/-- A write updates only the selected nonzero register. -/
+theorem value_put (s : State) (i j : BitVec 5) (w : BitVec 32) :
+    value (put s i.toFin w) j = if i ≠ 0 ∧ i = j then some w else value s j := by
+  by_cases hi : i = 0
+  · subst i
+    simp [put]
+  have hin : i.toNat ≠ 0 := by
+    intro h
+    apply hi
+    exact BitVec.eq_of_toNat_eq h
+  by_cases hj : j = 0
+  · subst j
+    simp [value]
+  have hjn : j.toNat ≠ 0 := by
+    intro h
+    apply hj
+    exact BitVec.eq_of_toNat_eq h
+  by_cases h : i = j
+  · subst j
+    change i ≠ (0#5) at hi
+    simp [value, put, hi, hin, cell]
+  have hne : slot i.toNat ≠ slot j.toNat := by
+    intro he
+    exact h (BitVec.eq_of_toNat_eq (congrArg Fin.val (slot_injective_nonzero _ _ hin hjn he)))
+  change j ≠ (0#5) at hj
+  simp [value, put, hj, hin, h, cell, Std.ExtDHashMap.get?_insert, hne]
+
+set_option maxHeartbeats 2500000 in
+theorem read_rule (s : State) (i : BitVec 5) (w : BitVec 32)
+    (h : value s i = some w) :
+    interpretSailEffects (rX_bits (.Regidx i)) s = .ok w s := by
+  rcases i with ⟨i⟩
+  fin_cases i <;>
+    simp [value, cell] at h <;>
+    (try dsimp [slot] at h) <;>
+    simp [rX_bits, rX, Sail.BitVec.toNatInt, interpretSailEffects, interpretInstructionEffect,
+      PreSail.readReg, FreeM.liftM, FreeM.bind, zero_reg, regval_from_reg, pure, EStateM.pure,
+      Bind.bind, EStateM.bind, MonadStateOf.get, get, getThe, EStateM.get]
+  · exact h
+  all_goals
+    obtain ⟨v, hv, hvw⟩ := h
+    change v = w at hvw
+    subst w
+    erw [hv]
+    rfl
+
+set_option maxHeartbeats 2500000 in
+theorem write_rule (s : State) (i : BitVec 5) (w : BitVec 32) :
+    interpretSailEffects (wX_bits (.Regidx i) w) s = .ok () (put s i.toFin w) := by
+  rcases i with ⟨i⟩
+  fin_cases i <;>
+    simp [put, slot, wX_bits, wX, Sail.BitVec.toNatInt, interpretSailEffects, interpretInstructionEffect,
+      PreSail.writeReg, FreeM.liftM, FreeM.bind, regval_into_reg, xreg_write_callback, pure, EStateM.pure,
+      Bind.bind, EStateM.bind, modify, modifyGet, MonadStateOf.modifyGet, EStateM.modifyGet] <;> rfl
+
+/-- The sequential Sail interpreter retires XOR and changes only its
+specified destination. For x0, there is no register-store update. -/
+theorem execute_xor_state (s : State) (rs2 rs1 rd : BitVec 5) (a b : BitVec 32)
+    (ha : value s rs1 = some a) (hb : value s rs2 = some b) :
+    interpretSailEffects (execute_RTYPE (.Regidx rs2) (.Regidx rs1) (.Regidx rd) .XOR) s =
+      .ok RETIRE_SUCCESS (put s rd.toFin (a ^^^ b)) := by
+  rw [execute_xor]
+  unfold interpretSailEffects
+  simp only [lift_bind]
+  let step : ArchSemSeqM exception ExecutionResult := do
+    let x ← interpretSailEffects (rX_bits (.Regidx rs1))
+    let y ← interpretSailEffects (rX_bits (.Regidx rs2))
+    interpretSailEffects (wX_bits (.Regidx rd) (x ^^^ y))
+    pure RETIRE_SUCCESS
+  change step s = _
+  simp only [step, Bind.bind, EStateM.bind, read_rule s rs1 a ha,
+    read_rule s rs2 b hb, write_rule]
+  rfl
+
 end MpcRef.SailXor
 
 open Lean in
 run_cmd do
   for theoremName in [``MpcRef.SailXor.execute_xor, ``MpcRef.SailXor.execute_xor_agrees,
       ``MpcRef.SailXor.decode_xor, ``MpcRef.SailXor.reg_field_agrees,
-      ``MpcRef.SailXor.decoded_xor_agrees] do
+      ``MpcRef.SailXor.decoded_xor_agrees, ``MpcRef.SailXor.read_rule,
+      ``MpcRef.SailXor.write_rule, ``MpcRef.SailXor.value_put, ``MpcRef.SailXor.execute_xor_state] do
     for axiomName in ← collectAxioms theoremName do
       -- The full decoder includes experimental encodings. Even for XOR,
       -- its syntactic footprint includes this upstream platform query.
