@@ -225,7 +225,7 @@ def wrapping_add
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) :
   RustM (Array Std.U8 32#usize)
   := do
-  let out ← core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8
+  let out ← word_u8 0#u8
   let iter ←
     core.iter.traits.iterator.Iterator.rev.default
       (core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator

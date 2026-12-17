@@ -70,7 +70,7 @@ fn add_digit(a: u8, b: u8, carry: u16) -> (u8, u16) {
 }
 
 pub fn wrapping_add(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
-    let mut out = [0u8; 32];
+    let mut out = word_u8(0);
     let mut carry = 0u16;
     for i in (0..32).rev() {
         (out[i], carry) = add_digit(a[i], b[i], carry);
