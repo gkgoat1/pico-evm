@@ -13,7 +13,8 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 ## Settled
 
 - Reuse the verified `evm_binop` stack and tail projections.
-- Do not claim MUL until the full helper loop has a word-level contract.
+- The full extracted Rust MUL word contract and projected Thumb writeback are now proved.
+- Do not claim the firmware handler until stack allocation, helper ABI, and `evm_binop` composition are proved.
 - Keep any carry/partial-product bound explicit.
 
 ## Workflow
@@ -22,3 +23,11 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 2. Write the arithmetic projection and independent word theorem.
 3. Reuse the ADD body only after the projection has the same byte-memory contract.
 4. Run `scripts/check-lean-proofs.sh` and commit.
+
+## Current boundary
+
+`MulReference.wrapping_mul_word` agrees with the low 256-bit EVM product;
+`ThumbMulMemory.lowMem_reference_bytes` agrees byte-for-byte under scratch
+separation; and `ThumbMulStack` models the successful/underflow stack body.
+The unresolved work is frame-backed MUL entry, output push, continuation/halt
+transfer, and the actual helper ABI.

@@ -19,3 +19,4 @@ import EvmRef.Verification.ThumbAddSuccess
 import EvmRef.Verification.ThumbMul
 import EvmRef.Verification.ThumbMulMemory
 import EvmRef.Verification.MulReference
+import EvmRef.Verification.ThumbMulStack

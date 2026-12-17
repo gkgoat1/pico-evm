@@ -16,4 +16,7 @@ Phase 6 Thumb handler equivalence. Prove that the wrapper reverses the low 32 pr
 2. Prove the byte projection and unchanged-memory result.
 3. Run `scripts/check-lean-proofs.sh`.
 
-The seam is successful byte access. Stack allocation, ABI, and the extracted Rust loop remain separate.
+The projected writeback now connects to the extracted Rust word operation through
+`ThumbMulMemory.lowMem_reference` and the exact destination-byte theorem. The
+remaining seam is successful helper entry with a separated scratch buffer;
+stack allocation, ABI, and the full stack handler remain separate.
