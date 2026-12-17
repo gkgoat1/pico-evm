@@ -57,7 +57,10 @@ both the map entry and the resolved JUMPDEST handler, using the same PUSH-aware 
 With a matching post-save bitmap, successful ordered validation establishes that the decoded target is
 an instruction-start JUMPDEST; the threaded theorem no longer assumes that fact separately.
 The nonpaged composition now includes `DONE`, the `NEXT` counter update and bounds check, and
-dispatch to the JUMPDEST handler. A projected installer establishes the image relation by writing
+dispatch to the JUMPDEST handler. The live-stack theorem derives the pops, successful validation, and
+remaining height from the entry frame and operands. It carries the entry image and map pointer across
+disjoint writes. The resolved `DONE` and `NEXT` reads remain premises.
+A projected installer establishes the image relation by writing
 contiguous stream and map words and leaves unrelated bytes intact. Connecting the actual runtime
 and AOT producers to that relation, paged `NEXT`, and helper stack traffic remain open.
 

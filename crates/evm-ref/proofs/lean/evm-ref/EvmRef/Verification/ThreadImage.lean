@@ -433,4 +433,119 @@ theorem jumpi_nonpaged_of_bitmap (mem after : ThumbByteLoop.Memory) (readable : 
   rw [hTail]
   rfl
 
+/-- From a live stack with a nonzero condition and a fitting JUMPDEST,
+ordered JUMPI pops both operands and dispatches that destination through
+DONE and nonpaged NEXT. The image and map pointer are entry invariants. -/
+theorem jumpi_nonpaged_of_stack (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (handler : UInt8 → BitVec 32) (cpu : ThumbStop.State)
+    (frame mapSlot next stream : BitVec 32) (f : ThumbJump.JumpiFrame)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (sp succLiteral haltLiteral nextTag counter paged savedLR succSlot count : BitVec 32)
+    (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (hHeightAligned : ThumbReturn.aligned (frame + 36)) (hHeightRead : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 224 < 2^32) (hlen : f.len.toNat = code.size)
+    (hSaveAligned : ThumbReturn.aligned (f.scratch + 224))
+    (hSaveReadable : readable (f.scratch + 224) = true)
+    (hSaveSep : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ f.scratch + 224)
+    (layout : ThumbJump.JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat
+      f.bitmap.toNat f.len)
+    (hFrameScratch : ∀ addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat)
+    (hbitmap : ThumbJump.BitmapMatch mem f.bitmap.toNat code)
+    (hbits : ∀ i < code.size, f.bitmap.toNat + i / 8 < f.scratch.toNat ∨
+      f.scratch.toNat + 64 ≤ f.bitmap.toNat + i / 8)
+    (hh : f.height.toNat = pre.length + 2)
+    (hStackFit : f.base.toNat + 32 * f.height.toNat < 2^32)
+    (hStackSep : f.scratch.toNat + 64 ≤ f.base.toNat ∨
+      f.base.toNat + 32 * f.height.toNat ≤ f.scratch.toNat)
+    (hstack : ThumbPush.StackMatch mem f.base.toNat ((pre ++ [cond]) ++ [dest]))
+    (hcond : cond.val.any (fun b => b.val != 0) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b.val != 0) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests code)
+    (hsize : 0 < code.size)
+    (hImageFit : stream.toNat + 4 * ((walk code.toList 0).length + code.size) ≤ 2^32)
+    (hi : Matches mem readable code stream (mapBase stream (walk code.toList 0).length) handler)
+    (hmap : ThumbMemory.wordView mem readable mapSlot = some (mapBase stream (walk code.toList 0).length))
+    (hImageSep : ∀ addr,
+      (stream.toNat ≤ addr ∧ addr < stream.toNat + 4 * ((walk code.toList 0).length + code.size) ∨
+        mapSlot.toNat ≤ addr ∧ addr < mapSlot.toNat + 4) →
+      (addr < f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr) ∧
+      (addr < (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ addr) ∧
+      (addr < f.scratch.toNat + 224 ∨ f.scratch.toNat + 228 ≤ addr))
+    (hStreamSep : ∀ i < (walk code.toList 0).length,
+      let entry := stream + BitVec.ofNat 32 (4 * i)
+      entry ≠ frame + 84 ∧ entry ≠ counter)
+    (hcounterSep : ∀ a ∈ [paged, frame + 4, frame + 84], a ≠ counter)
+    (ha : ThumbReturn.aligned (frame + 84)) (hr : readable (frame + 84) = true)
+    (hsp : ThumbReturn.aligned sp) (hSlotAligned : ThumbReturn.aligned succSlot)
+    (hCounterAligned : ThumbReturn.aligned counter)
+    (hNextTag : nextTag.getLsbD 0 = true) (hHandlerTag : (handler 0x5b).getLsbD 0 = true)
+    (hreads : let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+      let target := (StopRefinement.targetLow dest).bv
+      let after := ThumbMemory.storeWord p.mem (f.scratch.toNat + 224) target
+      let view := ThumbMemory.wordView (ThumbMemory.storeWord after (frame + 84).toNat target) readable
+      view (sp + 4) = some savedLR ∧ view succLiteral = some succSlot ∧ view succSlot = some nextTag ∧
+      view counter = some count ∧ view paged = some 0 ∧ view (frame + 4) = some f.len) :
+    ∃ entry t, ThumbJump.resumeThreadedJumpi mem readable cpu frame mapSlot next sp
+      succLiteral haltLiteral nextTag counter paged = some (sp + 8, .dispatch t) ∧
+      t.cpu.pc = handler 0x5b &&& 0xfffffffe ∧ t.streamPC = entry + 4 ∧
+      t.mem (frame + 84) = some ((StopRefinement.targetLow dest).bv + 1) ∧
+      t.mem counter = some (count + 1) ∧
+      (ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat).height.toNat = pre.length := by
+  let n := (walk code.toList 0).length
+  let map := mapBase stream n
+  let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+  let target := (StopRefinement.targetLow dest).bv
+  let after := ThumbMemory.storeWord p.mem (f.scratch.toNat + 224) target
+  obtain ⟨hp, hz, hheight, hs, htaken, hv, hbm⟩ := ThumbJump.orderedPop_validates mem readable
+    frame next f code pre cond dest hf hHeightAligned hHeightRead hfit hlen hSaveAligned hSaveReadable
+    hSaveSep layout hFrameScratch hbitmap hbits hh hStackFit hStackSep hstack
+    (by simpa using hcond) (by simpa using hhigh) hdest
+  obtain ⟨_, _, hl, hb, _⟩ := ThumbJump.orderedPop_validationInputs mem readable frame f code hf
+    hHeightAligned hHeightRead (by omega) hlen layout hFrameScratch hbitmap hbits
+  have keep (addr : Nat) (h : (stream.toNat ≤ addr ∧
+      addr < stream.toNat + 4 * (n + code.size) ∨ mapSlot.toNat ≤ addr ∧ addr < mapSlot.toNat + 4)) :
+      after addr = mem addr := by
+    obtain ⟨hc, hh, ht⟩ := hImageSep addr h
+    exact (ThumbMemory.storeWord_outside p.mem _ target addr (by omega)).trans
+      (ThumbPop.pop2Store_outside _ _ _ _ _ addr layout.first layout.second hc hh)
+  have hi' := matches_preserved mem after readable code stream handler hsize hImageFit hi
+    (fun addr hlo hup => keep addr (Or.inl ⟨hlo, hup⟩))
+  have hm : ThumbMemory.wordView after readable mapSlot = some map :=
+    (ThumbMemory.wordView_congr mem after readable mapSlot (fun j hj =>
+      keep _ (Or.inr ⟨by omega, by omega⟩))).trans hmap
+  have hmne : map ≠ 0 := by
+    have hval := (image_addresses stream n code.size hImageFit hsize).1
+    change map.toNat = stream.toNat + 4 * n at hval
+    have hpos := hi.streamNonzero
+    intro he
+    rw [he] at hval
+    change 0 = stream.toNat + 4 * n at hval
+    omega
+  have hEntrySep (entry : BitVec 32)
+      (he : ThumbMemory.wordView after readable (map + (target <<< 2)) = some entry) :
+      entry ≠ frame + 84 ∧ entry ≠ counter := by
+    have hbound : target.toNat < code.size := by
+      by_contra hn
+      have h := JumpScan.lookup_out_of_bounds code target.toNat (Nat.le_of_not_gt hn)
+      rw [JumpScan.table_agrees, decide_eq_true hdest] at h
+      contradiction
+    have hw := (hi'.mapRead target hbound).symm.trans he
+    unfold mapWord at hw
+    cases hidx : ((walk code.toList 0).findIdx? fun x => x.1 == target.toNat) with
+    | none =>
+      obtain ⟨addr, hn, hread, _⟩ := destination after readable code stream map target handler hi' hdest
+      have hzero : entry = 0 := (Option.some.inj (by simpa [hidx] using hw)).symm
+      exact (hn (Option.some.inj (hread.symm.trans he) |>.trans hzero)).elim
+    | some i =>
+      have hlt := (List.findIdx?_eq_some_iff_getElem.mp hidx).choose
+      have hentry : stream + BitVec.ofNat 32 (4 * i) = entry := Option.some.inj (by simpa [hidx] using hw)
+      exact hentry ▸ hStreamSep i hlt
+  obtain ⟨entry, t, hrun, hpc, hstream, hbyte, hcount⟩ := jumpi_nonpaged_of_bitmap mem after readable
+    code handler cpu frame mapSlot next f.scratch target stream map f.len f.bitmap p
+    sp succLiteral haltLiteral nextTag counter paged savedLR succSlot count hp hz hs htaken hv hl hb
+    hSaveAligned hSaveReadable hSaveSep hfit hlen hbm hi' hm hmne hEntrySep hcounterSep ha hr hsp
+    hSlotAligned hCounterAligned hNextTag hHandlerTag hreads
+  exact ⟨entry, t, hrun, hpc, hstream, hbyte, hcount, hheight⟩
+
 end PicoEvm.ThreadImage
