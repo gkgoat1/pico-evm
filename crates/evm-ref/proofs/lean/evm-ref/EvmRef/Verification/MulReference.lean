@@ -350,4 +350,136 @@ decreasing_by
   change j.val < k.val
   omega
 
+/-- The numeric value of the unprocessed big-endian prefix. -/
+def prefixValue (b : WordBytes) (n : Nat) : Nat :=
+  ThumbAdd.value ((AddReference.bytes b).take n).reverse
+
+private theorem prefix_succ (b : WordBytes) (j : Nat) (hj : j < b.val.length) :
+    prefixValue b (j + 1) = b.val[j].val + 256 * prefixValue b j := by
+  have h : j < (AddReference.bytes b).length := by simpa [AddReference.bytes] using hj
+  unfold prefixValue
+  rw [List.take_succ_eq_append_getElem h]
+  simp [AddReference.bytes, ThumbAdd.value]
+
+/-- The inner product row preserves the exact weighted sum of the accumulator
+and the carry, whose final destination is at big-endian index `i`. -/
+theorem inner_loop_value (a b : WordBytes) (i n : Usize) (acc : Acc) (carry : U32)
+    (hi : i.val < 32) (hn : n.val ≤ 32) (hc : carry.val ≤ 255) :
+    ∃ out finalCarry,
+      evm_ref.wrapping_mul_loop0_loop0 (reverseTo n) a b acc i carry = ok (out, finalCarry) ∧
+      finalCarry.val ≤ 255 ∧
+      accValue out + 256 ^ (63 - i.val) * finalCarry.val =
+        accValue acc + 256 ^ (63 - i.val - n.val) *
+          ((a.val[i.val]'(by simpa using hi)).val * prefixValue b n.val + carry.val) := by
+  by_cases hz : n.val = 0
+  · have he : n = 0#usize := UScalar.eq_of_val_eq hz
+    subst n
+    refine ⟨acc, carry, ?_, hc, ?_⟩
+    · unfold evm_ref.wrapping_mul_loop0_loop0
+      rw [Aeneas.Std.loop.eq_1]
+      simp [evm_ref.wrapping_mul_loop0_loop0.body, next_zero]
+    · simp [prefixValue, ThumbAdd.value]
+  · have hnpos : 0 < n.val := Nat.pos_of_ne_zero hz
+    let j := n.wrapping_sub 1#usize
+    have hjv : j.val = n.val - 1 := next_val n hnpos
+    have hjs : j.val + 1 = n.val := by omega
+    obtain ⟨k, d, c, hk, hcarry, hd, hbody⟩ := inner_body a b i n acc carry hi hnpos hn hc
+    have hbound : k.val < acc.val.length := by
+      have hlen : acc.val.length = 64 := acc.property
+      omega
+    have hb : j.val < b.val.length := by
+      have hlen : b.val.length = 32 := b.property
+      omega
+    have ha : i.val < a.val.length := by simpa using hi
+    have hd' : d.val + 256 * c.val = acc.val[k.val].val + a.val[i.val].val * b.val[j.val].val + carry.val :=
+      hd hbound
+    obtain ⟨out, finalCarry, hloop, hfinal, hval⟩ :=
+      inner_loop_value a b i j (acc.set k d) c hi (by omega) hcarry
+    refine ⟨out, finalCarry, ?_, hfinal, ?_⟩
+    · unfold evm_ref.wrapping_mul_loop0_loop0
+      rw [Aeneas.Std.loop.eq_1]
+      simpa [hbody, evm_ref.wrapping_mul_loop0_loop0] using hloop
+    · let w : Nat := 256 ^ (63 - k.val)
+      have hweight : 63 - i.val - j.val = (63 - k.val) + 1 := by omega
+      have he : 63 - i.val - n.val = 63 - k.val := by omega
+      have hp : prefixValue b n.val = b.val[j.val].val + 256 * prefixValue b j.val := by
+        rw [← hjs, prefix_succ b j.val hb]
+      rw [hval, hweight, pow_succ, he, hp]
+      have hset : accValue (acc.set k d) + w * acc.val[k.val].val = accValue acc + w * d.val :=
+        accValue_set acc k d hbound
+      have hscaled : w * (d.val + 256 * c.val) =
+          w * (acc.val[k.val].val + a.val[i.val].val * b.val[j.val].val + carry.val) :=
+        congrArg (fun x : Nat => w * x) hd'
+      change accValue (acc.set k d) + w * 256 * (a.val[i.val].val * prefixValue b j.val + c.val) =
+        accValue acc + w * (a.val[i.val].val * (b.val[j.val].val + 256 * prefixValue b j.val) + carry.val)
+      simp only [Nat.mul_add] at hscaled ⊢
+      rw [← Nat.mul_assoc w 256 c.val] at hscaled
+      have hcommon : (w * 256) * (a.val[i.val].val * prefixValue b j.val) =
+          w * (a.val[i.val].val * (256 * prefixValue b j.val)) := by ac_rfl
+      rw [hcommon]
+      omega
+termination_by n.val
+decreasing_by
+  change j.val < n.val
+  omega
+
+private theorem outer_body_next (a b : WordBytes) (n accIndex : Usize) (acc mid out : Acc) (c : U32)
+    (hn : 0 < n.val) (hi : accIndex = n.wrapping_sub 1#usize)
+    (hinner : evm_ref.wrapping_mul_loop0_loop0 (reverseTo 32#usize) a b acc accIndex 0#u32 =
+      ok (mid, c))
+    (hcarry : evm_ref.wrapping_mul_loop0_loop1 mid c accIndex = ok out) :
+    evm_ref.wrapping_mul_loop0.body (reverseTo 32#usize) a b (reverseTo n) acc =
+      ok (.cont (reverseTo accIndex, out)) := by
+  have hnext : next (reverseTo n) = ok (.Some accIndex, reverseTo accIndex) := hi ▸ next_sub n hn
+  simp [evm_ref.wrapping_mul_loop0.body, hnext, hinner, hcarry]
+
+/-- The outer loop adds the product of the remaining left-operand prefix and
+ the right operand at the corresponding alignment, modulo the full buffer. -/
+theorem outer_loop_value (a b : WordBytes) (n : Usize) (acc : Acc) (hn : n.val ≤ 32) :
+    ∃ out, evm_ref.wrapping_mul_loop0 (reverseTo 32#usize) (reverseTo n) a b acc = ok out ∧
+      Nat.ModEq (256 ^ 64) (accValue out)
+        (accValue acc + 256 ^ (32 - n.val) * prefixValue a n.val * prefixValue b 32) := by
+  by_cases hz : n.val = 0
+  · have hzero : n = 0#usize := UScalar.eq_of_val_eq hz
+    subst n
+    refine ⟨acc, ?_, ?_⟩
+    · unfold evm_ref.wrapping_mul_loop0
+      rw [Aeneas.Std.loop.eq_1]
+      simp [evm_ref.wrapping_mul_loop0.body, next_zero]
+    · simpa only [hz, prefixValue, List.take_zero, List.reverse_nil, ThumbAdd.value,
+        Nat.mul_zero, Nat.zero_mul, Nat.add_zero] using Nat.ModEq.refl (accValue acc)
+  · have hnpos : 0 < n.val := Nat.pos_of_ne_zero hz
+    let i := n.wrapping_sub 1#usize
+    have hiv : i.val = n.val - 1 := next_val n hnpos
+    have his : i.val + 1 = n.val := by omega
+    have hi : i.val < 32 := by omega
+    have ha : i.val < a.val.length := by simpa using hi
+    obtain ⟨mid, c, hinner, hc, hrow⟩ :=
+      inner_loop_value a b i 32#usize acc 0#u32 hi (by simp) (by simp)
+    obtain ⟨after, hcarry, hvalue⟩ := carry_loop mid c i (by omega) hc
+    obtain ⟨out, hrest, htotal⟩ := outer_loop_value a b i after (by omega)
+    refine ⟨out, ?_, ?_⟩
+    · have hbody := outer_body_next a b n i acc mid after c hnpos rfl hinner hcarry
+      unfold evm_ref.wrapping_mul_loop0
+      rw [Aeneas.Std.loop.eq_1]
+      simpa only [hbody, bind_ok, evm_ref.wrapping_mul_loop0] using hrest
+    · have hrow' : accValue mid + 256 ^ (63 - i.val) * c.val =
+          accValue acc + 256 ^ (32 - n.val) * a.val[i.val].val * prefixValue b 32 := by
+        have he : 63 - i.val - 32 = 32 - n.val := by omega
+        change _ = accValue acc + 256 ^ (63 - i.val - 32) *
+          (a.val[i.val].val * prefixValue b 32 + 0) at hrow
+        rwa [he, Nat.add_zero, ← Nat.mul_assoc] at hrow
+      rw [hrow'] at hvalue
+      have hp : prefixValue a n.val = a.val[i.val].val + 256 * prefixValue a i.val := by
+        rw [← his, prefix_succ a i.val ha]
+      refine (htotal.trans (hvalue.add (Nat.ModEq.refl _))).trans ?_
+      have hpow : 32 - i.val = (32 - n.val) + 1 := by omega
+      rw [hp, hpow, pow_succ (256 : Nat) (32 - n.val)]
+      ring_nf
+      exact Nat.ModEq.refl _
+termination_by n.val
+decreasing_by
+  change i.val < n.val
+  omega
+
 end PicoEvm.MulReference

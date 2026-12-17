@@ -3,11 +3,17 @@
 `MulReference.inner_loop_total` now composes the verified inner-body step over the
 reverse iterator. Under `n ≤ 32`, `i < 32`, and an incoming carry ≤ 255, the
 extracted inner loop returns successfully and its carry remains byte-bounded.
-The inner-loop totality result does not by itself identify the accumulator's
-value. The separate carry propagation proof now covers the byte write, the
+`inner_loop_value` strengthens totality to an exact value equation: the
+accumulator plus the final carry at its big-endian position equals the input
+accumulator plus the weighted products of all remaining right-operand bytes
+and the incoming carry. The separate carry propagation proof covers the byte write, the
 checked index decrement, the early exit on zero carry, and the top-byte exit.
 `carry_loop` adds the incoming carry at its big-endian byte position modulo
 `256^64`. The tighter bound for the next carry after a ripple step is 1.
+`outer_loop_value` composes these results for all rows: with a 64-byte
+accumulator it adds the product of the remaining left prefix and the right
+word at the correct alignment, modulo `256^64`. The wrapper still needs to
+connect its zero initialization and final slice copy to that result.
 
 The implementation check uses known results modulo `2^256` rather than comparing
 Rust and firmware against each other. The Rust test and emulated Thumb firmware
