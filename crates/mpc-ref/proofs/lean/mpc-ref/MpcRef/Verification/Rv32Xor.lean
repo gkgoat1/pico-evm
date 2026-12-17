@@ -138,6 +138,19 @@ private theorem update_reg (g : rv32.RvGuest) (i : Usize) (w : Share) (h : i.val
   apply Aeneas.Std.Array.ext
   simp [Aeneas.Std.Array.set_val_eq]
 
+/-- A Rust decode error returns before commit or triple consumption. -/
+theorem step_decode_error (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (err : rv32.StepError) (used : rv32.Pool)
+    (hz : rv32.zero_share = ok zero)
+    (hdec : rv32.RvGuest.decode {g with regs := g.regs.set 0#usize zero} inst
+      ⟨ts, 0#usize⟩ = ok (.Err err, used)) :
+    rv32.RvGuest.step g inst ts = ok (.Err err, {g with regs := g.regs.set 0#usize zero}, ts) := by
+  simp [rv32.RvGuest.step, hz, update_reg g 0#usize zero (by decide), rv32.Pool.new, hdec,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResultNeverE.from_residual,
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResultInfallibleE.from_residual,
+    core.convert.From.Blanket.from]
+
 private theorem full_suffix (ts : Slice Triple) :
     core.Slice.Insts.CoreOpsIndexIndex.index
       (core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice Triple)
