@@ -121,6 +121,22 @@ theorem decode_and (g : rv32.RvGuest) (inst : U32) (pool used : rv32.Pool)
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
   rfl
 
+/-- AND exhaustion propagates through decode without producing a write. -/
+theorem decode_and_short (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool)
+    (h : IsAnd inst)
+    (he : rv32.and_regs (Rv32Xor.readField g inst 15) (Rv32Xor.readField g inst 20) pool =
+      ok (.Err .ShortTriples, pool)) :
+    rv32.RvGuest.decode g inst pool = ok (.Err .ShortTriples, pool) := by
+  have hop : rv32.opcode inst = ok 51#u32 :=
+    congrArg (fun v : BitVec 32 => ok (@UScalar.mk .U32 v)) h.1
+  simp [rv32.RvGuest.decode, Rv32Xor.rd_of_correct, core.num.U32.wrapping_add,
+    rust_primitives.arithmetic.wrapping_add_u32, hop, op_reg_and g inst pool h, he,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResultNeverE.from_residual,
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResultInfallibleE.from_residual,
+    core.convert.From.Blanket.from]
+  rfl
+
 /-- The private AND instruction uses the first triple, returns the unused
 suffix and reconstructs the result of AND on the normalized operands.
 The encoded result is discarded if the destination is x0. -/
