@@ -59,9 +59,10 @@ an instruction-start JUMPDEST; the threaded theorem no longer assumes that fact 
 The nonpaged composition now includes `DONE`, the `NEXT` counter update and bounds check, and
 dispatch to the JUMPDEST handler. The live-stack theorem derives the pops, successful validation, and
 remaining height from the entry frame and operands. It carries the entry image and map pointer across
-disjoint writes. The resolved `DONE` and `NEXT` reads remain premises.
-A projected installer establishes the image relation by writing
-contiguous stream and map words and leaves unrelated bytes intact. Connecting the actual runtime
+disjoint writes. The resolved `DONE` and `NEXT` reads remain premises. At the JUMPDEST handler entry,
+the dispatch bridge relates the frame PC to the extracted Rust PC plus one: `NEXT` has dispatched
+JUMPDEST, but the Rust step has not executed it. A projected installer writes the contiguous stream
+and map, establishes the image relation, and leaves unrelated bytes intact. Connecting the actual runtime
 and AOT producers to that relation, paged `NEXT`, and helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.

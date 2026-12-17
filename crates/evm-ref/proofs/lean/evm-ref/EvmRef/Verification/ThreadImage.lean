@@ -548,4 +548,35 @@ theorem jumpi_nonpaged_of_stack (mem : ThumbByteLoop.Memory) (readable : BitVec 
     hSlotAligned hCounterAligned hNextTag hHandlerTag hreads
   exact ⟨entry, t, hrun, hpc, hstream, hbyte, hcount, hheight⟩
 
+/-- Relate the two sides at the JUMPDEST handler entry. The extracted step
+has not executed JUMPDEST; accordingly its PC is one byte behind the
+frame PC already advanced by NEXT. Supply dispatch and its frame read from
+`jumpi_nonpaged_of_stack`. -/
+theorem jumpi_dispatch_agrees (m : evm_ref.Machine) (code : EvmSpec.Code)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val].val = 87)
+    (hstack : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (hcode : code.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Aeneas.Std.Usize.max)
+    (hcond : cond.val.any (fun b => b.val != 0) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b.val != 0) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests code)
+    (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool) (cpu : ThumbStop.State)
+    (frame mapSlot next sp succLiteral haltLiteral nextTag counter paged : BitVec 32)
+    (t : ThumbDispatch.ThreadState)
+    (hdispatch : ThumbJump.resumeThreadedJumpi mem readable cpu frame mapSlot next sp
+      succLiteral haltLiteral nextTag counter paged = some (sp + 8, .dispatch t))
+    (hbyte : t.mem (frame + 84) = some ((StopRefinement.targetLow dest).bv + 1)) :
+    ∃ m', evm_ref.step m = Aeneas.Std.RustM.ok (.Running, m') ∧ m'.status = .Running ∧
+      m'.code = m.code ∧ m'.stack.val = pre ∧
+      ThumbJump.resumeThreadedJumpi mem readable cpu frame mapSlot next sp
+        succLiteral haltLiteral nextTag counter paged = some (sp + 8, .dispatch t) ∧
+      t.mem (frame + 84) = some (BitVec.ofNat 32 (m'.pc.val + 1)) := by
+  obtain ⟨m', he, hs, hc, hstk, htarget⟩ := ThumbJump.reference_jumpi_taken m hrun hpc
+    (Aeneas.Std.UScalar.eq_of_val_eq hop) pre cond dest hstack code hcode hcap hcond hhigh hdest
+  refine ⟨m', he, hs, hc, hstk, hdispatch, ?_⟩
+  rw [hbyte, htarget]
+  congr 1
+
 end PicoEvm.ThreadImage

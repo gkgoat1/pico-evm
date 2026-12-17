@@ -470,6 +470,42 @@ theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : Bi
   · rw [JumpScan.lookup_out_of_bounds _ _ (Nat.le_of_not_gt h)]
     simp [h]
 
+/-- The extracted taken JUMPI removes both operands and sets its bytecode PC
+to the fitting, validated destination. -/
+theorem reference_jumpi_taken (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest]) (model : EvmSpec.Code)
+    (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max)
+    (hcond : cond.val.any (fun b => b.val != 0) = true)
+    (hhigh : (dest.val.take 28).any (fun b => b.val != 0) = false)
+    (hdest : (StopRefinement.targetLow dest).bv.toNat ∈ EvmSpec.Bytecode.validJumpdests model) :
+    ∃ m', evm_ref.step m = ok (.Running, m') ∧ m'.status = .Running ∧
+      m'.code = m.code ∧ m'.stack.val = pre ∧ m'.pc.val = (StopRefinement.targetLow dest).bv.toNat := by
+  obtain ⟨stk, _, hstk, _, hstep⟩ := StopRefinement.reference_jumpi m hrun hpc hop pre cond dest hs
+  let pc := UScalar.cast .Usize (StopRefinement.targetLow dest)
+  have hv : pc.val = (StopRefinement.targetLow dest).bv.toNat := by
+    unfold pc
+    rw [UScalar.cast_val_eq]
+    apply Nat.mod_eq_of_lt
+    have hu : 2^32 ≤ 2^UScalarTy.Usize.numBits := by
+      change 2^32 ≤ 2^System.Platform.numBits
+      rcases System.Platform.numBits_eq with h | h
+      · rw [h]
+      · rw [h]
+        decide
+    exact Nat.lt_of_lt_of_le (StopRefinement.targetLow dest).bv.isLt hu
+  have hlook : evm_ref.is_jumpdest m.code pc = ok true := by
+    rw [JumpScan.agrees m.code pc model hcode hcap, hv, decide_eq_true hdest]
+  have hc : cond.val.any (fun b => b != 0#u8) = true := by simpa using hcond
+  have hh : (dest.val.take 28).any (fun b => b != 0#u8) = false := by simpa using hhigh
+  have hd : evm_ref.dest_index dest = ok (.Some pc) := by
+    rw [StopRefinement.target_decode, hh]
+    rfl
+  refine ⟨{m with stack := stk, pc := pc}, ?_, hrun, rfl, hstk, hv⟩
+  simpa [hc, hd, hlook] using hstep
+
 /-- The byte-mode branch decision matches the extracted step after two successful
 pops. A rejected jump passes status 6 to DONE and keeps the post-dispatch r7;
 the reference reports Invalid and keeps its original opcode PC. -/
