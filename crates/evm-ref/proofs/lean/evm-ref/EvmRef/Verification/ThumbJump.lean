@@ -1,6 +1,6 @@
 module
 
-public import EvmRef.Verification.ThumbByteLoop
+public import EvmRef.Verification.ThumbMemory
 public import EvmRef.Verification.StopRefinement
 
 @[expose] public section
@@ -264,6 +264,44 @@ theorem byteJumpi_congr (m n : ThumbByteLoop.Memory) (cond dest bitmap : Nat)
   · rcases fitU32 n dest with ⟨fits, target⟩
     dsimp only
     rw [hlookup target]
+  · rfl
+
+/-- Byte-mode branch with the target save and reload in `evm_take_jump`.
+The resolved target slot is scratch+224; helper stack traffic is omitted. -/
+def byteJumpiSaveTarget (mem : ThumbByteLoop.Memory) (cond dest bitmap : Nat)
+    (len next : BitVec 32) : (BitVec 32 × BitVec 32) × ThumbByteLoop.Memory :=
+  if iszero mem cond 32 == 0 then
+    let (fits, target) := fitU32 mem dest
+    if fits then
+      let after := ThumbMemory.storeWord mem (dest + 224) target
+      let status := isDest after bitmap len target
+      ((status, if status = 0 then ThumbMemory.load after (dest + 224) else next), after)
+    else ((6, next), mem)
+  else ((0, next), mem)
+
+/-- Validation still sees the same bitmap after the target save. A successful
+reload gives the exact target; a rejected fitting target still writes it. -/
+theorem byteJumpiSaveTarget_eq (mem : ThumbByteLoop.Memory) (cond dest bitmap : Nat)
+    (len next : BitVec 32)
+    (hsep : ∀ i < len.toNat, bitmap + i / 8 < dest + 224 ∨ dest + 228 ≤ bitmap + i / 8) :
+    byteJumpiSaveTarget mem cond dest bitmap len next =
+      (byteJumpi mem cond dest bitmap len next,
+       if iszero mem cond 32 == 0 then
+         if (fitU32 mem dest).1 then ThumbMemory.storeWord mem (dest + 224) (fitU32 mem dest).2 else mem
+       else mem) := by
+  have hlookup (target : BitVec 32) :
+      isDest (ThumbMemory.storeWord mem (dest + 224) target) bitmap len target =
+        isDest mem bitmap len target := by
+    rw [isDest_eq, isDest_eq]
+    by_cases h : target.toNat < len.toNat
+    · rw [ThumbMemory.storeWord_outside _ _ _ _ (by simpa [Nat.add_assoc] using hsep _ h)]
+    · simp only [h, false_and, ite_false]
+  unfold byteJumpiSaveTarget byteJumpi
+  split
+  · rcases fitU32 mem dest with ⟨fits, target⟩
+    dsimp only
+    rw [hlookup target, ThumbMemory.load_store_same]
+    cases fits <;> rfl
   · rfl
 
 end PicoEvm.ThumbJump

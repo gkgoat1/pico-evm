@@ -71,7 +71,8 @@ theorem wordView_congr (before after : Memory) (readable : Word → Bool) (addr 
   have h0 : after addr.toNat = before addr.toNat := h 0 (by decide)
   simp only [wordView, load, h 3 (by decide), h 2 (by decide), h 1 (by decide), h0]
 
-private theorem load_store_same (mem : Memory) (addr : Nat) (v : Word) :
+/-- A little-endian load recovers the word written at the same address. -/
+theorem load_store_same (mem : Memory) (addr : Nat) (v : Word) :
     load (storeWord mem addr v) addr = v := by
   unfold load storeWord store
   simp only [ite_true, ite_eq_right (show addr + 2 ≠ addr + 3 by omega),
