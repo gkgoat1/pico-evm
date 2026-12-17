@@ -44,4 +44,33 @@ theorem encoded_valid (coins : Samples) (i : Fin 32) :
   simp only [encodeTriple, lanes_encode]
   exact (triple (coins i)).valid
 
+/-- The extracted gate implements the same pair of byte updates as the ideal gate. -/
+theorem beaver_matches (x y : mpc_ref.Share) (coins : Samples) :
+    ∃ out, mpc_ref.rv32.beaver_and x y (encodeTriple coins) = ok out ∧ ∀ i,
+      lanes out i = andShares (lanes x i) (lanes y i) (triple (coins i)) := by
+  obtain ⟨out, he, hl⟩ := BeaverBytes.beaver_lanes x y (encodeTriple coins)
+  refine ⟨out, he, fun i => ?_⟩
+  have hb := hl i
+  change (lanes out i).1 = Algebra.beaver_share (lanes (encodeTriple coins).c i).1
+    (lanes (encodeTriple coins).a i).1 (lanes (encodeTriple coins).b i).1
+    (reveal (lanes x i) ^^^ reveal (lanes (encodeTriple coins).a i))
+    (reveal (lanes y i) ^^^ reveal (lanes (encodeTriple coins).b i)) true ∧
+    (lanes out i).2 = Algebra.beaver_share (lanes (encodeTriple coins).c i).2
+    (lanes (encodeTriple coins).a i).2 (lanes (encodeTriple coins).b i).2
+    (reveal (lanes x i) ^^^ reveal (lanes (encodeTriple coins).a i))
+    (reveal (lanes y i) ^^^ reveal (lanes (encodeTriple coins).b i)) false at hb
+  simp only [encodeTriple, lanes_encode] at hb
+  exact Prod.ext hb.1 hb.2
+
+/-- Each party's honest local protocol returns its lane of the extracted output. -/
+theorem beaver_local_result (x y : mpc_ref.Share) (coins : Samples) :
+    ∃ out, mpc_ref.rv32.beaver_and x y (encodeTriple coins) = ok out ∧ ∀ i right,
+      select right (lanes out i) =
+        localResult right (select right (lanes x i), select right (lanes y i))
+          (view right (select (!right) (lanes x i), select (!right) (lanes y i)) (coins i)) := by
+  obtain ⟨out, he, hl⟩ := beaver_matches x y coins
+  refine ⟨out, he, fun i right => ?_⟩
+  rw [hl i]
+  exact (IdealDealer.localResult_correct right (coins i) (lanes x i) (lanes y i)).symm
+
 end MpcRef.DealerBytes
