@@ -57,6 +57,42 @@ theorem byteJumpiStack_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
     · exact ⟨m', by rw [hwords]; exact hheight, hwords.symm ▸ hremain, Or.inl ⟨hst, hr, hpc'⟩⟩
     · exact ⟨m', by rw [hwords]; exact hheight, hwords.symm ▸ hremain, Or.inr ⟨hst, hr, hpc', hm'⟩⟩
 
+/-- Initialize the bitmap from arbitrary bytes and use it for the projected
+JUMPI step. The builder cannot overwrite the live stack, and the pop copies
+cannot overwrite the bitmap. Code fetch and frame loads are still premises. -/
+theorem byteJumpiStack_withBitmap (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32) (scratch bitmap count : Nat)
+    (model : EvmSpec.Code) (hlen : len.toNat = model.size) (hnext : next.toNat = m.pc.val + 1)
+    (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max) (hcount : model.size ≤ 8 * count)
+    (hh : height.toNat = pre.length + 2)
+    (hfit : base.toNat + 32 * height.toNat < 2^32)
+    (hsep : scratch + 64 ≤ base.toNat ∨ base.toNat + 32 * height.toNat ≤ scratch)
+    (hbitmapStack : bitmap + count ≤ base.toNat ∨ base.toNat + 32 * height.toNat ≤ bitmap)
+    (hbitmapScratch : bitmap + count ≤ scratch ∨ scratch + 64 ≤ bitmap)
+    (hstack : ThumbPush.StackMatch mem base.toNat m.stack.val) :
+    let initial := buildBitmap mem bitmap count model
+    let ((status, pc), popped) := byteJumpiStack initial base height scratch bitmap len next
+    ∃ m',
+      popped.height.toNat = m'.stack.val.length ∧ ThumbPush.StackMatch popped.mem base.toNat m'.stack.val ∧
+      ((status = 0 ∧ evm_ref.step m = ok (.Running, m') ∧ m'.pc.val = pc.toNat) ∨
+       (status = 6 ∧ evm_ref.step m = ok (.Invalid, m') ∧ pc = next ∧ m'.pc = m.pc)) := by
+  have hlength : m.stack.val.length = height.toNat := by
+    rw [hs, hh]
+    simp
+  refine byteJumpiStack_agrees m hrun hpc hop pre cond dest hs _ base height len next scratch bitmap
+    model hlen hnext hcode hcap (buildBitmap_match mem bitmap count model hcount) hh hfit hsep ?_ ?_
+  · intro i hi
+    omega
+  · intro i w hw j
+    have hi := (List.getElem?_eq_some_iff.mp hw).1
+    have hj := j.isLt
+    rw [buildBitmap_outside mem bitmap count model hcount _ (by omega)]
+    exact hstack i w hw j
+
 /-- Both short-stack paths report underflow. Neither executes the branch decision. -/
 theorem byteJumpiStack_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)

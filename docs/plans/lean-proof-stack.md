@@ -210,9 +210,10 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   reference on successful and truncated inputs below the applicable limits. The clear and copy loops compose
   to write the extracted stack word in disjoint byte memory. The slot arithmetic and full live-stack relation
   are checked after frame loads and immediate fetch. From the projected truncated PUSH1 outcome, `DONE`
-  and `evm_halt` return status 2 through the interpreter epilogue. Handler execution and helper ABI proofs are open. ADD
-  arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked steps, including
-  successful JUMPI branches, through STOP. The full firmware theorem is open.
+  and `evm_halt` return status 2 through the interpreter epilogue. Projected byte-mode JUMPI composes bitmap
+  construction, operand copies, and branch selection. Separate tail lemmas cover continuation and error return.
+  ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked
+  steps through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate
   schedules reconstruct and simulate both parties’ local views, including authorized final openings, under an
   ideal dealer. Guest-wide privacy is open.

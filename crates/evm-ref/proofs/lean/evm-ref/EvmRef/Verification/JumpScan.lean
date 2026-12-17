@@ -331,6 +331,40 @@ theorem buildBitmap_match (mem : ThumbByteLoop.Memory) (base count : Nat) (code 
   rw [hz]
   rfl
 
+private theorem buildLoop_outside (mem : ThumbByteLoop.Memory) (base pc count addr : Nat)
+    (bs : List UInt8) (hsize : pc + bs.length ≤ 8 * count)
+    (hout : addr < base ∨ base + count ≤ addr) :
+    buildLoop mem base pc bs addr = mem addr := by
+  cases bs with
+  | nil => simp [buildLoop]
+  | cons op tail =>
+    rw [buildLoop]
+    have hmark : markDest mem base pc addr = mem addr := by
+      unfold markDest ThumbByteLoop.store
+      simp only [List.length_cons] at hsize
+      rw [ite_eq_right (by omega)]
+    by_cases hdone : tail.length ≤ buildSkip op
+    · rw [List.drop_eq_nil_iff.mpr hdone, buildLoop]
+      split <;> simp only [hmark]
+    · rw [buildLoop_outside _ base _ count addr _ (by
+        simp only [List.length_cons] at hsize
+        simp only [List.length_drop]
+        omega) hout]
+      split <;> simp only [hmark]
+termination_by bs.length
+decreasing_by
+  subst bs
+  simp only [List.length_cons, List.length_drop]
+  omega
+
+/-- The builder writes only within the allocated bitmap. -/
+theorem buildBitmap_outside (mem : ThumbByteLoop.Memory) (base count : Nat) (code : EvmSpec.Code)
+    (hcount : code.size ≤ 8 * count) (addr : Nat) (hout : addr < base ∨ base + count ≤ addr) :
+    buildBitmap mem base count code addr = mem addr := by
+  unfold buildBitmap
+  rw [buildLoop_outside _ base 0 count addr _ (by simpa using hcount) hout,
+    ThumbByteLoop.zero_at, ite_eq_right (by omega)]
+
 -- The byte 0x5b at offset 3 is PUSH1 data; offsets 1 and 4 are both
 -- destinations in the same bitmap byte. Start with every bit set.
 example : buildBitmap (fun _ => 0xff) 0 1 #[0x5f, 0x5b, 0x60, 0x5b, 0x5b, 0x61] 0 = 0x12 := by

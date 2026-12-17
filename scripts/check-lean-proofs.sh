@@ -49,7 +49,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbReturn.prologue_addresses PicoEvm.ThumbReturn.prologue_halt_restores \
     PicoEvm.ThumbJump.condition_agrees PicoEvm.ThumbJump.fitU32_agrees \
     PicoEvm.ThumbJump.isDest_eq PicoEvm.ThumbJump.isDest_agrees \
-    PicoEvm.ThumbJump.buildBitmap_match \
+    PicoEvm.ThumbJump.buildBitmap_match PicoEvm.ThumbJump.buildBitmap_outside \
+    PicoEvm.ThumbJump.byteJumpiStack_withBitmap \
     PicoEvm.ThumbJump.byteJumpi_agrees \
     PicoEvm.ThumbPop.pop2_success PicoEvm.ThumbPop.pop2_empty PicoEvm.ThumbPop.pop2_singleton \
     PicoEvm.ThumbJump.byteJumpiStack_agrees PicoEvm.ThumbJump.byteJumpiStack_underflow \
