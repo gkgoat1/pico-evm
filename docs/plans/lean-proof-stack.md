@@ -212,8 +212,8 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   are checked after frame loads and immediate fetch. From the projected truncated PUSH1 outcome, `DONE`
   and `evm_halt` return status 2 through the interpreter epilogue. Projected byte-mode JUMPI composes bitmap
   construction, operand copies, and branch selection. Separate tail lemmas cover continuation and error return.
-  For taken threaded JUMPI, a matching bitmap and image connect ordered validation to the `NEXT` tail.
-  This assumes the populated image and starts `NEXT` after its paging and bounds checks.
+  For taken threaded JUMPI, a matching bitmap and populated image connect ordered validation through
+  `DONE` and nonpaged `NEXT` to JUMPDEST dispatch. Paged execution and actual image construction remain open.
   ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked
   steps through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate

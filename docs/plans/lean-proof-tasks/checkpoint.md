@@ -56,7 +56,9 @@ assumes entry after `evm_ensure_pc` and the bounds check. The projected image re
 both the map entry and the resolved JUMPDEST handler, using the same PUSH-aware walk as the EVM scan.
 With a matching post-save bitmap, successful ordered validation establishes that the decoded target is
 an instruction-start JUMPDEST; the threaded theorem no longer assumes that fact separately.
-The runtime and AOT image producers, the path through `DONE` to `NEXT`, and helper stack traffic remain open.
+The nonpaged composition now includes `DONE`, the `NEXT` counter update and bounds check, and
+dispatch to the JUMPDEST handler. The runtime and AOT image producers, the paged `NEXT` path, and
+helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
