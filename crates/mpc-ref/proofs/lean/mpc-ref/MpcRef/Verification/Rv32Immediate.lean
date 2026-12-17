@@ -1,4 +1,4 @@
-import MpcRef.Verification.Rv32Xor
+import MpcRef.Verification.Rv32XorClear
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -177,5 +177,69 @@ theorem simulate_logic_lane (op : Logic) (g : rv32.RvGuest) (inst : U32) (ts : S
     simp only [hr, ite_false, laneRegisters, regs, rd, he, Array.set_val_eq, List.map_set, hz]
     rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hr)]
     simp [before, List.map_set, hz]
+
+/-- The clear RV32 word operation for each immediate-logic instruction. -/
+def Logic.clearWord : Logic → U32 → U32 → U32
+  | .xor, x, imm => x ^^^ imm
+  | .or, x, imm => x ||| imm
+  | .and, x, imm => x &&& imm
+
+private theorem logic_open (op : Logic) (src : Share) (imm : U32) :
+    ∃ out, op.eval src imm = ok out ∧
+      Rv32Xor.openRegister out = op.clearWord (Rv32Xor.openRegister src) imm := by
+  have bridge (f : Share → U32 → RustM Share) (clear : U32 → U32 → U32)
+      (h : ∃ out x, rv32.clear_u32 src = ok x ∧ f src imm = ok out ∧
+        rv32.clear_u32 out = ok (clear x imm)) :
+      ∃ out, f src imm = ok out ∧
+        Rv32Xor.openRegister out = clear (Rv32Xor.openRegister src) imm := by
+    obtain ⟨out, x, hx, he, ho⟩ := h
+    rw [RegisterLogic.clear_u32_correct] at hx ho
+    have hsrc : Rv32Xor.openRegister src = x := RustM.ok_injective hx
+    refine ⟨out, he, ?_⟩
+    rw [hsrc]
+    exact RustM.ok_injective ho
+  cases op with
+  | xor => exact bridge _ _ (ShareEncoding.xor_imm_open src imm)
+  | or => exact bridge _ _ (ShareEncoding.or_imm_open src imm)
+  | and => exact bridge _ _ (ShareEncoding.and_imm_open src imm)
+
+/-- Clear immediate-logic transition with architectural x0 behavior. -/
+def clearLogic (op : Logic) (inst : U32) (rs : List U32) : List U32 :=
+  let before := rs.set 0 0#u32
+  let src := before[(regField inst 15).val]?.getD 0#u32
+  let rd := (regField inst 7).val
+  if rd = 0 then before else before.set rd (op.clearWord src (immediate inst))
+
+theorem step_logic_clear (op : Logic) (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (h : IsLogic op inst) :
+    ∃ after, rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      Rv32Xor.clearRegisters after = clearLogic op inst (Rv32Xor.clearRegisters g) := by
+  obtain ⟨zero, hinit, hz⟩ := ShareEncoding.from_u32_shares_open 0#u32 0#u32
+  have hinit' : rv32.zero_share = ok zero := by simpa [rv32.zero_share] using hinit
+  rw [RegisterLogic.clear_u32_correct] at hz
+  have hzero : Rv32Xor.openRegister zero = 0#u32 := (RustM.ok_injective hz).trans (by decide)
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let rd := regField inst 7
+  obtain ⟨out, he, hOut⟩ := logic_open op (readField before inst 15) (immediate inst)
+  let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+  refine ⟨{g with regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32},
+    Rv32Xor.step_write_no_triples g inst ts zero out hinit' (decode_logic op before inst _ h out he), ?_⟩
+  have hBefore : (Rv32Xor.clearRegisters g).set 0 0#u32 = Rv32Xor.clearRegisters before := by
+    simp [Rv32Xor.clearRegisters, before, List.map_set, hzero]
+  have hi : (regField inst 15).val < before.regs.val.length := by
+    simpa using Rv32Xor.regField_lt inst 15
+  have hRead : (Rv32Xor.clearRegisters before)[(regField inst 15).val]?.getD 0#u32 =
+      Rv32Xor.openRegister (readField before inst 15) := by
+    simp only [Rv32Xor.clearRegisters, List.getElem?_map, List.getElem?_eq_getElem hi,
+      Option.map_some, Option.getD_some, readField]
+  unfold clearLogic
+  simp only [hBefore, hRead, ← hOut]
+  by_cases hr : rd.val = 0
+  · have he : rd = 0#usize := UScalar.eq_of_val_eq hr
+    simp [Rv32Xor.clearRegisters, regs, rd, he, before, List.map_set, hzero]
+  · have he : rd ≠ 0#usize := fun he => hr (congrArg UScalar.val he)
+    simp only [hr, ite_false, Rv32Xor.clearRegisters, regs, rd, he, Array.set_val_eq, List.map_set, hzero]
+    rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hr)]
+    simp [before, List.map_set, hzero]
 
 end MpcRef.Rv32Immediate
