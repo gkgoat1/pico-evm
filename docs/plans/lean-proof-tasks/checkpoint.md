@@ -88,6 +88,9 @@ The extracted AND instruction matches the entire clear register file on both suc
 including x0. The public fast paths retain the triple slice. When both normalized operands fail the
 public tests, success requires a pointwise valid first triple and returns the remaining suffix.
 With an empty slice, private AND returns `ShortTriples` from the extracted step without advancing PC.
+For bounded programs mixing those local operations and register AND, the extracted fetch loop now
+matches the clear register fold and returns the exact unused triple suffix. The proof checks a budget
+for each reached AND, including triple validity when the private path is taken.
 Ideal dealer samples encode as pointwise valid Rust shares. For an isolated Beaver gate, a bijection on
 those samples preserves both modeled message directions, the observer’s triple shares, and its actual
 extracted output bytes. For two extracted RV32 AND steps that both take the private path, the coupling
