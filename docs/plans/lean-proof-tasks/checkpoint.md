@@ -33,7 +33,8 @@ corresponds to `Underflow` for both short-stack cases. Checked tail rules carry 
 the tagged continuation and preserve either error status through the interpreter return. The tail rules
 assume the saved-frame layout and resolved literals. The JUMPI projection can use a freshly built bitmap
 without assuming its initial contents. This composition requires stable code and disjoint bitmap, stack,
-and scratch regions. Unified byte and word memory, actual frame accesses, and threaded jumps remain open.
+and scratch regions. A little-endian word view now connects aligned reads and stores to byte memory.
+Using that view in the handler, proving actual frame accesses, and covering threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

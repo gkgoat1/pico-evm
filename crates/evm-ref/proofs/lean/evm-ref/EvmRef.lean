@@ -8,6 +8,7 @@ import EvmRef.Verification.ThumbDispatch
 import EvmRef.Verification.ThumbPush
 import EvmRef.Verification.ThumbPop
 import EvmRef.Verification.ThumbByteLoop
+import EvmRef.Verification.ThumbMemory
 import EvmRef.Verification.ThumbJump
 import EvmRef.Verification.ThumbJumpStack
 import EvmRef.Verification.AddReference
