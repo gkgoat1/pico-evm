@@ -144,6 +144,37 @@ theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     · change (base.push _).toList = stk.val.map decodeWord
       simp [base, hstk, hw']
 
+private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8)
+    (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_two_pop_underflow m hrun hpc hop hs
+  refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
+  have hbyte : s.code.getD s.pc 0 = 1 ∨ s.code.getD s.pc 0 = 87 := by
+    rcases hop with hop | hop
+    · exact Or.inl (by rw [fetched_opcode m s h hpc, hop]; rfl)
+    · exact Or.inr (by rw [fetched_opcode m s h hpc, hop]; rfl)
+  cases he : m.stack.val with
+  | nil =>
+    have hst : s.stack = #[] := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he]
+    rcases hbyte with hbyte | hbyte <;>
+      (simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+        Bind.bind, Except.bind]; rfl)
+  | cons top rest =>
+    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
+    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
+    have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he, hr]
+    rcases hbyte with hbyte | hbyte <;>
+      (simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
+        EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]; rfl)
+
 /-- A short ADD stack produces underflow in both interpreters, even if the
 model has no gas. The model reports an exception rather than a post-state. -/
 theorem add_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -151,27 +182,18 @@ theorem add_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : F
     (hop : m.code.val[m.pc.val] = 1#u8) (hs : m.stack.val.length < 2) :
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
-      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
-  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_add_underflow m hrun hpc hop hs
-  refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
-  have hbyte : s.code.getD s.pc 0 = 1 := by rw [fetched_opcode m s h hpc, hop]; rfl
-  cases he : m.stack.val with
-  | nil =>
-    have hst : s.stack = #[] := by
-      apply _root_.Array.toList_inj.mp
-      simp [h.2.2, he]
-    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
-      Bind.bind, Except.bind]
-    rfl
-  | cons top rest =>
-    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
-    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
-    have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
-      apply _root_.Array.toList_inj.mp
-      simp [h.2.2, he, hr]
-    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
-      EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
-    rfl
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
+  two_pop_underflow m s h hrun hpc (.inl hop) hs
+
+/-- With fewer than two operands, JUMPI underflows before checking gas or
+the target. The reference consumes the destination if it was present. -/
+theorem jumpi_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 87#u8) (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
+  two_pop_underflow m s h hrun hpc (.inr hop) hs
 
 private theorem value_zero (bs : List (BitVec 8)) :
     ThumbAdd.value bs = 0 ↔ ∀ b ∈ bs, b = 0 := by

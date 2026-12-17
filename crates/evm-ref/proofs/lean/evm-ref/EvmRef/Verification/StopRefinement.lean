@@ -382,10 +382,11 @@ private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
   simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
     core.option.Option.ok_or]
 
-/-- Both operand pops are attempted. If fewer than two words were present,
-ADD halts with an empty stack and the original PC. -/
-theorem reference_add_underflow (m : Machine) (hrun : m.status = .Running)
-    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+/-- ADD and JUMPI both attempt two operand pops. A short stack is empty
+at the underflow return, and the PC is unchanged. -/
+theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) := by
@@ -393,10 +394,10 @@ theorem reference_add_underflow (m : Machine) (hrun : m.status = .Running)
   | nil =>
     refine ⟨m.stack, he, ?_⟩
     have hp := pop_empty m he
-    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
-      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
-      Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp]
-    rfl
+    rcases hop with hop | hop <;>
+      (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+        alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+        Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp]; rfl)
   | cons top rest =>
     have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
     have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
@@ -405,10 +406,10 @@ theorem reference_add_underflow (m : Machine) (hrun : m.status = .Running)
     have hp₂ := pop_empty {m with stack := stk} hstk
     simp only [hrun] at hp₂
     refine ⟨stk, hstk, ?_⟩
-    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
-      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
-      Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp, hp₂]
-    rfl
+    rcases hop with hop | hop <;>
+      (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+        alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+        Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp, hp₂]; rfl)
 
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)

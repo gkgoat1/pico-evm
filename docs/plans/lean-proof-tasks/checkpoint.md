@@ -9,7 +9,7 @@ Window: 2026-12-13 to 2026-12-16. Baseline: the first proof checkpoint at `0a7a1
 | Phase | Checked result | Evidence |
 | --- | --- | --- |
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
-| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, PUSH1, and JUMPI with two operands | `Guillotine.lean` |
+| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
 | 5–6: Thumb and handlers | Byte STOP and EOF returns; threaded NEXT through JUMPDEST; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
 | 7: Loop composition | Both bytecode runners follow certified paths with PUSH1, ADD and JUMPDEST through STOP | `Guillotine.CheckedBlock.runs` |
@@ -25,7 +25,8 @@ extra declaration, `sys_enable_experimental_extensions`, from its other encoding
 
 The extracted decoder now proves the numeric value of representable targets and rejects oversized words.
 The JUMPI step theorem uses that result and the checked jump table: taken branches use the same target rule
-when the code fits in 32 bits, and untaken branches do not decode the target.
+when the code fits in 32 bits, and untaken branches do not decode the target. Both interpreters report
+underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

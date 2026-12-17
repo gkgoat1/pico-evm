@@ -199,7 +199,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   success and underflow have checked reference-to-model proofs. EOF agrees; truncated PUSH1 differs.
   The extracted jump-target scan agrees with the model table. With two operands and sufficient model gas,
   JUMPI agrees for all target words, including oversized ones, when the code fits in the reference's
-  32-bit address space. The remaining opcode, host, and sentinel paths are open.
+  32-bit address space. With fewer than two operands, both interpreters report underflow before checking gas.
+  The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register
