@@ -82,7 +82,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.resumeThreadedJumpi_eq \
     PicoEvm.ThreadImage.walk_jumpdests PicoEvm.ThreadImage.walk_fetch PicoEvm.ThreadImage.image_addresses \
     PicoEvm.ThreadImage.mapWord_gap PicoEvm.ThreadImage.destination \
-    PicoEvm.ThreadImage.install_outside PicoEvm.ThreadImage.install_matches \
+    PicoEvm.ThreadImage.install_outside PicoEvm.ThreadImage.install_matches PicoEvm.ThreadImage.matches_preserved \
     PicoEvm.ThreadImage.jumpi_next PicoEvm.ThreadImage.jumpi_next_of_bitmap \
     PicoEvm.ThreadImage.jumpi_nonpaged_of_bitmap
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \

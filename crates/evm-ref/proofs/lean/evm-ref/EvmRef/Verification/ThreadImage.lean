@@ -172,6 +172,34 @@ theorem install_matches (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → B
       List.getElem?_map, hw]
     rfl
 
+/-- A contiguous installed image survives updates that leave its byte interval
+unchanged. The readable region is the same before and after the updates. -/
+theorem matches_preserved (before after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (stream : BitVec 32) (handler : UInt8 → BitVec 32)
+    (hsize : 0 < code.size)
+    (hfit : stream.toNat + 4 * ((walk code.toList 0).length + code.size) ≤ 2^32)
+    (hi : Matches before readable code stream (mapBase stream (walk code.toList 0).length) handler)
+    (hbytes : ∀ addr, stream.toNat ≤ addr →
+      addr < stream.toNat + 4 * ((walk code.toList 0).length + code.size) → after addr = before addr) :
+    Matches after readable code stream (mapBase stream (walk code.toList 0).length) handler := by
+  let n := (walk code.toList 0).length
+  obtain ⟨_, hstream, hmap⟩ := image_addresses stream n code.size hfit hsize
+  have keep (addr : BitVec 32) (i : Nat) (hidx : i < n + code.size)
+      (haddr : addr.toNat = stream.toNat + 4 * i) :
+      ThumbMemory.wordView after readable addr = ThumbMemory.wordView before readable addr := by
+    apply ThumbMemory.wordView_congr
+    intro j hj
+    change i < (walk code.toList 0).length + code.size at hidx
+    exact hbytes _ (by omega) (by omega)
+  refine ⟨?_, ?_, hi.streamNonzero, hi.streamFits⟩
+  · intro pc hp
+    rw [keep _ (n + pc.toNat) (by omega) (hmap pc hp)]
+    exact hi.mapRead pc hp
+  · intro i p op hw
+    have hb : i < n := (List.getElem?_eq_some_iff.mp hw).1
+    rw [keep _ i (by omega) (hstream i hb)]
+    exact hi.streamRead i p op hw
+
 /-- Every model JUMPDEST has a nonzero map entry whose stream word is the
 resolved JUMPDEST handler. The image relation supplies the memory reads. -/
 theorem destination (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
