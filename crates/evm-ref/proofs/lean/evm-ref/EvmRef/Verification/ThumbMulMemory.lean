@@ -94,4 +94,66 @@ theorem rippleMem_end (mem : Memory) (base i c : Nat) (hi : 64 ≤ i) :
   rw [Nat.sub_eq_zero_of_le hi]
   rfl
 
+/-- Load a big-endian operand in the descending order used by the loops. -/
+def descending (mem : Memory) (base : Nat) : Nat → List (BitVec 8)
+  | 0 => []
+  | n + 1 => mem (base + n) :: descending mem base n
+
+private theorem descending_congr (mem other : Memory) (base n : Nat)
+    (h : ∀ q, base ≤ q → q < base + n → mem q = other q) :
+    descending mem base n = descending other base n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [descending, descending, h _ (by omega) (by omega), ih (fun q h₁ h₂ => h q h₁ (by omega))]
+
+/-- A single partial product update, starting at accumulator index `i`. -/
+def addAt (mem : Memory) (prod i c : Nat) : Memory :=
+  rippleMem mem (prod + i) (64 - i) c
+
+theorem addAt_outside (mem : Memory) (prod i c q : Nat) (hq : q < prod ∨ prod + 64 ≤ q) :
+    addAt mem prod i c q = mem q := by
+  by_cases hi : 64 ≤ i
+  · exact congrFun (rippleMem_end mem prod i c hi) q
+  · apply rippleMem_outside
+    omega
+
+/-- One inner loop reads the left byte afresh and visits the right operand
+from its lowest byte towards its highest byte. -/
+def rowMem (mem : Memory) (prod a b : Nat) : Nat → Nat → Memory
+  | 0, _ => mem
+  | n + 1, i => rowMem
+      (addAt mem prod i (ThumbMul.byteProduct (mem a) (mem (b + n)))) prod a b n (i + 1)
+
+theorem rowMem_outside (mem : Memory) (prod a b n i q : Nat) (hq : q < prod ∨ prod + 64 ≤ q) :
+    rowMem mem prod a b n i q = mem q := by
+  induction n generalizing mem i with
+  | zero => rfl
+  | succ n ih =>
+    rw [rowMem, ih]
+    exact addAt_outside _ _ _ _ _ hq
+
+/-- When neither operand overlaps the product buffer, the checked arithmetic
+row applies to the original operands and the entry buffer. -/
+theorem rowMem_reads (mem : Memory) (prod a b n i : Nat)
+    (ha : a < prod ∨ prod + 64 ≤ a)
+    (hb : b + n ≤ prod ∨ prod + 64 ≤ b) (hi : i + n ≤ 64) :
+    readBytes (rowMem mem prod a b n i) prod 64 =
+      ThumbMul.productRow (mem a) (descending mem b n) (readBytes mem prod 64) i := by
+  induction n generalizing mem i with
+  | zero => rfl
+  | succ n ih =>
+    let c := ThumbMul.byteProduct (mem a) (mem (b + n))
+    let next := addAt mem prod i c
+    have h := ih next (i + 1) (by omega) (by omega)
+    have hleft : next a = mem a := addAt_outside _ _ _ _ _ ha
+    have hright : descending next b n = descending mem b n := by
+      apply descending_congr
+      intro q hq hq'
+      exact addAt_outside _ _ _ _ _ (by omega)
+    have hacc : readBytes next prod 64 = rippleAt (readBytes mem prod 64) i c :=
+      rippleMem_at _ _ _ _ _ (by omega)
+    rw [hleft, hright, hacc] at h
+    exact h
+
 end PicoEvm.ThumbMulMemory
