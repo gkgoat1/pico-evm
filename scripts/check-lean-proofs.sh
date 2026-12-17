@@ -122,7 +122,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32And.and_regs_public_left MpcRef.Rv32And.and_regs_public_right \
     MpcRef.Rv32And.op_reg_and MpcRef.Rv32And.decode_and MpcRef.Rv32And.decode_and_short \
     MpcRef.Rv32And.step_and_private MpcRef.Rv32And.step_and_public MpcRef.Rv32And.step_and_clear \
-    MpcRef.Rv32And.step_and_short \
+    MpcRef.Rv32And.step_and_short MpcRef.Rv32And.budget_of_available \
     MpcRef.ByteRange.next_done MpcRef.ByteRange.next_succ \
     MpcRef.Rv32Mask.mask_low32_bytes MpcRef.Rv32Mask.mask_low32_open MpcRef.Rv32Mask.mask_low32_lanes \
     MpcRef.ByteLogic.xor_loop_bytes MpcRef.ByteLogic.and_loop_bytes \

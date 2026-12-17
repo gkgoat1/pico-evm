@@ -1,4 +1,5 @@
 import MpcRef.Verification.Rv32Pool
+import MpcRef.Verification.Rv32Public
 import MpcRef.Verification.Rv32Mask
 import MpcRef.Verification.BeaverBytes
 import MpcRef.Verification.Rv32XorClear
@@ -218,6 +219,31 @@ def AndBudget (a b : Share) (ts : Slice Triple) (used : Nat) : Prop :=
     ∃ triple, ts.val[0]? = some triple ∧
       ∀ j : Fin 32, BeaverBytes.openedByte triple.c j =
         BeaverBytes.openedByte triple.a j &&& BeaverBytes.openedByte triple.b j)
+
+/-- Valid bitwise triples satisfy the bytewise reconstruction equation. -/
+def ValidTriple (t : Triple) : Prop :=
+  ∀ j : Fin 32, BeaverBytes.openedByte t.c j =
+    BeaverBytes.openedByte t.a j &&& BeaverBytes.openedByte t.b j
+
+/-- Reserving one valid entry suffices for any AND path. Public cases use none. -/
+theorem budget_of_available (a b : Share) (ts : Slice Triple) (triple : Triple)
+    (hread : ts.val[0]? = some triple) (valid : ValidTriple triple) :
+    ∃ used : Nat, used ≤ 1 ∧ AndBudget a b ts used := by
+  have ha := Rv32Public.is_public_eq a
+  have hb := Rv32Public.is_public_eq b
+  cases hleft : a.server.val.all (· == 0#u8) with
+  | false =>
+    rw [hleft] at ha
+    cases hright : b.server.val.all (· == 0#u8) with
+    | false =>
+      rw [hright] at hb
+      exact ⟨1, Nat.le_refl _, Or.inr ⟨rfl, ha, hb, triple, hread, valid⟩⟩
+    | true =>
+      rw [hright] at hb
+      exact ⟨0, Nat.zero_le _, Or.inl ⟨rfl, Or.inr ⟨ha, hb⟩⟩⟩
+  | true =>
+    rw [hleft] at ha
+    exact ⟨0, Nat.zero_le _, Or.inl ⟨rfl, Or.inl ha⟩⟩
 
 /-- Both successful paths implement the same clear register transition,
 with exactly the stated prefix removed from the triple slice. -/
