@@ -59,4 +59,30 @@ theorem op_imm_logic (op : Logic) (g : rv32.RvGuest) (inst : U32) (pool : rv32.P
       Logic.funct3, Logic.eval] at he ⊢ <;>
     rw [he, bind_ok] <;> rfl
 
+/-- Local output word for the device lane. -/
+def Logic.deviceWord : Logic → U32 → U32 → U32
+  | .xor, x, imm => x ^^^ imm
+  | .or, x, imm => x ^^^ imm ^^^ (x &&& imm)
+  | .and, x, imm => x &&& imm
+
+/-- Local output word for the server lane. -/
+def Logic.serverWord : Logic → U32 → U32 → U32
+  | .xor, x, _ => x
+  | .or, x, imm => x ^^^ (x &&& imm)
+  | .and, x, imm => x &&& imm
+
+/-- The public mask and one input lane determine that lane's encoded output. -/
+theorem logic_encoded (op : Logic) (s : Share) (imm : U32) :
+    ∃ out, op.eval s imm = ok out ∧
+      out.device.val = List.replicate 28 (0#u8) ++
+        ShareEncoding.lowBytes (op.deviceWord (RegisterLogic.lowWord s.device) imm) ∧
+      out.server.val = List.replicate 28 (0#u8) ++
+        ShareEncoding.lowBytes (op.serverWord (RegisterLogic.lowWord s.server) imm) := by
+  obtain ⟨out, he, hd, hs⟩ := ShareEncoding.from_u32_shares_correct
+    (op.deviceWord (RegisterLogic.lowWord s.device) imm)
+    (op.serverWord (RegisterLogic.lowWord s.server) imm)
+  refine ⟨out, ?_, hd, hs⟩
+  cases op <;> simpa [Logic.eval, Logic.deviceWord, Logic.serverWord, rv32.xor_imm,
+    rv32.or_imm, rv32.and_imm, RegisterLogic.low32_pair_correct, lift] using he
+
 end MpcRef.Rv32Immediate

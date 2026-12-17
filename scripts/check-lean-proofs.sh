@@ -107,7 +107,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32Xor.run_loop_xor_suffix MpcRef.Rv32Xor.run_xor_eq MpcRef.Rv32Xor.run_xor_views \
     MpcRef.Rv32Xor.step_xor_clear MpcRef.Rv32Xor.run_supplied_xor_clear \
     MpcRef.Rv32Xor.run_xor_clear_and_views \
-    MpcRef.Rv32Immediate.imm_i_correct MpcRef.Rv32Immediate.op_imm_logic \
+    MpcRef.Rv32Immediate.imm_i_correct MpcRef.Rv32Immediate.op_imm_logic MpcRef.Rv32Immediate.logic_encoded \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
