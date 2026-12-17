@@ -9,21 +9,21 @@ open RustM
 
 namespace PicoEvm.AddReference
 
-private abbrev ReverseRange := core.iter.adapters.rev.Rev (core.ops.range.Range Usize)
+public abbrev ReverseRange := core.iter.adapters.rev.Rev (core.ops.range.Range Usize)
 
-private def reverseTo (n : Usize) : ReverseRange := ⟨⟨0#usize, n⟩⟩
+public def reverseTo (n : Usize) : ReverseRange := ⟨⟨0#usize, n⟩⟩
 
-private abbrev next := core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next
+public abbrev next := core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next
   (core.ops.range.Range.Insts.CoreIterTraitsDouble_endedDoubleEndedIterator
     core.Usize.Insts.CoreIterRangeStep)
 
-private theorem next_zero : next (reverseTo 0#usize) = ok (.None, reverseTo 0#usize) := by
+public theorem next_zero : next (reverseTo 0#usize) = ok (.None, reverseTo 0#usize) := by
   simp [core.iter.adapters.rev.Rev.Insts.CoreIterTraitsIteratorIterator.next,
     core.ops.range.Range.Insts.CoreIterTraitsDouble_endedDoubleEndedIterator,
     core.IteratorRange.next_back, reverseTo, core.Usize.Insts.CoreIterRangeStep,
     core.Usize.Insts.CoreCmpPartialOrdUsize, core.mkUPartialOrd]
 
-private theorem next_sub (n : Usize) (hn : 0 < n.val) :
+public theorem next_sub (n : Usize) (hn : 0 < n.val) :
     next (reverseTo n) = ok (.Some (n.wrapping_sub 1#usize), reverseTo (n.wrapping_sub 1#usize)) := by
   have hcmp : compare 0 n.val = .lt := Nat.compare_eq_lt.mpr hn
   have hno : n.val ≠ 0 := Nat.ne_of_gt hn
@@ -45,7 +45,7 @@ def pairs (a b : WordBytes) (n : Nat) : List (BitVec 8 × BitVec 8) :=
 
 private theorem size (a : WordBytes) : a.val.length = 32 := a.property
 
-private theorem next_val (n : Usize) (h : 0 < n.val) :
+public theorem next_val (n : Usize) (h : 0 < n.val) :
     (n.wrapping_sub 1#usize).val = n.val - 1 := by
   have hle : (1#usize).bv ≤ n.bv := by
     change 1 ≤ n.val

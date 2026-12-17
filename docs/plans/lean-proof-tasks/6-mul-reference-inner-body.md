@@ -1,3 +1,7 @@
 # Scope the extracted MUL inner body
 
-The generated Hax body uses platform-specific `Usize` arithmetic and array-index witnesses. The source-level arithmetic contract is covered by `MulReference.digit_correct`, but the direct extracted bridge needs a dedicated Usize proof before it can enter the gate. Keep this task open; do not claim extracted MUL equivalence yet.
+`MulReference.inner_body` connects `digit_correct` directly to the Hax-generated
+loop body. For a nonempty reverse range ending at `n ≤ 32` and `i < 32`, the
+checked additions produce index `i + n`, all three byte reads succeed, and the
+body writes the new digit and continues with a carry at most 255. This proves one
+iteration, not the complete extracted multiplication.

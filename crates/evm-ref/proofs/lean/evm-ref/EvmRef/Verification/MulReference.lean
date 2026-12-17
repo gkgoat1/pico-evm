@@ -81,4 +81,80 @@ theorem digit_correct (acc a b : U8) (carry : U32) (hc : carry.val ≤ 255) :
     change t.val % 256 + 256 * (t.val / 256) = _ ∧ t.val / 256 ≤ 255
     omega
 
+abbrev Acc := Aeneas.Std.Array U8 64#usize
+open AddReference (WordBytes ReverseRange reverseTo next next_zero next_sub next_val)
+
+private theorem small_usize (n : Nat) (hn : n ≤ 64) : n < 2^UScalarTy.Usize.numBits := by
+  change n < 2 ^ System.Platform.numBits
+  rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> omega
+
+/-- One extracted inner-loop iteration agrees with the checked digit contract. -/
+theorem inner_body (a b : WordBytes) (i n : Usize) (acc : Acc) (carry : U32)
+    (hi : i.val < 32) (hn : 0 < n.val) (hn' : n.val ≤ 32) (hc : carry.val ≤ 255) :
+    ∃ (k : Usize) (d : U8) (c : U32), k.val = i.val + n.val ∧ c.val ≤ 255 ∧
+      (∀ (hk : k.val < acc.val.length), d.val + 256 * c.val =
+        acc.val[k.val].val + (a.val[i.val]'(by simpa using hi)).val *
+          (b.val[(n.wrapping_sub 1#usize).val]'(by
+            have h := next_val n hn
+            rw [h]
+            have hb : b.val.length = 32 := b.property
+            rw [hb]
+            omega)).val + carry.val) ∧
+      evm_ref.wrapping_mul_loop0_loop0.body a b i (reverseTo n) acc carry =
+        ok (.cont (reverseTo (n.wrapping_sub 1#usize), acc.set k d, c)) := by
+  let j := n.wrapping_sub 1#usize
+  have hj : j.val + 1 = n.val := by
+    dsimp [j]
+    have h := next_val n hn
+    omega
+  obtain ⟨ij, hij, hijv⟩ := add i j (small_usize _ (by omega))
+  obtain ⟨k, hk, hkv⟩ := add ij 1#usize
+      (small_usize _ (by change ij.val + 1 ≤ 64; omega))
+  have hkv' : k.val = i.val + n.val := by change k.val = ij.val + 1 at hkv; omega
+  have hjU : j.val < 32 := by
+    dsimp [j]
+    have h := next_val n hn
+    omega
+  have ha : i.val < a.val.length := by simpa using hi
+  have hb : j.val < b.val.length := by
+    simpa [WordBytes] using hjU
+  have hacc : k.val < acc.val.length := by
+    have haLen : acc.val.length = 64 := by simp
+    rw [haLen]
+    rw [hkv']
+    omega
+  obtain ⟨d, c, he, hv, hcarry⟩ := digit_correct acc.val[k.val] a.val[i.val] b.val[j.val] carry hc
+  have hupdate (x : U8) : acc.update k x = ok (acc.set k x) := by
+    simp [Aeneas.Std.Array.update, Aeneas.Std.Array.set, List.getElem?_eq_getElem hacc]
+  have readAt {N : Usize} (xs : Aeneas.Std.Array U8 N) (idx : Usize)
+      (h : idx.val < xs.val.length) : xs.index_usize idx = ok xs.val[idx.val] := by
+    simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem h]
+  refine ⟨k, d, c, hkv', hcarry, fun _ => hv, ?_⟩
+  have hnext : next (reverseTo n) = ok (some j, reverseTo j) := next_sub n hn
+  unfold evm_ref.wrapping_mul_loop0_loop0.body
+  simp only [hnext, bind_ok]
+  change (do
+    let ij' ← i + j
+    let k' ← ij' + 1#usize
+    let v ← acc.index_usize k'
+    let v' ← lift (UScalar.cast .U32 v)
+    let x ← a.index_usize i
+    let x' ← lift (UScalar.cast .U32 x)
+    let y ← b.index_usize j
+    let y' ← lift (UScalar.cast .U32 y)
+    let p ← x' * y'
+    let s ← v' + p
+    let t ← s + carry
+    let d' ← lift (UScalar.cast .U8 t)
+    let out ← acc.update k' d'
+    let c' ← t >>> 8#i32
+    ok (ControlFlow.cont (reverseTo j, out, c') :
+      ControlFlow (ReverseRange × Acc × U32) (Acc × U32))) = _
+  simp only [hij, readAt a i ha, readAt b j hb, lift, Bind.bind]
+  simp only [hk, readAt acc k hacc, bind_ok, hupdate]
+  let finish (p : U8 × U32) : RustM (ControlFlow (ReverseRange × Acc × U32) (Acc × U32)) :=
+    ok (.cont (reverseTo j, acc.set k p.1, p.2))
+  have h := congrArg (fun m => Aeneas.Std.bind m finish) he
+  simpa only [digit, bind_tc_eq, Aeneas.Std.bind_assoc, bind_ok, finish] using h
+
 end PicoEvm.MulReference
