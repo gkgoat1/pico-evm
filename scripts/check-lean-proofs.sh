@@ -40,6 +40,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbAddExit.haltFromFrame_short \
     PicoEvm.ThumbAddSuccess.ordered_success \
     PicoEvm.ThumbMul.byteProduct_exact PicoEvm.ThumbMul.byteProduct_bound PicoEvm.ThumbMul.rippleDigit_exact \
+    PicoEvm.ThumbMul.rippleAt_length PicoEvm.ThumbMul.rippleAt_value \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \

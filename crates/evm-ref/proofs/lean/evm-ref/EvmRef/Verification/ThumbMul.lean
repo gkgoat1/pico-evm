@@ -44,4 +44,64 @@ theorem rippleDigit_exact (a : BitVec 8) (c : Nat) (hc : c ≤ 65025) :
 
 example : byteProduct 255 255 = 65025 ∧ rippleDigit 255 65025 = (0, 255) := by decide
 
+/-- A suffix of the little-endian product buffer, starting at the current
+index. Empty means the assembly reached index 64; a zero carry stops early. -/
+def ripple : List (BitVec 8) → Nat → List (BitVec 8)
+  | [], _ => []
+  | a :: tail, c =>
+    if c = 0 then a :: tail else
+      let d := rippleDigit a c
+      d.1 :: ripple tail d.2
+
+/-- Add into the buffer at index `i`, leaving earlier bytes alone. -/
+def rippleAt : List (BitVec 8) → Nat → Nat → List (BitVec 8)
+  | bs, 0, c => ripple bs c
+  | [], _ + 1, _ => []
+  | a :: tail, i + 1, c => a :: rippleAt tail i c
+
+@[simp] theorem ripple_length (bs : List (BitVec 8)) (c : Nat) :
+    (ripple bs c).length = bs.length := by
+  induction bs generalizing c with
+  | nil => rfl
+  | cons b bs ih => by_cases h : c = 0 <;> simp [ripple, h, ih]
+
+@[simp] theorem rippleAt_length (bs : List (BitVec 8)) (i c : Nat) :
+    (rippleAt bs i c).length = bs.length := by
+  induction bs generalizing i with
+  | nil => cases i <;> rfl
+  | cons b bs ih => cases i <;> simp [rippleAt, ih]
+
+private theorem ripple_value (bs : List (BitVec 8)) (c : Nat) (hc : c ≤ 65025) :
+    Nat.ModEq (256 ^ bs.length) (value (ripple bs c)) (value bs + c) := by
+  induction bs generalizing c with
+  | nil => change 0 % 1 = (0 + c) % 1; simp [Nat.mod_one]
+  | cons b bs ih =>
+    by_cases hz : c = 0
+    · subst c
+      simp [ripple, Nat.ModEq]
+    · let d := rippleDigit b c
+      have ⟨hval, hbound⟩ : d.1.toNat + 256 * d.2 = b.toNat + c ∧ d.2 ≤ 255 :=
+        rippleDigit_exact b c hc
+      have h := (ih d.2 (hbound.trans (by decide))).mul_left' 256
+      have h' := (Nat.ModEq.refl (n := 256 * 256 ^ bs.length) d.1.toNat).add h
+      simp only [List.length_cons, Nat.pow_succ', ripple, ite_eq_right hz, value]
+      convert h' using 1
+      rw [Nat.mul_add, ← Nat.add_assoc, Nat.add_right_comm d.1.toNat, hval, Nat.add_right_comm]
+
+/-- The ripple inserts one weighted value modulo the product buffer width. -/
+theorem rippleAt_value (bs : List (BitVec 8)) (i c : Nat) (hc : c ≤ 65025) :
+    Nat.ModEq (256 ^ bs.length) (value (rippleAt bs i c)) (value bs + 256 ^ i * c) := by
+  induction bs generalizing i with
+  | nil => cases i <;> simp [rippleAt, ripple, value, Nat.ModEq, Nat.mod_one]
+  | cons b bs ih =>
+    cases i with
+    | zero => simpa [rippleAt] using ripple_value (b :: bs) c hc
+    | succ i =>
+      have h := (ih i).mul_left' 256
+      have h' := (Nat.ModEq.refl (n := 256 * 256 ^ bs.length) b.toNat).add h
+      simp only [rippleAt, List.length_cons, Nat.pow_succ', value]
+      simpa only [Nat.mul_add, Nat.mul_assoc, Nat.add_assoc] using h'
+
+example : rippleAt [255, 255] 0 1 = [0, 0] := by decide
+
 end PicoEvm.ThumbMul
