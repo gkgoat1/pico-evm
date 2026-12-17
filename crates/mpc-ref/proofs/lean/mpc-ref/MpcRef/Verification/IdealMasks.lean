@@ -14,7 +14,7 @@ It does not assume or prove security of a concrete triple refill or DPF. -/
 namespace MpcRef.IdealMasks
 
 /-- The other party sends its input shares masked by its triple shares. -/
-def openings {w : Nat} (input masks : BitVec w × BitVec w) : BitVec w × BitVec w :=
+@[expose] def openings {w : Nat} (input masks : BitVec w × BitVec w) : BitVec w × BitVec w :=
   (input.1 ^^^ masks.1, input.2 ^^^ masks.2)
 
 /-- Independent uniform hidden masks give independent uniform opening messages. -/
