@@ -157,4 +157,42 @@ theorem inner_body (a b : WordBytes) (i n : Usize) (acc : Acc) (carry : U32)
   have h := congrArg (fun m => Aeneas.Std.bind m finish) he
   simpa only [digit, bind_tc_eq, Aeneas.Std.bind_assoc, bind_ok, finish] using h
 
+/-- The extracted inner loop is total under the byte-sized bounds: every row
+iteration succeeds, preserves the 64-byte accumulator shape, and returns a
+carry bounded by one byte. This is the composition boundary for the later
+word-value theorem. -/
+theorem inner_loop_total (a b : WordBytes) (i n : Usize) (acc : Acc) (carry : U32)
+    (hi : i.val < 32) (hn : n.val ≤ 32) (hc : carry.val ≤ 255) :
+    ∃ out finalCarry,
+      evm_ref.wrapping_mul_loop0_loop0 (reverseTo n) a b acc i carry =
+        ok (out, finalCarry) ∧ finalCarry.val ≤ 255 := by
+  unfold evm_ref.wrapping_mul_loop0_loop0
+  rw [Aeneas.Std.loop.eq_1]
+  by_cases hn0 : n.val = 0
+  · have hn' : n = 0#usize := UScalar.eq_of_val_eq hn0
+    subst n
+    refine ⟨acc, carry, ?_, hc⟩
+    simp [evm_ref.wrapping_mul_loop0_loop0.body, next_zero]
+  · let j := n.wrapping_sub 1#usize
+    have hj : j.val + 1 = n.val := by
+      dsimp [j]
+      have h := next_val n (by omega)
+      omega
+    have hjlt : j.val < n.val := by omega
+    obtain ⟨k, d, c, hk, hcarry, hd, hbody⟩ :=
+      inner_body a b i n acc carry hi (by omega) hn hc
+    obtain ⟨out, finalCarry, hloop, hfinal⟩ :=
+      inner_loop_total a b i j (acc.set k d) c hi (by omega) hcarry
+    refine ⟨out, finalCarry, ?_, hfinal⟩
+    have hnext : next (reverseTo n) = ok (.Some j, reverseTo j) :=
+      next_sub n (by omega)
+    have hbody' : evm_ref.wrapping_mul_loop0_loop0.body a b i
+        (reverseTo n) acc carry =
+        ok (.cont (reverseTo j, acc.set k d, c)) := hbody
+    simpa [hnext, hbody', evm_ref.wrapping_mul_loop0_loop0] using hloop
+termination_by n.val
+decreasing_by
+  change j.val < n.val
+  omega
+
 end PicoEvm.MulReference
