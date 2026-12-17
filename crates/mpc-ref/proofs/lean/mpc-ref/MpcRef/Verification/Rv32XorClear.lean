@@ -80,4 +80,20 @@ theorem run_supplied_xor_clear (words : List U32) (g : rv32.RvGuest) (ts : Slice
     · rw [hafter, hclear]
       rfl
 
+/-- One bounded fetched XOR execution satisfies both clear correctness and
+register-view replay. Uniqueness of the successful extracted result makes
+both claims about the same final state. -/
+theorem run_xor_clear_and_views (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (hcap : program.val.length ≤ 10000) (hp : g.pc.val = 0)
+    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    ∃ after, rv32.RvGuest.run g program ts = ok (.Ok (), after, ts) ∧
+      after.pc.val = 4 * program.val.length ∧
+      clearRegisters after = clearXorSequence program.val (clearRegisters g) ∧
+      ∀ server, laneRegisters server after = simulateXorSequence program.val (laneRegisters server g) := by
+  obtain ⟨after, hrun, hpc, hview⟩ := run_xor_views program g ts hcap hp valid
+  obtain ⟨opened, hsupplied, hclear⟩ := run_supplied_xor_clear program.val g ts valid
+  have he := (run_xor_eq program g ts hcap hp valid).trans hsupplied
+  have hs : opened = after := congrArg (fun r => r.2.1) (RustM.ok_injective (he.symm.trans hrun))
+  exact ⟨after, hrun, hpc, hs ▸ hclear, hview⟩
+
 end MpcRef.Rv32Xor

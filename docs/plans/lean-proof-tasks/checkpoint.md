@@ -77,8 +77,9 @@ instruction-level control flow, and the helper ABI remain open. From the project
 establishes the saved slots used by `evm_halt`; intervening code must preserve them. At capacity,
 firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
 The extracted RV32 runner fetches and executes bounded XOR-only programs from PC zero, including
-the empty program and the exact 10,000-word limit. It returns the triple slice unchanged. Each party
-can replay its final register file from its own initial register bytes and the public instructions.
+the empty program and the exact 10,000-word limit. It returns the triple slice unchanged. The final
+registers reconstruct to the clear XOR execution. Each party can replay its own final register file
+from its initial register bytes and the public instructions.
 This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.

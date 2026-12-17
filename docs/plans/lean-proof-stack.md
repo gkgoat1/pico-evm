@@ -217,8 +217,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked
   steps through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 runner fetches and executes XOR-only programs of up to 10,000 words
-  from PC zero without consuming triples. Each party can replay its final register file from its own
-  initial register bytes. Separate public bitwise gate proofs cover reconstruction and simulation,
+  from PC zero without consuming triples. The resulting registers reconstruct to clear XOR execution,
+  and each party can replay its final register file from its own initial register bytes. Separate public
+  bitwise gate proofs cover reconstruction and simulation,
   including authorized final openings, under an ideal dealer. Guest-wide privacy is open.
 - Phase 8b: OT refill remains deferred as agreed.
 
