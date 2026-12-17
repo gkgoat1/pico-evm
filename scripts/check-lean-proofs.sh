@@ -79,7 +79,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.jumpiOrderedWithMap_underflow PicoEvm.ThumbJump.jumpiOrderedWithMap_fallthrough \
     PicoEvm.ThumbJump.jumpiOrderedWithMap_taken PicoEvm.ThumbJump.jumpiOrderedWithMap_next \
     PicoEvm.ThumbJump.resumeThreadedJumpi_eq \
-    PicoEvm.ThreadImage.walk_jumpdests PicoEvm.ThreadImage.walk_fetch \
+    PicoEvm.ThreadImage.walk_jumpdests PicoEvm.ThreadImage.walk_fetch PicoEvm.ThreadImage.image_addresses \
     PicoEvm.ThreadImage.mapWord_gap PicoEvm.ThreadImage.destination \
     PicoEvm.ThreadImage.jumpi_next PicoEvm.ThreadImage.jumpi_next_of_bitmap \
     PicoEvm.ThreadImage.jumpi_nonpaged_of_bitmap

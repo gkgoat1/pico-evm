@@ -79,6 +79,29 @@ theorem mapWord_gap (starts : List (Nat × UInt8)) (stream : BitVec 32) (pc : Na
     exact Bool.eq_false_iff.mpr (fun he => hn (beq_iff_eq.mp he))
   simp [mapWord, hn]
 
+/-- The runtime places the dense map directly after the stream. -/
+def mapBase (stream : BitVec 32) (n : Nat) : BitVec 32 :=
+  stream + BitVec.ofNat 32 (4 * n)
+
+/-- In a fitting image the address of each word is its natural byte offset.
+No word in either region wraps, even if the exclusive end is `2^32`. -/
+theorem image_addresses (stream : BitVec 32) (n size : Nat)
+    (hfit : stream.toNat + 4 * (n + size) ≤ 2^32) (hsize : 0 < size) :
+    (mapBase stream n).toNat = stream.toNat + 4 * n ∧
+    (∀ i < n, (stream + BitVec.ofNat 32 (4 * i)).toNat = stream.toNat + 4 * i) ∧
+    (∀ pc : BitVec 32, pc.toNat < size →
+      (mapBase stream n + (pc <<< 2)).toNat = stream.toNat + 4 * (n + pc.toNat)) := by
+  have ha (i : Nat) (hi : i < n + size) :
+      (stream + BitVec.ofNat 32 (4 * i)).toNat = stream.toNat + 4 * i := by
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (show 4 * i < 2^32 by omega),
+      Nat.mod_eq_of_lt (show stream.toNat + 4 * i < 2^32 by omega)]
+  have hm : (mapBase stream n).toNat = stream.toNat + 4 * n := ha n (by omega)
+  refine ⟨hm, fun i hi => ha i (by omega), ?_⟩
+  intro pc hp
+  rw [ThumbJump.jumpMap_address _ _ (by rw [hm]; omega), hm]
+  omega
+
 /-- Memory realizes the projected stream and map for one bytecode image.
 This is a postcondition for a producer, not a proof of the unsafe Rust
 writes or the AOT lookup. `handler` is the resolved Thumb table. -/
