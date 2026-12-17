@@ -34,6 +34,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbAddMemory.stackBody_short PicoEvm.ThumbAddMemory.stackBody_underflow \
     PicoEvm.ThumbAddMemory.stackBodyStore_eq PicoEvm.ThumbAddMemory.pushFromFrame_eq \
     PicoEvm.ThumbAddMemory.stackBodyFromFrame_pop_error PicoEvm.ThumbAddMemory.stackBodyFromFrame_eq \
+    PicoEvm.ThumbAddMemory.stackBodyFromFrame_short \
     PicoEvm.ThumbAddExit.tail_eq_done PicoEvm.ThumbAddExit.tail_missing PicoEvm.ThumbAddExit.tail_untagged_error \
     PicoEvm.ThumbAddExit.fromFrame_resume PicoEvm.ThumbAddExit.haltFromFrame_returns \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
