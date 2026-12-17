@@ -60,4 +60,13 @@ theorem copy_at (mem : Memory) (dst src n i : Nat)
       · rw [ite_eq_right (by omega), ite_eq_right hi]
         simp [store, he]
 
+/-- Even an overlapping forward copy does not write outside its destination. -/
+theorem copy_outside (mem : Memory) (dst src n i : Nat)
+    (hout : i < dst ∨ dst + n ≤ i) : copy mem dst src n i = mem i := by
+  induction n generalizing mem dst src with
+  | zero => rfl
+  | succ n ih =>
+    rw [copy, ih _ _ _ (by omega)]
+    exact ite_eq_right (by omega)
+
 end PicoEvm.ThumbByteLoop

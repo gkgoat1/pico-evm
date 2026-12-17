@@ -1,5 +1,6 @@
 import EvmRef.Verification.JumpScan
 import EvmRef.Verification.ThumbPop
+import EvmRef.Verification.ThumbMemory
 
 open Aeneas.Std RustM
 
@@ -173,5 +174,96 @@ theorem finishJumpi_halt (decision : BitVec 32 × BitVec 32) (cpu : ThumbStop.St
   have h := ThumbReturn.doneTail_halt_returns {cpu with r0 := decision.1} sp frame succLiteral haltLiteral halt
     mem saved savedLR old hn hsp hpop hlit htag hwrite ha hs hne hreturn
   exact congrArg (fun r => r.map JumpiExit.halt) h
+
+/-- A word read is protected from the two operand copies when none of its
+four bytes lies in their scratch range. -/
+def OutsidePopScratch (scratch : Nat) (addr : BitVec 32) : Prop :=
+  addr.toNat + 4 ≤ scratch ∨ scratch + 64 ≤ addr.toNat
+
+/-- The word view at `DONE` is derived from the memory after the operand
+copies. This holds even when the second pop underflows. -/
+theorem pop2_word_preserved (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
+    (scratch : Nat) (readable : BitVec 32 → Bool) (addr : BitVec 32)
+    (hout : OutsidePopScratch scratch addr) :
+    ThumbMemory.wordView (ThumbPop.pop2 mem base height scratch).mem readable addr =
+      ThumbMemory.wordView mem readable addr := by
+  apply ThumbMemory.wordView_congr
+  intro i hi
+  exact ThumbPop.pop2_outside mem base height scratch _ (by unfold OutsidePopScratch at hout; omega)
+
+/-- Run the projected byte-mode body and use its resulting byte memory as
+the source of aligned word reads in `DONE`. The body does not yet model
+helper save areas, frame-height stores, or the scratch+224 write. -/
+def byteJumpiExit (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (scratch bitmap : Nat) (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral : BitVec 32)
+    (readable : BitVec 32 → Bool) : Option JumpiExit :=
+  let r := byteJumpiStack mem base height scratch bitmap len next
+  finishJumpi r.1 cpu sp frame succLiteral haltLiteral (ThumbMemory.wordView r.2.mem readable)
+
+/-- A successful projected JUMPI uses the continuation from the initial
+word view if each of its reads is disjoint from the operand copies. -/
+theorem byteJumpiExit_resume (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (scratch bitmap : Nat) (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral : BitVec 32)
+    (readable : BitVec 32 → Bool) (savedLR succSlot target : BitVec 32)
+    (hz : (byteJumpiStack mem base height scratch bitmap len next).1.1 = 0)
+    (ha : ThumbReturn.aligned sp) (haSlot : ThumbReturn.aligned succSlot)
+    (hs : ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView mem readable succLiteral = some succSlot)
+    (htarget : ThumbMemory.wordView mem readable succSlot = some target) (htag : target.getLsbD 0 = true)
+    (hsep : ∀ addr ∈ [sp + 4, succLiteral, succSlot], OutsidePopScratch scratch addr) :
+    ∃ c, byteJumpiExit mem base height len next scratch bitmap cpu sp frame succLiteral haltLiteral readable =
+      some (.resume c (sp + 8) (byteJumpiStack mem base height scratch bitmap len next).1.2) ∧
+      c.pc = target &&& 0xfffffffe := by
+  have preserve (addr : BitVec 32) (h : addr ∈ [sp + 4, succLiteral, succSlot]) :=
+    pop2_word_preserved mem base height scratch readable addr (hsep addr h)
+  unfold byteJumpiExit
+  exact finishJumpi_resume _ cpu sp frame succLiteral haltLiteral _ savedLR succSlot target hz ha
+    ((preserve _ (by simp)).trans hs) ((preserve _ (by simp)).trans hlit) haSlot
+    ((preserve _ (by simp)).trans htarget) htag
+
+/-- Errors restore the saved frame from the post-copy byte memory. The
+returned word view is exactly that of a four-byte status store. -/
+theorem byteJumpiExit_halt (mem : ThumbByteLoop.Memory) (base height len next : BitVec 32)
+    (scratch bitmap : Nat) (cpu : ThumbStop.State) (sp frame succLiteral haltLiteral halt : BitVec 32)
+    (readable : BitVec 32 → Bool) (saved : ThumbReturn.Saved) (savedLR old : BitVec 32)
+    (hn : (byteJumpiStack mem base height scratch bitmap len next).1.1 ≠ 0)
+    (hsp : ThumbReturn.aligned sp)
+    (hpop : ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView mem readable haltLiteral = some halt) (htag : halt.getLsbD 0 = true)
+    (hwrite : ThumbMemory.wordView mem readable (frame + 80) = some old)
+    (hread : readable (frame + 80) = true)
+    (ha : ThumbReturn.aligned (frame + 80) ∧ ThumbReturn.aligned (sp + 8))
+    (hs : ThumbReturn.stackMatch (ThumbMemory.wordView mem readable) (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List (BitVec 32)), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true)
+    (hsep : ∀ addr ∈ [sp + 4, haltLiteral, frame + 80], OutsidePopScratch scratch addr)
+    (hssep : ∀ i ∈ ([4, 8, 12, 16, 20] : List (BitVec 32)), OutsidePopScratch scratch (sp + 8 + i)) :
+    let status := (byteJumpiStack mem base height scratch bitmap len next).1.1
+    byteJumpiExit mem base height len next scratch bitmap cpu sp frame succLiteral haltLiteral readable =
+      some (.halt {
+        status := status
+        pc := saved.lr &&& 0xfffffffe
+        sp := sp + 8 + 24
+        r4 := saved.r4
+        r5 := saved.r5
+        r6 := saved.r6
+        r7 := saved.r7
+        memory := ThumbMemory.wordView
+          (ThumbMemory.storeWord (ThumbPop.pop2 mem base height scratch).mem (frame + 80).toNat status)
+          readable }) := by
+  let after := (ThumbPop.pop2 mem base height scratch).mem
+  have preserve (addr : BitVec 32) (h : OutsidePopScratch scratch addr) :
+      ThumbMemory.wordView after readable addr = ThumbMemory.wordView mem readable addr :=
+    pop2_word_preserved mem base height scratch readable addr h
+  have hs' : ThumbReturn.stackMatch (ThumbMemory.wordView after readable) (sp + 8) saved := by
+    unfold ThumbReturn.stackMatch at hs ⊢
+    rwa [preserve _ (hssep 4 (by simp)), preserve _ (hssep 8 (by simp)), preserve _ (hssep 12 (by simp)),
+      preserve _ (hssep 16 (by simp)), preserve _ (hssep 20 (by simp))]
+  unfold byteJumpiExit
+  dsimp only
+  rw [ThumbMemory.wordView_storeWord _ _ _ _ ha.1 hread]
+  exact finishJumpi_halt _ cpu sp frame succLiteral haltLiteral halt _ saved savedLR old hn hsp
+    ((preserve _ (hsep _ (by simp))).trans hpop) ((preserve _ (hsep _ (by simp))).trans hlit) htag
+    ((preserve _ (hsep _ (by simp))).trans hwrite) ha hs' hne hreturn
 
 end PicoEvm.ThumbJump

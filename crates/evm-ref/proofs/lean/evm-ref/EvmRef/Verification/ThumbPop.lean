@@ -125,4 +125,19 @@ theorem pop2_singleton (mem : Memory) (base : Word) (scratch : Nat) :
   change popWord (copy mem scratch base.toNat 32) base 0 (scratch + 32) = _
   rfl
 
+/-- The pop copies only write their destination slots, including on underflow. -/
+theorem pop2_outside (mem : Memory) (base height : Word) (scratch i : Nat)
+    (hout : i < scratch ∨ scratch + 64 ≤ i) : (pop2 mem base height scratch).mem i = mem i := by
+  have one (m : Memory) (h : Word) (dst : Nat) (hd : i < dst ∨ dst + 32 ≤ i) :
+      (popWord m base h dst).mem i = m i := by
+    unfold popWord
+    split
+    · rfl
+    · exact ThumbByteLoop.copy_outside m dst _ 32 i hd
+  unfold pop2
+  dsimp only
+  split
+  · rw [one _ _ _ (by omega), one _ _ _ (by omega)]
+  · exact one _ _ _ (by omega)
+
 end PicoEvm.ThumbPop

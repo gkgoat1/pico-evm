@@ -56,7 +56,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbPop.pop2_success PicoEvm.ThumbPop.pop2_empty PicoEvm.ThumbPop.pop2_singleton \
     PicoEvm.ThumbJump.byteJumpiStack_agrees PicoEvm.ThumbJump.byteJumpiStack_underflow \
     PicoEvm.ThumbReturn.doneTail_halt_returns \
-    PicoEvm.ThumbJump.finishJumpi_resume PicoEvm.ThumbJump.finishJumpi_halt
+    PicoEvm.ThumbJump.finishJumpi_resume PicoEvm.ThumbJump.finishJumpi_halt \
+    PicoEvm.ThumbPop.pop2_outside PicoEvm.ThumbJump.pop2_word_preserved \
+    PicoEvm.ThumbJump.byteJumpiExit_resume PicoEvm.ThumbJump.byteJumpiExit_halt
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
