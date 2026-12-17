@@ -293,6 +293,82 @@ theorem byteJumpiWithPopReloads_eq (mem : ThumbByteLoop.Memory) (readable : BitV
   · rw [ite_eq_right hp, ite_eq_right hp]
     rfl
 
+/-- Ordered frame-backed byte-mode body. Short-stack and fall-through paths
+never invoke destination validation. The jump-map pointer is assumed null. -/
+def byteJumpiOrdered (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) := do
+  let popped ← ThumbPop.pop2FromFrame mem readable frame
+  if popped.status = 0 then
+    let scratch ← ThumbMemory.wordView popped.mem readable (frame + 48)
+    if iszero popped.mem (scratch + 32).toNat 32 == 0 then
+      let result ← takeJumpFromFrame popped.mem readable frame scratch next
+      some (result.1, {popped with mem := result.2})
+    else some ((0, next), popped)
+  else some ((popped.status, next), popped)
+
+/-- Ordered validation sees the same length and bitmap as the resolved-body
+projection when the operand, height, and target writes leave those words intact. -/
+theorem byteJumpiOrdered_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) (f : JumpiFrame) (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 224 < 2^32)
+    (hTargetAlign : ThumbReturn.aligned (f.scratch + 224)) (hTargetRead : readable (f.scratch + 224) = true)
+    (hTargetSep : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ f.scratch + 224)
+    (layout : JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat f.bitmap.toNat f.len)
+    (hsep : ∀ addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat) :
+    byteJumpiOrdered mem readable frame next =
+      some (byteJumpiStackWrites mem f.base f.height (frame + 36).toNat f.scratch.toNat
+        f.bitmap.toNat f.len next) := by
+  have h32 : f.scratch.toNat + 32 < 2^32 := by omega
+  have hpopSep : ∀ addr ∈ [frame + 28, frame + 36, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat := by
+    intro addr hm
+    apply hsep
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+    rcases hm with h | h | h <;> simp [h]
+  rw [← byteJumpiWithPopReloads_eq mem readable frame next f hf ha hr h32 layout hpopSep]
+  obtain ⟨hl, hb, hh, hm, hs⟩ := hf
+  have hpop := ThumbPop.pop2FromFrame_eq mem readable frame f.base f.height f.scratch hh (fun _ => hb)
+    hs ha hr h32 (fun addr h => by have := hpopSep addr h; omega)
+  unfold byteJumpiOrdered byteJumpiWithPopReloads
+  rw [hpop]
+  let p := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+  have keep (addr value : BitVec 32) (hread : ThumbMemory.wordView mem readable addr = some value)
+      (hmem : addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48])
+      (hne : addr ≠ frame + 36) : ThumbMemory.wordView p.mem readable addr = some value := by
+    have hAlign : ThumbReturn.aligned addr := by
+      by_contra hn
+      unfold ThumbMemory.wordView at hread
+      rw [ite_eq_right (fun h => hn h.1)] at hread
+      contradiction
+    have hDiff : addr.toNat ≠ (frame + 36).toNat := fun h => hne (BitVec.eq_of_toNat_eq h)
+    change addr.toNat % 4 = 0 at hAlign
+    have h36 : (frame + 36).toNat % 4 = 0 := ha
+    exact (ThumbPop.pop2Store_preserves_word mem f.base f.height (frame + 36).toNat f.scratch.toNat
+      readable addr layout.first layout.second (hsep addr hmem) (by omega)).trans hread
+  have hScratch := keep _ _ hs (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide)
+  have hLen := keep _ _ hl (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide)
+  have hBitmap := keep _ _ hm (by simp) (by rw [ne_eq, BitVec.add_right_inj]; decide)
+  change (if p.status = 0 then _ else _) = (if p.status = 0 then _ else _)
+  by_cases hp : p.status = 0
+  · rw [ite_eq_left hp, ite_eq_left hp, hScratch]
+    simp only [Bind.bind, Option.bind]
+    unfold byteJumpiSaveTarget
+    dsimp only
+    split
+    · rw [takeJumpFromFrame_eq p.mem readable frame f.scratch next f.len f.bitmap
+        hScratch hLen hBitmap hTargetAlign hTargetRead hTargetSep hfit]
+      cases fitU32 p.mem f.scratch.toNat with
+      | mk fits target =>
+        cases fits
+        · rfl
+        · simp only [ThumbMemory.load_store_same]
+          rfl
+    · rfl
+  · rw [ite_eq_right hp, ite_eq_right hp]
+    rfl
+
 /-- Run the JUMPI projection from a snapshot read out of the byte memory. -/
 def byteJumpiFromFrame (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
     (frame next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) := do

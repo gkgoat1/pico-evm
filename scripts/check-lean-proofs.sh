@@ -70,9 +70,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbPop.pop2FromFrame_eq PicoEvm.ThumbPop.pop2Store_preserves_word \
     PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq \
     PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
-    PicoEvm.ThumbJump.takeJumpFromFrame_eq \
-    PicoEvm.ThumbJump.isDestFromFrame_eq PicoEvm.ThumbJump.isDestFromFrame_oob \
-    PicoEvm.ThumbJump.takeJumpFromFrame_eq
+    PicoEvm.ThumbJump.takeJumpFromFrame_eq PicoEvm.ThumbJump.byteJumpiOrdered_eq
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

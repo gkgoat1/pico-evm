@@ -43,9 +43,10 @@ previous branch result under the stated separation conditions and retains both s
 The continuation and halt rules now read that final memory. The halt rule adds the status store without
 losing the body writes. The `pop2` model now reloads the frame fields in order and agrees with the
 height-store model when the first copy preserves those fields. The JUMPI body uses those ordered pops and
-reloads the scratch pointer on success. A separate jump-validation proof now loads the length before bounds
-checking, loads the bitmap pointer only for in-bounds targets, and reloads the saved target on success.
-Composing these reads with the handler, the helper ABI, and threaded jumps remain open.
+reloads the scratch pointer on success. The ordered byte-mode body now also reads the length before the
+bounds check, reads the bitmap pointer only for in-bounds targets, and reloads the saved target on success.
+Under the layout premises it agrees with the resolved-input body, including memory writes. Helper stack
+traffic, the jump-map read, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
