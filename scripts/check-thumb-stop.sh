@@ -63,6 +63,8 @@ bhsevm_implicit_stop'
 check_block 'evm_implicit_stop:' 'evm_halt:' 'movsr0,#0'
 check_block 'evm_halt:' '' 'strr0,[r4,#80]
 EPI'
+check_block '.macro PRO' '.endm' 'push{r4-r7,lr}
+subsp,#4'
 check_block '.macro EPI' '.endm' 'addsp,#4
 pop{r4-r7,pc}'
 

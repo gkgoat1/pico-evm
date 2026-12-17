@@ -29,6 +29,41 @@ def stackMatch (mem : Memory) (sp : Word) (saved : Saved) : Prop :=
   mem (sp + 12) = some saved.r6 ∧ mem (sp + 16) = some saved.r7 ∧
   mem (sp + 20) = some saved.lr
 
+/-- `PRO` saves the five registers in architectural register order, then
+reserves one padding word without writing it. Stores assume writable memory. -/
+def prologue (sp : Word) (mem : Memory) (saved : Saved) : Word × Memory :=
+  let padded := sp - 24
+  let mem := writeWord mem (padded + 4) saved.r4
+  let mem := writeWord mem (padded + 8) saved.r5
+  let mem := writeWord mem (padded + 12) saved.r6
+  let mem := writeWord mem (padded + 16) saved.r7
+  let mem := writeWord mem (padded + 20) saved.lr
+  (padded, mem)
+
+/-- Relate the projected addresses to the actual pre-decrement by 20 for
+`PUSH`, followed by the four-byte SP subtraction. -/
+theorem prologue_addresses (sp i : Word) :
+    sp - 20 - 4 = sp - 24 ∧ (sp - 24) + (4 + i) = (sp - 20) + i := by
+  have he : sp - 20 - 4 = sp - 24 := by rw [BitVec.sub_sub]; rfl
+  refine ⟨he, ?_⟩
+  rw [← he, ← BitVec.add_assoc, BitVec.sub_add_cancel]
+
+/-- The prologue establishes the saved-slot relation and only writes those
+five slots. The padding word remains untouched. -/
+theorem prologue_correct (sp : Word) (mem : Memory) (saved : Saved) :
+    let p := prologue sp mem saved
+    p.1 = sp - 24 ∧ stackMatch p.2 p.1 saved ∧
+      (∀ addr, (∀ i ∈ ([4, 8, 12, 16, 20] : List Word), addr ≠ p.1 + i) →
+        p.2 addr = mem addr) := by
+  dsimp only [prologue]
+  refine ⟨rfl, ?_, ?_⟩
+  · simp (disch := decide) only [stackMatch, writeWord, BitVec.add_right_inj, ite_eq_left,
+      ite_eq_right, true_and]
+  · intro addr hn
+    simp only [writeWord, ite_eq_right (hn 4 (by simp)), ite_eq_right (hn 8 (by simp)),
+      ite_eq_right (hn 12 (by simp)), ite_eq_right (hn 16 (by simp)),
+      ite_eq_right (hn 20 (by simp))]
+
 structure Returned where
   status : Word
   pc : Word
@@ -97,6 +132,33 @@ theorem haltReturn_correct (cpu : ThumbStop.State) (frame sp : Word) (mem : Memo
     show (4 + 20 : Word) = 24 by decide, writeWord,
     ite_eq_right n0, ite_eq_right n1, ite_eq_right n2, ite_eq_right n3,
     ite_eq_right n4, h4, h5, h6, h7, hlr, hthumb, ite_eq_left]
+
+/-- The halt path restores the caller's registers and stack pointer when
+intervening work preserves `PRO`'s saved words. The status write must not
+alias the save area. -/
+theorem prologue_halt_restores (cpu : ThumbStop.State) (frame sp : Word)
+    (before after : Memory) (saved : Saved) (old : Word)
+    (hpreserve : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word),
+      after ((prologue sp before saved).1 + i) = (prologue sp before saved).2 ((prologue sp before saved).1 + i))
+    (hwrite : after (frame + 80) = some old)
+    (ha : aligned (frame + 80) ∧ aligned (prologue sp before saved).1)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word), (prologue sp before saved).1 + i ≠ frame + 80)
+    (hthumb : saved.lr.getLsbD 0 = true) :
+    haltReturn cpu frame (prologue sp before saved).1 after = some {
+      status := cpu.r0
+      pc := saved.lr &&& 0xfffffffe
+      sp := sp
+      r4 := saved.r4
+      r5 := saved.r5
+      r6 := saved.r6
+      r7 := saved.r7
+      memory := writeWord after (frame + 80) cpu.r0 } := by
+  obtain ⟨hsp, hs, _⟩ := prologue_correct sp before saved
+  have hs' : stackMatch after (prologue sp before saved).1 saved := by
+    unfold stackMatch at hs ⊢
+    rwa [hpreserve 4 (by simp), hpreserve 8 (by simp), hpreserve 12 (by simp),
+      hpreserve 16 (by simp), hpreserve 20 (by simp)]
+  rw [haltReturn_correct _ _ _ _ saved old hwrite ha hs' hne hthumb, hsp, BitVec.sub_add_cancel]
 
 /-- Taken path of the byte-mode `LDR; CMP; BHS` at `evm_loop`, followed
 by `evm_implicit_stop` and `evm_halt`. Only the return state is observable

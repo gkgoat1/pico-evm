@@ -34,7 +34,9 @@ The byte-mode PUSH1 proof composes the clear, byte store, and copy bodies to wri
 With non-wrapping addresses and scratch disjoint from the live and appended slots, the modeled shift and add
 select the next slot, all old words survive, and the incremented height matches Rust. Frame loads,
 instruction-level control flow, and the helper ABI remain open. From the projected truncated PUSH1 status,
-`DONE` and `evm_halt` compose to return status 2 and restore the caller registers. At capacity, firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
+`DONE` and `evm_halt` compose to return status 2 and restore the caller registers. The `PRO` proof
+establishes the saved slots used by `evm_halt`; intervening code must preserve them. At capacity,
+firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 
