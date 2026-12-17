@@ -2,7 +2,7 @@ module
 
 public import EvmRef.Assumptions.EvmModel
 public import EvmRef.Extraction
-public import EvmRef.Verification.ThumbReturn
+public import EvmRef.Verification.ThumbDispatch
 
 @[expose] public section
 open Aeneas CoreModels
@@ -158,5 +158,77 @@ theorem stop_returns (m : Machine) (hrun : m.status = .Running)
   refine ⟨?_, reference_stop m hrun hpc hop⟩
   rw [ThumbStop.stopHandler_correct s mem poolOffset halt hpool halign]
   exact ThumbReturn.haltReturn_correct _ frame sp mem saved old hwrite ha hs hne hthumb
+
+/-- Byte-mode STOP from the dispatch tail through ABI return. The theorem
+starts after fetch/trace. The literal pools, table entry, and saved registers
+are supplied by the caller; their establishment at interpreter entry is not
+part of the claim. The frame records the original bytecode PC at offset 84. -/
+theorem dispatch_stop_returns (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 0#u8)
+    (s : ThumbDispatch.DispatchState) (dOff sOff : BitVec 8)
+    (table entry halt sp : BitVec 32) (saved : ThumbReturn.Saved)
+    (oldPC oldStatus : BitVec 32)
+    (hpcMatch : s.bytePC.toNat = m.pc.val) (hfetched : s.cpu.r0 = 0)
+    (hslot : ThumbReturn.aligned (s.frame + 84))
+    (hw : s.mem (s.frame + 84) = some oldPC)
+    (hdPool : s.mem (((s.cpu.pc + 6 + 4) &&& 0xfffffffc) +
+      (dOff.zeroExtend 32 <<< 2)) = some table)
+    (hdSep : ((s.cpu.pc + 6 + 4) &&& 0xfffffffc) +
+      (dOff.zeroExtend 32 <<< 2) ≠ s.frame + 84)
+    (hentry : s.mem table = some entry) (htableSep : table ≠ s.frame + 84)
+    (htableAlign : ThumbReturn.aligned table) (htag : entry.getLsbD 0 = true)
+    (hsPool : s.mem ((((entry &&& 0xfffffffe) + 2 + 4) &&& 0xfffffffc) +
+      (sOff.zeroExtend 32 <<< 2)) = some (halt ||| 1))
+    (hsSep : (((entry &&& 0xfffffffe) + 2 + 4) &&& 0xfffffffc) +
+      (sOff.zeroExtend 32 <<< 2) ≠ s.frame + 84)
+    (hhalt : halt.getLsbD 0 = false)
+    (hstatus : s.mem (s.frame + 80) = some oldStatus)
+    (ha : ThumbReturn.aligned (s.frame + 80) ∧ ThumbReturn.aligned sp)
+    (hstack : ThumbReturn.stackMatch s.mem sp saved)
+    (hstackSep : ∀ offset ∈ ([4, 8, 12, 16, 20] : List (BitVec 32)),
+      sp + offset ≠ s.frame + 84 ∧ sp + offset ≠ s.frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true) :
+    ∃ ret,
+      (do
+        let dispatched ← ThumbDispatch.dispatchTail dOff s
+        let stopped ← ThumbStop.stopHandler dispatched.mem sOff dispatched.cpu
+        ThumbReturn.haltReturn stopped s.frame sp dispatched.mem) = some ret ∧
+      ret.status = 0 ∧ ret.pc = saved.lr &&& 0xfffffffe ∧ ret.sp = sp + 24 ∧
+      ret.r4 = saved.r4 ∧ ret.r5 = saved.r5 ∧ ret.r6 = saved.r6 ∧ ret.r7 = saved.r7 ∧
+      ret.memory (s.frame + 80) = some 0 ∧
+      (ret.memory (s.frame + 84)).map BitVec.toNat = some m.pc.val ∧
+      evm_ref.step m = ok (.Stop, { m with status := .Stop }) := by
+  obtain ⟨d, hd, hdPC, _, hframe, hmem⟩ :=
+    ThumbDispatch.dispatchTail_correct s dOff table entry oldPC hslot hw hdPool hdSep
+      (by simpa [hfetched] using hentry) (by simpa [hfetched] using htableSep)
+      (by simpa [hfetched] using htableAlign) htag
+  have hfwd : s.frame + (80 : BitVec 32) ≠ s.frame + 84 := by
+    intro heq
+    have he := congrArg (· - s.frame) heq
+    simp at he
+  have hpool' : d.mem (((d.cpu.pc + 2 + 4) &&& 0xfffffffc) +
+      (sOff.zeroExtend 32 <<< 2)) = some (halt ||| 1) := by
+    rw [hdPC]
+    erw [hmem _ hsSep]
+    exact hsPool
+  have hs' : ThumbReturn.stackMatch d.mem sp saved := by
+    unfold ThumbReturn.stackMatch at hstack ⊢
+    rwa [hmem _ (hstackSep 4 (by simp)).1, hmem _ (hstackSep 8 (by simp)).1,
+      hmem _ (hstackSep 12 (by simp)).1, hmem _ (hstackSep 16 (by simp)).1,
+      hmem _ (hstackSep 20 (by simp)).1]
+  obtain ⟨hthumb, href⟩ := stop_returns m hrun hpc hop d.cpu sOff halt s.frame sp
+    d.mem saved oldStatus hpool' hhalt (by rw [hmem _ hfwd, hstatus]) ha hs'
+    (fun i hi => (hstackSep i hi).2) hreturn
+  rw [hd]
+  change ∃ ret, ((ThumbStop.stopHandler d.mem sOff d.cpu).bind fun t =>
+    ThumbReturn.haltReturn t s.frame sp d.mem) = some ret ∧ _
+  rw [hthumb]
+  refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, ?_, href⟩
+  · simp [ThumbReturn.writeWord]
+  · change (ThumbReturn.writeWord d.mem (s.frame + 80) 0 (s.frame + 84)).map
+      BitVec.toNat = some m.pc.val
+    unfold ThumbReturn.writeWord
+    erw [ite_eq_right (Ne.symm hfwd), hframe]
+    exact congrArg some hpcMatch
 
 end PicoEvm.StopRefinement

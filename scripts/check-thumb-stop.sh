@@ -61,3 +61,38 @@ check_block 'evm_halt:' '' 'strr0,[r4,#80]
 EPI'
 check_block '.macro EPI' '.endm' 'addsp,#4
 pop{r4-r7,pc}'
+
+# The local label 1 is reused elsewhere; scope it to evm_loop.
+dispatch=$(awk '
+    /^evm_loop:$/ { loop_seen++; in_loop = 1; next }
+    in_loop && /^1:$/ { tail_seen++; in_tail = 1; next }
+    in_tail && /^[[:space:]]*\.ltorg[[:space:]]*$/ { in_tail = 0; in_loop = 0; end_seen++ }
+    in_tail { sub(/@.*/, ""); gsub(/[[:space:]]/, ""); if (length($0)) print }
+    END { if (loop_seen != 1 || tail_seen != 1 || end_seen != 1) exit 1 }
+' crates/evm-fw/asm/evm.S)
+expected_dispatch='strr7,[r4,#84]
+addsr7,#1
+lslsr1,r0,#2
+ldrr0,=evm_op_table
+ldrr0,[r0,r1]
+bxr0'
+if [ "$dispatch" != "$expected_dispatch" ]; then
+    echo 'Byte dispatch tail differs from the proved mnemonic sequence.' >&2
+    exit 1
+fi
+
+awk '
+    /^evm_op_table:$/ { tables++; active = 1; next }
+    active && /^[[:space:]]*\.word[[:space:]]+/ {
+        sub(/@.*/, ""); gsub(/[[:space:]]/, ""); entry[n++] = $0; next
+    }
+    active && /^[[:space:]]*($|@)/ { next }
+    active { active = 0 }
+    END {
+        if (tables != 1 || n != 256 || entry[0] != ".wordop_stop+1" ||
+            entry[91] != ".wordop_jumpdest+1" || entry[254] != ".wordop_invalid+1") {
+            print "The checked opcode table entries changed." > "/dev/stderr"
+            exit 1
+        }
+    }
+' crates/evm-fw/asm/evm.S
