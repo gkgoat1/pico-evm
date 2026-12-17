@@ -76,10 +76,10 @@ instruction-level control flow, and the helper ABI remain open. From the project
 `DONE` and `evm_halt` compose to return status 2 and restore the caller registers. The `PRO` proof
 establishes the saved slots used by `evm_halt`; intervening code must preserve them. At capacity,
 firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
-For a supplied list of valid RV32 XOR words, each party can replay its final register file from
-its own initial register bytes and the public instructions. The execution consumes no triples.
-The proof composes the extracted steps; it does not cover the guest fetch loop, transport,
-memory traffic, or secret control flow.
+The extracted RV32 runner fetches and executes bounded XOR-only programs from PC zero, including
+the empty program and the exact 10,000-word limit. It returns the triple slice unchanged. Each party
+can replay its final register file from its own initial register bytes and the public instructions.
+This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 

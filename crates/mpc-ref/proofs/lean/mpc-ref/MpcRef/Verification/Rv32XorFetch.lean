@@ -147,4 +147,29 @@ theorem run_xor_eq (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
     rv32.RvGuest.run g program ts = runSupplied g ts program.val := by
   exact run_loop_xor_suffix program g ts 0#usize 0 hcap (Nat.zero_le _) hp rfl valid
 
+private theorem advancePC_val (pc : U32) (n : Nat) (hfit : pc.val + 4 * n < 2^32) :
+    (advancePC pc n).val = pc.val + 4 * n := by
+  induction n generalizing pc with
+  | zero => simp [advancePC]
+  | succ n ih =>
+    have hadd : (pc.wrapping_add 4#u32).val = pc.val + 4 := by
+      rw [U32.wrapping_add_val_eq, UScalar.size_def]
+      change (pc.val + 4) % 2^32 = _
+      exact Nat.mod_eq_of_lt (by omega)
+    rw [advancePC, ih _ (by rw [hadd]; omega), hadd]
+    omega
+
+/-- The extracted guest fetches a bounded XOR-only program from PC zero.
+Each party's final register file is reproduced by replaying the public
+words on its initial register file. The triple slice is returned intact. -/
+theorem run_xor_views (program : Slice U32) (g : rv32.RvGuest) (ts : Slice Triple)
+    (hcap : program.val.length ≤ 10000) (hp : g.pc.val = 0)
+    (valid : ∀ inst ∈ program.val, IsXor inst) :
+    ∃ after, rv32.RvGuest.run g program ts = ok (.Ok (), after, ts) ∧
+      after.pc.val = 4 * program.val.length ∧
+      ∀ server, laneRegisters server after = simulateXorSequence program.val (laneRegisters server g) := by
+  obtain ⟨after, hrun, hpc, hview⟩ := run_supplied_xor_views program.val g ts valid
+  refine ⟨after, (run_xor_eq program g ts hcap hp valid).trans hrun, ?_, hview⟩
+  rw [hpc, advancePC_val _ _ (by omega), hp, Nat.zero_add]
+
 end MpcRef.Rv32Xor
