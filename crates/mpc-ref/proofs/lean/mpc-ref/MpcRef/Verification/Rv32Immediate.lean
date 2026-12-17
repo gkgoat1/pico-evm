@@ -123,4 +123,59 @@ theorem step_logic_encoded (op : Logic) (g : rv32.RvGuest) (inst : U32) (ts : Sl
   exact ⟨zero, hd, hs, out, hdev, hserver,
     Rv32Xor.step_write_no_triples g inst ts zero out hz (decode_logic op before inst _ h out he)⟩
 
+open Rv32Xor (lane laneRegisters LaneRegisters zeroLane regField readField)
+
+/-- Replay one immediate-logic instruction using only one party's register bytes. -/
+def simulateLogicLane (op : Logic) (server : Bool) (inst : U32) (input : LaneRegisters) : LaneRegisters :=
+  let before := input.set 0 zeroLane
+  let src := RegisterLogic.lowWord (before[(regField inst 15).val]?.getD zeroLane)
+  let value := if server then op.serverWord src (immediate inst) else op.deviceWord src (immediate inst)
+  let out := Array.make 32#usize (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes value)
+    (by simp [ShareEncoding.lowBytes, BitVec.toBEBytes_length])
+  let rd := (regField inst 7).val
+  if rd = 0 then before else before.set rd out
+
+/-- Replay agrees with the full register file of either party after writeback. -/
+theorem simulate_logic_lane (op : Logic) (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (h : IsLogic op inst) :
+    ∃ after, rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      after.pc = g.pc.wrapping_add 4#u32 ∧
+      ∀ server, laneRegisters server after = simulateLogicLane op server inst (laneRegisters server g) := by
+  obtain ⟨zero, hd, hs, out, hOutD, hOutS, hstep⟩ := step_logic_encoded op g inst ts h
+  let before := {g with regs := g.regs.set 0#usize zero}
+  let rd := regField inst 7
+  let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+  refine ⟨{g with regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, hstep, rfl, ?_⟩
+  intro server
+  have hz : lane server zero = zeroLane := by
+    apply Aeneas.Std.Array.ext
+    cases server <;> simp [lane, zeroLane, hd, hs]
+  have hBefore : (laneRegisters server g).set 0 zeroLane = laneRegisters server before := by
+    simp [laneRegisters, before, List.map_set, hz]
+  have hi : (regField inst 15).val < before.regs.val.length := by
+    simpa using Rv32Xor.regField_lt inst 15
+  have hRead : (laneRegisters server before)[(regField inst 15).val]?.getD zeroLane =
+      lane server (readField before inst 15) := by
+    simp only [laneRegisters, List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some,
+      Option.getD_some, readField]
+  let src := RegisterLogic.lowWord (lane server (readField before inst 15))
+  let value := if server then op.serverWord src (immediate inst) else op.deviceWord src (immediate inst)
+  have hOut : Array.make 32#usize (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes value)
+      (by simp [ShareEncoding.lowBytes, BitVec.toBEBytes_length]) = lane server out := by
+    apply Aeneas.Std.Array.ext
+    rw [Array.make_val]
+    cases server
+    · exact hOutD.symm
+    · exact hOutS.symm
+  unfold simulateLogicLane
+  simp only [hBefore, hRead]
+  rw [hOut]
+  by_cases hr : rd.val = 0
+  · have he : rd = 0#usize := UScalar.eq_of_val_eq hr
+    simp [laneRegisters, regs, rd, he, before, List.map_set, hz]
+  · have he : rd ≠ 0#usize := fun he => hr (congrArg UScalar.val he)
+    simp only [hr, ite_false, laneRegisters, regs, rd, he, Array.set_val_eq, List.map_set, hz]
+    rw [List.set_comm _ _ (show (regField inst 7).val ≠ (0#usize).val from hr)]
+    simp [before, List.map_set, hz]
+
 end MpcRef.Rv32Immediate
