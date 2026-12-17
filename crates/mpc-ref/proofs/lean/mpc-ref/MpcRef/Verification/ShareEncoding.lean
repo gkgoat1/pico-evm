@@ -9,6 +9,11 @@ open RustM
 
 namespace MpcRef.ShareEncoding
 
+private theorem u32_bv_injective : Function.Injective (fun x : U32 => x.bv) := by
+  intro a b h
+  cases a; cases b
+  exact congrArg UScalar.mk h
+
 /-- The four low bytes are the big-endian encoding of a 32-bit word. -/
 def lowBytes (v : U32) : List U8 := v.bv.toBEBytes.map UScalar.mk
 
@@ -71,10 +76,7 @@ theorem from_u32_shares_open (d s : U32) :
       rw [BitVec.toNat_cast, List.reverse_reverse,
         BitVec.fromLEBytes_toLEBytes (show 32 % 8 = 0 by decide), BitVec.toNat_cast]
     have hbv := BitVec.eq_of_toNat_eq he
-    exact (show Function.Injective (fun x : U32 => x.bv) from by
-      intro a b hab
-      cases a; cases b
-      exact congrArg UScalar.mk hab) hbv
+    exact u32_bv_injective hbv
   rw [hdecode _ _ hd, hdecode _ _ hs]
 
 /-- The extracted register XOR reconstructs the XOR of the opened inputs. -/
@@ -90,9 +92,62 @@ theorem xor_regs_open (a b : mpc_ref.Share) :
     clear_u32_correct a, clear_u32_correct b, (xor_regs_local a b).trans he, ?_⟩
   rw [ho]
   congr 1
-  apply (show Function.Injective (fun x : U32 => x.bv) from by
-    intro x y h; cases x; cases y; exact congrArg UScalar.mk h)
+  apply u32_bv_injective
   simp only [UScalar.bv_xor]
   ac_rfl
+
+open RegisterLogic in
+/-- XORI masks only one party's word with the public immediate. -/
+theorem xor_imm_open (s : mpc_ref.Share) (imm : U32) :
+    ∃ (out : mpc_ref.Share) (x : U32), mpc_ref.rv32.clear_u32 s = ok x ∧
+      mpc_ref.rv32.xor_imm s imm = ok out ∧ mpc_ref.rv32.clear_u32 out = ok (x ^^^ imm) := by
+  let d := lowWord s.device
+  let v := lowWord s.server
+  obtain ⟨out, he, ho⟩ := from_u32_shares_open (d ^^^ imm) v
+  refine ⟨out, d ^^^ v, clear_u32_correct s, ?_, ?_⟩
+  · simpa [mpc_ref.rv32.xor_imm, low32_pair_correct, lift, d, v] using he
+  · rw [ho]
+    congr 1
+    apply u32_bv_injective
+    simp only [UScalar.bv_xor]
+    ac_rfl
+
+open RegisterLogic in
+/-- ANDI distributes over the two XOR shares. -/
+theorem and_imm_open (s : mpc_ref.Share) (imm : U32) :
+    ∃ (out : mpc_ref.Share) (x : U32), mpc_ref.rv32.clear_u32 s = ok x ∧
+      mpc_ref.rv32.and_imm s imm = ok out ∧ mpc_ref.rv32.clear_u32 out = ok (x &&& imm) := by
+  let d := lowWord s.device
+  let v := lowWord s.server
+  obtain ⟨out, he, ho⟩ := from_u32_shares_open (d &&& imm) (v &&& imm)
+  refine ⟨out, d ^^^ v, clear_u32_correct s, ?_, ?_⟩
+  · simpa [mpc_ref.rv32.and_imm, low32_pair_correct, lift, d, v] using he
+  · rw [ho]
+    congr 1
+    apply u32_bv_injective
+    simp only [UScalar.bv_xor, UScalar.bv_and]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i _
+    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and]
+    cases d.bv.getLsbD i <;> cases v.bv.getLsbD i <;> cases imm.bv.getLsbD i <;> decide
+
+open RegisterLogic in
+/-- ORI reconstructs `x OR imm` using the public-mask identity. -/
+theorem or_imm_open (s : mpc_ref.Share) (imm : U32) :
+    ∃ (out : mpc_ref.Share) (x : U32), mpc_ref.rv32.clear_u32 s = ok x ∧
+      mpc_ref.rv32.or_imm s imm = ok out ∧ mpc_ref.rv32.clear_u32 out = ok (x ||| imm) := by
+  let d := lowWord s.device
+  let v := lowWord s.server
+  obtain ⟨out, he, ho⟩ := from_u32_shares_open (d ^^^ imm ^^^ (d &&& imm)) (v ^^^ (v &&& imm))
+  refine ⟨out, d ^^^ v, clear_u32_correct s, ?_, ?_⟩
+  · simpa [mpc_ref.rv32.or_imm, low32_pair_correct, lift, d, v] using he
+  · rw [ho]
+    congr 1
+    apply u32_bv_injective
+    simp only [UScalar.bv_xor, UScalar.bv_and, UScalar.bv_or]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i _
+    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, BitVec.getLsbD_or]
+    cases d.bv.getLsbD i <;> cases v.bv.getLsbD i <;> cases imm.bv.getLsbD i <;> decide
 
 end MpcRef.ShareEncoding

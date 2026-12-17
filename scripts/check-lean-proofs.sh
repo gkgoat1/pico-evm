@@ -37,4 +37,5 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
     MpcRef.BitwiseCircuit.Expr.shared_correct MpcRef.ShareEncoding.from_u32_shares_correct \
-    MpcRef.ShareEncoding.from_u32_shares_open MpcRef.ShareEncoding.xor_regs_open
+    MpcRef.ShareEncoding.from_u32_shares_open MpcRef.ShareEncoding.xor_regs_open \
+    MpcRef.ShareEncoding.xor_imm_open MpcRef.ShareEncoding.and_imm_open MpcRef.ShareEncoding.or_imm_open
