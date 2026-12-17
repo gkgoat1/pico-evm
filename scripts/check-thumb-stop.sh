@@ -166,6 +166,22 @@ b1b
 2:
 EPI' crates/evm-fw/asm/arith.S
 
+check_block 'FN evm_memcpy' 'FN evm_ripple' 'PRO
+movr4,r0
+movr5,r1
+movr6,r2
+1:
+cmpr6,#0
+beq2f
+ldrbr0,[r5]
+strbr0,[r4]
+addsr4,#1
+addsr5,#1
+subsr6,#1
+b1b
+2:
+EPI' crates/evm-fw/asm/arith.S
+
 check_block '.macro DONE' '.endm' 'cmpr0,#0
 bne9f
 addsp,#4

@@ -6,4 +6,5 @@ import EvmRef.Verification.Guillotine
 import EvmRef.Verification.JumpScan
 import EvmRef.Verification.ThumbDispatch
 import EvmRef.Verification.ThumbPush
+import EvmRef.Verification.ThumbByteLoop
 import EvmRef.Verification.AddReference
