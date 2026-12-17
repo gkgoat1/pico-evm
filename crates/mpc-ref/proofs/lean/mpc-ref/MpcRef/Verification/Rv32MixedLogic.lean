@@ -99,6 +99,67 @@ def Op.Matches (op : Op) (word : U32) : Prop :=
   | .localLogic logic => logic.Matches word
   | .regAnd => Rv32And.IsAnd word
 
+private instance (word : U32) : Decidable (Rv32And.IsAnd word) := by
+  unfold Rv32And.IsAnd
+  infer_instance
+
+/-- Classify public instruction bits, never the share-dependent AND path. -/
+def classify (word : U32) : Option Op :=
+  if Rv32And.IsAnd word then some .regAnd
+  else (Rv32LocalLogic.classify word).map Op.localLogic
+
+private theorem not_and_of_local (word : U32) (logic : Rv32LocalLogic.Op)
+    (hl : logic.Matches word) (ha : Rv32And.IsAnd word) : False := by
+  cases logic with
+  | xor => have h := hl.2.1.symm.trans ha.2.1; contradiction
+  | immediate op => have h := hl.1.symm.trans ha.1; contradiction
+
+theorem classify_eq_some (word : U32) (op : Op) : classify word = some op ↔ op.Matches word := by
+  unfold classify
+  cases op with
+  | regAnd =>
+    by_cases h : Rv32And.IsAnd word
+    · simp [h, Op.Matches]
+    · cases Rv32LocalLogic.classify word <;> simp [h, Op.Matches]
+  | localLogic logic =>
+    by_cases h : Rv32And.IsAnd word
+    · simp [h, Op.Matches, show ¬logic.Matches word from fun hl => not_and_of_local word logic hl h]
+    · rw [ite_eq_right h]
+      cases he : Rv32LocalLogic.classify word with
+      | none => simp [Op.Matches, ← Rv32LocalLogic.classify_eq_some, he]
+      | some found => simp [Op.Matches, ← Rv32LocalLogic.classify_eq_some, he]
+
+/-- Pair each fetched word with its public classification, rejecting unsupported words. -/
+def classifySchedule : List U32 → Option Schedule
+  | [] => some []
+  | word :: tail => do
+    let op ← classify word
+    let rest ← classifySchedule tail
+    some ((word, op) :: rest)
+
+theorem classifySchedule_sound (words : List U32) (schedule : Schedule)
+    (h : classifySchedule words = some schedule) :
+    schedule.map Prod.fst = words ∧ ∀ s ∈ schedule, s.2.Matches s.1 := by
+  induction words generalizing schedule with
+  | nil =>
+    have he : [] = schedule := Option.some.inj h
+    subst schedule
+    simp
+  | cons word tail ih =>
+    cases hc : classify word with
+    | none => simp [classifySchedule, hc] at h
+    | some op =>
+      cases ht : classifySchedule tail with
+      | none => simp [classifySchedule, hc, ht] at h
+      | some rest =>
+        have he : (word, op) :: rest = schedule := by simpa [classifySchedule, hc, ht] using h
+        subst schedule
+        obtain ⟨hw, hv⟩ := ih rest ht
+        refine ⟨by simp [hw], fun s hs => ?_⟩
+        rcases List.mem_cons.mp hs with rfl | hs
+        · exact (classify_eq_some word op).mp hc
+        · exact hv s hs
+
 def Op.reserve : Op → Nat
   | .localLogic _ => 0
   | .regAnd => 1
