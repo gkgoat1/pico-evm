@@ -455,6 +455,31 @@ def takeJumpWithMap (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
   let r ← takeJumpFromFrame mem readable frame dest next
   if r.1.1 = 0 then routeJump r.2 readable frame mapSlot r.1.2 next else some r
 
+/-- A failed validation does not consult either jump-map word. -/
+theorem takeJumpWithMap_rejected (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot dest next status pc : BitVec 32) (hne : status ≠ 0)
+    (hvalid : takeJumpFromFrame mem readable frame dest next = some ((status, pc), after)) :
+    takeJumpWithMap mem readable frame mapSlot dest next = some ((status, pc), after) := by
+  unfold takeJumpWithMap
+  rw [hvalid]
+  change (if status = 0 then _ else _) = _
+  rw [ite_eq_right hne]
+
+/-- Route the validated byte target using the map in the post-validation
+memory. A missing stream address does not overwrite the frame's byte PC. -/
+theorem takeJumpWithMap_threaded (mem after : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame mapSlot dest next target map entry : BitVec 32) (hn : map ≠ 0)
+    (hvalid : takeJumpFromFrame mem readable frame dest next = some ((0, target), after))
+    (hmap : ThumbMemory.wordView after readable mapSlot = some map)
+    (hentry : ThumbMemory.wordView after readable (map + (target <<< 2)) = some entry) :
+    takeJumpWithMap mem readable frame mapSlot dest next =
+      if entry = 0 then some ((6, next), after)
+      else some ((0, entry), ThumbMemory.storeWord after (frame + 84).toNat target) := by
+  unfold takeJumpWithMap
+  rw [hvalid]
+  change routeJump after readable frame mapSlot target next = _
+  exact routeJump_threaded after readable frame mapSlot target next map entry hn hmap hentry
+
 /-- A null map still selects byte mode after any target save. Rejected targets
 return exactly the validation result, without requiring a map read. -/
 theorem takeJumpWithMap_byte (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
