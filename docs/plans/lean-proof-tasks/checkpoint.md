@@ -27,10 +27,10 @@ The extracted decoder now proves the numeric value of representable targets and 
 The JUMPI step theorem uses that result and the checked jump table: taken branches use the same target rule
 when the code fits in 32 bits, and untaken branches do not decode the target. Both interpreters report
 underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
-After two successful pops in byte mode, the modeled Thumb JUMPI decision agrees with Rust on the next PC
-for either successful branch. For invalid targets, firmware passes status 6 to `DONE` and Rust reports
-`Invalid`. The separate `pop2` proof establishes the scratch operands and covers both underflow paths.
-Composition with the branch decision, bitmap construction, threaded jumps, and the full handler remain open.
+The projected byte-mode JUMPI now composes the operand copies with the branch decision up to `DONE`.
+Success agrees on the next PC and the remaining stack. Status 6 corresponds to Rust `Invalid`, and status 3
+corresponds to `Underflow` for both short-stack cases. Bitmap construction, actual frame accesses,
+threaded jumps, and the full handler remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
