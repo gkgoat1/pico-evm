@@ -189,4 +189,85 @@ theorem and_imm_lane (s : Share) (word : U32) :
   · simpa only [Rv32Xor.lane, ite_true, maskLane,
       Aeneas.Std.Array.make_val, Rv32Immediate.Logic.serverWord] using hs
 
+/-- The public operand choice and its authorized clear mask. -/
+inductive PublicSide where
+  | left | right
+
+private def PublicSide.maskShift : PublicSide → Nat
+  | .left => 15
+  | .right => 20
+
+private def PublicSide.inputShift : PublicSide → Nat
+  | .left => 20
+  | .right => 15
+
+/-- The declaration must agree with the actual short-circuit tests and opened word. -/
+def PublicSide.Matches (side : PublicSide) (g : rv32.RvGuest) (zero : Share) (inst word : U32) : Prop :=
+  let before := normalize g zero
+  let a := Rv32Xor.readField before inst 15
+  let b := Rv32Xor.readField before inst 20
+  (match side with
+    | .left => rv32.is_public a = ok true
+    | .right => rv32.is_public a = ok false ∧ rv32.is_public b = ok true) ∧
+    rv32.clear_u32 (Rv32Xor.readField before inst side.maskShift) = ok word
+
+/-- Replay a triple-free AND from the local registers and disclosed mask. -/
+def replayPublic (side : PublicSide) (inst word : U32) (input : Rv32Xor.LaneRegisters) :
+    Rv32Xor.LaneRegisters :=
+  let before := input.set 0 Rv32Xor.zeroLane
+  let src := before[(Rv32Xor.regField inst side.inputShift).val]?.getD Rv32Xor.zeroLane
+  let rd := (Rv32Xor.regField inst 7).val
+  if rd = 0 then before else before.set rd (maskLane src word)
+
+theorem public_step_replay (side : PublicSide) (g : rv32.RvGuest) (inst word : U32)
+    (ts : Slice Triple) (zero : Share) (hi : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hpub : side.Matches g zero inst word) :
+    ∃ after, rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      after.pc = g.pc.wrapping_add 4#u32 ∧ ∀ right,
+      Rv32Xor.laneRegisters right after = replayPublic side inst word (Rv32Xor.laneRegisters right g) := by
+  let before := normalize g zero
+  let p : rv32.Pool := ⟨ts, 0#usize⟩
+  obtain ⟨out, he, hlane⟩ := and_imm_lane (Rv32Xor.readField before inst side.inputShift) word
+  have hh : rv32.and_regs (Rv32Xor.readField before inst 15) (Rv32Xor.readField before inst 20) p =
+      ok (.Ok out, p) := by
+    cases side with
+    | left =>
+      obtain ⟨ht, hm⟩ := hpub
+      change rv32.is_public (Rv32Xor.readField before inst 15) = ok true at ht
+      change rv32.clear_u32 (Rv32Xor.readField before inst 15) = ok word at hm
+      change rv32.and_imm (Rv32Xor.readField before inst 20) word = ok out at he
+      simp [rv32.and_regs, ht, hm, he]
+    | right =>
+      obtain ⟨⟨ha, hb⟩, hm⟩ := hpub
+      change rv32.is_public (Rv32Xor.readField before inst 15) = ok false at ha
+      change rv32.is_public (Rv32Xor.readField before inst 20) = ok true at hb
+      change rv32.clear_u32 (Rv32Xor.readField before inst 20) = ok word at hm
+      change rv32.and_imm (Rv32Xor.readField before inst 15) word = ok out at he
+      simp [rv32.and_regs, ha, hb, hm, he]
+  have step := Rv32Xor.step_write_no_triples g inst ts zero out hz
+    (Rv32And.decode_and before inst p p out hi hh)
+  refine ⟨writeResult g inst zero out, step, rfl, fun right => ?_⟩
+  obtain ⟨z, hzero, hd, hs⟩ := Rv32Xor.zero_share_correct
+  have hze : z = zero := RustM.ok_injective (hzero.symm.trans hz)
+  subst z
+  have hzl : Rv32Xor.lane right zero = Rv32Xor.zeroLane := by
+    apply Aeneas.Std.Array.ext
+    cases right <;> simp [Rv32Xor.lane, Rv32Xor.zeroLane, hd, hs]
+  have hbefore : Rv32Xor.laneRegisters right before =
+      (Rv32Xor.laneRegisters right g).set 0 Rv32Xor.zeroLane := by
+    simp [before, normalize, Rv32Xor.laneRegisters, Aeneas.Std.Array.set_val_eq, List.map_set, hzl]
+  let rd := Rv32Xor.regField inst 7
+  unfold replayPublic
+  rw [← hbefore]
+  dsimp only
+  rw [Rv32Xor.laneRead, ← hlane right]
+  by_cases hr : rd.val = 0
+  · have heq : rd = 0#usize := UScalar.eq_of_val_eq hr
+    simp [writeResult, ← show rd = Rv32Xor.regField inst 7 from rfl, heq,
+      Rv32Xor.laneRegisters, normalize, before, Aeneas.Std.Array.set_val_eq, List.map_set, hzl]
+  · have hne : rd ≠ 0#usize := fun heq => hr (congrArg UScalar.val heq)
+    simp only [writeResult, ← show rd = Rv32Xor.regField inst 7 from rfl, hr, hne, ite_false,
+      Rv32Xor.laneRegisters, normalize, before, Aeneas.Std.Array.set_val_eq, List.map_set, hzl]
+    rw [List.set_comm _ _ (show rd.val ≠ (0#usize).val from hr), List.set_set]
+
 end MpcRef.Rv32AndView
