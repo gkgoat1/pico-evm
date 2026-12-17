@@ -423,11 +423,23 @@ fn zero_share() -> Share {
     }
 }
 
-fn from_u32_shares(device: u32, server: u32) -> Share {
-    let mut out = zero_share();
-    out.device[28..32].copy_from_slice(&device.to_be_bytes());
-    out.server[28..32].copy_from_slice(&server.to_be_bytes());
+fn encode_u32(v: u32) -> [u8; 32] {
+    let b = v.to_be_bytes();
+    #[rustfmt::skip]
+    let out = [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, b[0], b[1], b[2], b[3],
+    ];
     out
+}
+
+fn from_u32_shares(device: u32, server: u32) -> Share {
+    Share {
+        device: encode_u32(device),
+        server: encode_u32(server),
+    }
 }
 
 fn public_u32(v: u32) -> Share {

@@ -5,3 +5,4 @@ import MpcRef.Verification.BitwiseCircuit
 import MpcRef.Verification.IdealMasks
 import MpcRef.Verification.RegisterLogic
 import MpcRef.Verification.Rv32Compare
+import MpcRef.Verification.ShareEncoding

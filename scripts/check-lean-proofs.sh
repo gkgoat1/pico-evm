@@ -36,4 +36,5 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
-    MpcRef.BitwiseCircuit.Expr.shared_correct
+    MpcRef.BitwiseCircuit.Expr.shared_correct MpcRef.ShareEncoding.from_u32_shares_correct \
+    MpcRef.ShareEncoding.from_u32_shares_open MpcRef.ShareEncoding.xor_regs_open

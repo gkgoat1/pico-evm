@@ -2452,7 +2452,7 @@ def rv32.RvGuest.commit
     else ok (core.result.Result.Ok (), { self1 with pc })
 
 /-- [mpc_ref::rv32::low32_pair]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 437:0-441:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 449:0-453:1 -/
 def rv32.low32_pair (s : Share) : RustM (Std.U32 × Std.U32) := do
   let i ← Array.index_usize s.device 28#usize
   let i1 ← Array.index_usize s.device 29#usize
@@ -2467,39 +2467,36 @@ def rv32.low32_pair (s : Share) : RustM (Std.U32 × Std.U32) := do
   ok (d, sv)
 
 /-- [mpc_ref::rv32::clear_u32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 443:0-446:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 455:0-458:1 -/
 def rv32.clear_u32 (s : Share) : RustM Std.U32 := do
   let (d, sv) ← rv32.low32_pair s
   ok (d ^^^ sv)
 
+/-- [mpc_ref::rv32::encode_u32]:
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 426:0-436:1 -/
+def rv32.encode_u32 (v : Std.U32) : RustM (Array Std.U8 32#usize) := do
+  let b ← core.num.U32.to_be_bytes v
+  let i ← Array.index_usize b 0#usize
+  let i1 ← Array.index_usize b 1#usize
+  let i2 ← Array.index_usize b 2#usize
+  let i3 ← Array.index_usize b 3#usize
+  ok
+    (Array.make 32#usize [
+      0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8,
+      0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8, 0#u8,
+      0#u8, 0#u8, 0#u8, 0#u8, i, i1, i2, i3
+      ])
+
 /-- [mpc_ref::rv32::from_u32_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 426:0-431:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 438:0-443:1 -/
 def rv32.from_u32_shares
   (device : Std.U32) (server : Std.U32) : RustM Share := do
-  let out ← rv32.zero_share
-  let (s, index_mut_back) ←
-    core.Array.Insts.CoreOpsIndexIndexMut.index_mut
-      (core.Slice.Insts.CoreOpsIndexIndexMut
-      (core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexSliceSlice
-      Std.U8)) out.device { start := 28#usize, «end» := 32#usize }
-  let a ← core.num.U32.to_be_bytes device
-  let s1 ← core.array.Array.as_slice a
-  let s2 ← core.slice.Slice.copy_from_slice core.U8.Insts.CoreMarkerCopy s s1
-  let (s3, index_mut_back1) ←
-    core.Array.Insts.CoreOpsIndexIndexMut.index_mut
-      (core.Slice.Insts.CoreOpsIndexIndexMut
-      (core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexSliceSlice
-      Std.U8)) out.server { start := 28#usize, «end» := 32#usize }
-  let a1 ← core.num.U32.to_be_bytes server
-  let s4 ← core.array.Array.as_slice a1
-  let s5 ←
-    core.slice.Slice.copy_from_slice core.U8.Insts.CoreMarkerCopy s3 s4
-  let a2 := index_mut_back s2
-  let a3 := index_mut_back1 s5
-  ok { device := a2, server := a3 }
+  let a ← rv32.encode_u32 device
+  let a1 ← rv32.encode_u32 server
+  ok { device := a, server := a1 }
 
 /-- [mpc_ref::rv32::public_u32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 433:0-435:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 445:0-447:1 -/
 def rv32.public_u32 (v : Std.U32) : RustM Share := do
   rv32.from_u32_shares v 0#u32
 
@@ -2558,7 +2555,7 @@ def rv32.finish
   ok (rv32.Outcome.Write (core.option.Option.Some rd) value pc)
 
 /-- [mpc_ref::rv32::div_clear]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 854:0-887:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 866:0-899:1 -/
 def rv32.div_clear
   (a : Std.U32) (b : Std.U32) (signed : Bool) (rem : Bool) :
   RustM Std.U32
@@ -2599,7 +2596,7 @@ def rv32.div_clear
          else a / b
 
 /-- [mpc_ref::rv32::bit_share]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 494:0-496:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 506:0-508:1 -/
 def rv32.bit_share (b : rv32.Bit) : RustM Share := do
   let i ← lift (b.device &&& 1#u8)
   let i1 ← core.U32.Insts.CoreConvertFromU8.from i
@@ -2608,7 +2605,7 @@ def rv32.bit_share (b : rv32.Bit) : RustM Share := do
   rv32.from_u32_shares i1 i3
 
 /-- [mpc_ref::rv32::and_bits]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 505:0-512:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 517:0-524:1 -/
 def rv32.and_bits
   (a : rv32.Bit) (b : rv32.Bit) (triple : Triple) : RustM rv32.Bit := do
   let s ← rv32.bit_share a
@@ -2622,7 +2619,7 @@ def rv32.and_bits
   ok { device := i1, server := i3 }
 
 /-- [mpc_ref::rv32::xor_bit]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 498:0-503:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 510:0-515:1 -/
 def rv32.xor_bit (a : rv32.Bit) (b : rv32.Bit) : RustM rv32.Bit := do
   let i ← lift (a.device ^^^ b.device)
   let i1 ← lift (i &&& 1#u8)
@@ -2662,7 +2659,7 @@ def rv32.Pool.take
     ok (r1, self)
 
 /-- [mpc_ref::rv32::or_bit]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 514:0-518:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 526:0-530:1 -/
 def rv32.or_bit
   (a : rv32.Bit) (b : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result rv32.Bit rv32.StepError) × rv32.Pool)
@@ -2682,7 +2679,7 @@ def rv32.or_bit
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::bit_at]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 482:0-487:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 494:0-499:1 -/
 def rv32.bit_at
   (device : Std.U32) (server : Std.U32) (i : Std.U32) : RustM rv32.Bit := do
   let i1 ← device >>> i
@@ -2694,13 +2691,13 @@ def rv32.bit_at
   ok { device := i3, server := i6 }
 
 /-- [mpc_ref::rv32::extract_bit]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 489:0-492:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 501:0-504:1 -/
 def rv32.extract_bit (s : Share) (i : Std.U32) : RustM rv32.Bit := do
   let (d, sv) ← rv32.low32_pair s
   rv32.bit_at d sv i
 
 /-- [mpc_ref::rv32::is_zero_word]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 821:4-831:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 833:4-843:1 -/
 @[rust_loop_body]
 def rv32.is_zero_word_loop.body
   (s : Share) (iter : core.ops.range.Range Std.U32) (pool : rv32.Pool)
@@ -2729,7 +2726,7 @@ def rv32.is_zero_word_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::is_zero_word]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 821:4-831:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 833:4-843:1 -/
 @[rust_loop]
 def rv32.is_zero_word_loop
   (iter : core.ops.range.Range Std.U32) (s : Share) (pool : rv32.Pool)
@@ -2742,7 +2739,7 @@ def rv32.is_zero_word_loop
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::is_zero_word]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 818:0-831:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 830:0-843:1 -/
 def rv32.is_zero_word
   (s : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result rv32.Bit rv32.StepError) × rv32.Pool)
@@ -2760,14 +2757,14 @@ def rv32.is_zero_word
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::invert_low32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 582:0-585:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 594:0-597:1 -/
 def rv32.invert_low32 (s : Share) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d ^^^ 4294967295#u32)
   rv32.from_u32_shares i sv
 
 /-- [mpc_ref::rv32::ripple_add]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 551:4-564:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 563:4-576:1 -/
 @[rust_loop_body]
 def rv32.ripple_add_loop.body
   (ad : Std.U32) (asv : Std.U32) (bd : Std.U32) (bsv : Std.U32)
@@ -2812,7 +2809,7 @@ def rv32.ripple_add_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::ripple_add]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 551:4-564:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 563:4-576:1 -/
 @[rust_loop]
 def rv32.ripple_add_loop
   (iter : core.ops.range.Range Std.U32) (cin : rv32.Bit) (pool : rv32.Pool)
@@ -2826,7 +2823,7 @@ def rv32.ripple_add_loop
     (iter, cin, pool, sum_d, sum_s)
 
 /-- [mpc_ref::rv32::ripple_add]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 540:0-564:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 552:0-576:1 -/
 def rv32.ripple_add
   (a : Share) (b : Share) (cin : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × rv32.Bit) rv32.StepError) × rv32.Pool)
@@ -2846,7 +2843,7 @@ def rv32.ripple_add
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::neg_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 800:0-811:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 812:0-823:1 -/
 def rv32.neg_secret
   (v : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2867,7 +2864,7 @@ def rv32.neg_secret
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::broadcast]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 524:0-528:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 536:0-540:1 -/
 def rv32.broadcast (bit1 : rv32.Bit) : RustM Share := do
   let i ← lift (bit1.device &&& 1#u8)
   let d ← if i = 1#u8
@@ -2880,13 +2877,13 @@ def rv32.broadcast (bit1 : rv32.Bit) : RustM Share := do
   rv32.from_u32_shares d s
 
 /-- [mpc_ref::rv32::beaver_and]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 520:0-522:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 532:0-534:1 -/
 def rv32.beaver_and
   (a : Share) (b : Share) (triple : Triple) : RustM Share := do
   beaver a b triple Mul.Bitwise
 
 /-- [mpc_ref::rv32::xor_regs]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 460:0-464:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 472:0-476:1 -/
 def rv32.xor_regs (a : Share) (b : Share) : RustM Share := do
   let (ad, asv) ← rv32.low32_pair a
   let (bd, bsv) ← rv32.low32_pair b
@@ -2895,7 +2892,7 @@ def rv32.xor_regs (a : Share) (b : Share) : RustM Share := do
   rv32.from_u32_shares i i1
 
 /-- [mpc_ref::rv32::mask_low32]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 453:4-456:5 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 465:4-468:5 -/
 @[rust_loop_body]
 def rv32.mask_low32_loop.body
   (iter : core.ops.range.Range Std.Usize) (s : Share) :
@@ -2912,7 +2909,7 @@ def rv32.mask_low32_loop.body
     ok (cont (iter1, { device := a, server := a1 }))
 
 /-- [mpc_ref::rv32::mask_low32]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 453:4-456:5 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 465:4-468:5 -/
 @[rust_loop]
 def rv32.mask_low32_loop
   (iter : core.ops.range.Range Std.Usize) (s : Share) : RustM Share := do
@@ -2921,13 +2918,13 @@ def rv32.mask_low32_loop
     (iter, s)
 
 /-- [mpc_ref::rv32::mask_low32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 452:0-458:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 464:0-470:1 -/
 @[reducible]
 def rv32.mask_low32 (s : Share) : RustM Share := do
   rv32.mask_low32_loop { start := 0#usize, «end» := 28#usize } s
 
 /-- [mpc_ref::rv32::mux]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 530:0-535:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 542:0-547:1 -/
 def rv32.mux
   (keep : Share) (alt : Share) (sel : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2950,7 +2947,7 @@ def rv32.mux
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::cond_neg]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 813:0-816:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 825:0-828:1 -/
 def rv32.cond_neg
   (v : Share) (sign : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -2968,7 +2965,7 @@ def rv32.cond_neg
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::sra32]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 692:0-705:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 704:0-717:1 -/
 def rv32.sra32 (v : Std.U32) (sh : Std.U32) : RustM Std.U32 := do
   let sh1 ← lift (sh &&& 31#u32)
   if sh1 = 0#u32
@@ -2985,7 +2982,7 @@ def rv32.sra32 (v : Std.U32) (sh : Std.U32) : RustM Std.U32 := do
     ok (i1 ||| mask)
 
 /-- [mpc_ref::rv32::apply_shift]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 707:0-716:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 719:0-728:1 -/
 def rv32.apply_shift
   (val : Share) (amount : Std.U32) (kind : rv32.ShiftKind) : RustM Share := do
   let sh ← lift (amount &&& 31#u32)
@@ -3008,7 +3005,7 @@ def rv32.apply_shift
   rv32.from_u32_shares d1 s1
 
 /-- [mpc_ref::rv32::shl1_insert]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 769:0-773:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 781:0-785:1 -/
 def rv32.shl1_insert (value : Share) (bit1 : rv32.Bit) : RustM Share := do
   let shifted ← rv32.apply_shift value 1#u32 rv32.ShiftKind.Ll
   let (d, s) ← rv32.low32_pair shifted
@@ -3021,7 +3018,7 @@ def rv32.shl1_insert (value : Share) (bit1 : rv32.Bit) : RustM Share := do
   rv32.from_u32_shares i2 i5
 
 /-- [mpc_ref::rv32::sub_cout]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 589:0-599:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 601:0-611:1 -/
 def rv32.sub_cout
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × rv32.Bit) rv32.StepError) × rv32.Pool)
@@ -3030,7 +3027,7 @@ def rv32.sub_cout
   rv32.ripple_add a s { device := 1#u8, server := 0#u8 } pool
 
 /-- [mpc_ref::rv32::divu_secret]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 785:4-798:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 797:4-810:1 -/
 @[rust_loop_body]
 def rv32.divu_secret_loop.body
   (n : Share) (d : Share)
@@ -3091,7 +3088,7 @@ def rv32.divu_secret_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::divu_secret]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 785:4-798:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 797:4-810:1 -/
 @[rust_loop]
 def rv32.divu_secret_loop
   (iter : core.iter.adapters.rev.Rev (core.ops.range.Range Std.U32))
@@ -3104,7 +3101,7 @@ def rv32.divu_secret_loop
     (iter, pool, q, rem)
 
 /-- [mpc_ref::rv32::divu_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 781:0-798:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 793:0-810:1 -/
 def rv32.divu_secret
   (n : Share) (d : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result (Share × Share) rv32.StepError) × rv32.Pool)
@@ -3129,7 +3126,7 @@ def rv32.divu_secret
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::div_signed_secret]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 833:0-852:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 845:0-864:1 -/
 def rv32.div_signed_secret
   (a : Share) (b : Share) (rem : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3230,14 +3227,14 @@ def rv32.div_signed_secret
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::is_public]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 448:0-450:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 460:0-462:1 -/
 def rv32.is_public (s : Share) : RustM Bool := do
   let a ← core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8
   core.Array.Insts.CoreCmpPartialEqArray.eq core.U8.Insts.CoreCmpPartialEqU8
     s.server a
 
 /-- [mpc_ref::rv32::div_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 889:0-910:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 901:0-922:1 -/
 def rv32.div_shares
   (a : Share) (b : Share) (signed : Bool) (rem : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3289,7 +3286,7 @@ def rv32.div_shares
         ok (r1, pool1)
 
 /-- [mpc_ref::rv32::and_mask]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 746:0-753:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 758:0-765:1 -/
 def rv32.and_mask
   (val : Share) (bit1 : rv32.Bit) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3310,7 +3307,7 @@ def rv32.and_mask
     ok (r1, pool1)
 
 /-- [mpc_ref::rv32::add_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 566:0-580:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 578:0-592:1 -/
 def rv32.add_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3354,7 +3351,7 @@ def rv32.add_shares
       ok (r1, pool1)
 
 /-- [mpc_ref::rv32::mul_shares]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 774:4-779:1 -/
 @[rust_loop_body]
 def rv32.mul_shares_loop0.body
   (a : Share) (b : Share) (iter : core.ops.range.Range Std.U32)
@@ -3391,7 +3388,7 @@ def rv32.mul_shares_loop0.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::mul_shares]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 774:4-779:1 -/
 @[rust_loop]
 def rv32.mul_shares_loop0
   (iter : core.ops.range.Range Std.U32) (a : Share) (b : Share)
@@ -3404,7 +3401,7 @@ def rv32.mul_shares_loop0
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::mul_shares]: loop body 1:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 774:4-779:1 -/
 @[rust_loop_body]
 def rv32.mul_shares_loop1.body
   (a : Share) (b : Share) (iter : core.ops.range.Range Std.U32)
@@ -3441,7 +3438,7 @@ def rv32.mul_shares_loop1.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::mul_shares]: loop 1:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 762:4-767:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 774:4-779:1 -/
 @[rust_loop]
 def rv32.mul_shares_loop1
   (iter : core.ops.range.Range Std.U32) (a : Share) (b : Share)
@@ -3454,7 +3451,7 @@ def rv32.mul_shares_loop1
     (iter, pool, acc)
 
 /-- [mpc_ref::rv32::mul_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 755:0-767:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 767:0-779:1 -/
 def rv32.mul_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3499,7 +3496,7 @@ def rv32.mul_shares
       ok (r1, pool)
 
 /-- [mpc_ref::rv32::barrel]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 738:4-744:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 750:4-756:1 -/
 @[rust_loop_body]
 def rv32.barrel_loop.body
   (shamt : Share) (kind : rv32.ShiftKind) (iter : core.ops.range.Range Std.U32)
@@ -3528,7 +3525,7 @@ def rv32.barrel_loop.body
       ok (done (r1, pool1))
 
 /-- [mpc_ref::rv32::barrel]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 738:4-744:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 750:4-756:1 -/
 @[rust_loop]
 def rv32.barrel_loop
   (iter : core.ops.range.Range Std.U32) (shamt : Share) (kind : rv32.ShiftKind)
@@ -3541,7 +3538,7 @@ def rv32.barrel_loop
     (iter, pool, cur)
 
 /-- [mpc_ref::rv32::barrel]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 730:0-744:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 742:0-756:1 -/
 def rv32.barrel
   (val : Share) (shamt : Share) (kind : rv32.ShiftKind) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3559,7 +3556,7 @@ def rv32.barrel
     ok (r1, pool)
 
 /-- [mpc_ref::rv32::shift_reg]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 718:0-728:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 730:0-740:1 -/
 def rv32.shift_reg
   (val : Share) (shamt : Share) (kind : rv32.ShiftKind) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3573,7 +3570,7 @@ def rv32.shift_reg
   else rv32.barrel val shamt kind pool
 
 /-- [mpc_ref::rv32::and_imm]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 471:0-474:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 483:0-486:1 -/
 def rv32.and_imm (s : Share) (imm : Std.U32) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d &&& imm)
@@ -3581,7 +3578,7 @@ def rv32.and_imm (s : Share) (imm : Std.U32) : RustM Share := do
   rv32.from_u32_shares i i1
 
 /-- [mpc_ref::rv32::and_regs]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 642:0-655:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 654:0-667:1 -/
 def rv32.and_regs
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3616,7 +3613,7 @@ def rv32.and_regs
         ok (r1, pool1)
 
 /-- [mpc_ref::rv32::or_imm]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 477:0-480:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 489:0-492:1 -/
 def rv32.or_imm (s : Share) (imm : Std.U32) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d ^^^ imm)
@@ -3627,7 +3624,7 @@ def rv32.or_imm (s : Share) (imm : Std.U32) : RustM Share := do
   rv32.from_u32_shares i2 i4
 
 /-- [mpc_ref::rv32::or_regs]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 657:0-670:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 669:0-682:1 -/
 def rv32.or_regs
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3696,7 +3693,7 @@ def rv32.or_regs
           ok (r1, pool1)
 
 /-- [mpc_ref::rv32::signed_lt]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 682:0-690:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 694:0-702:1 -/
 def rv32.signed_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   let sa ← lift (a &&& 2147483648#u32)
   let sb ← lift (b &&& 2147483648#u32)
@@ -3705,19 +3702,19 @@ def rv32.signed_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   else ok (a < b)
 
 /-- [mpc_ref::rv32::unsigned_lt]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 675:0-677:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 687:0-689:1 -/
 def rv32.unsigned_lt (a : Std.U32) (b : Std.U32) : RustM Bool := do
   ok (a < b)
 
 /-- [mpc_ref::rv32::flip_sign]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 609:0-612:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 621:0-624:1 -/
 def rv32.flip_sign (s : Share) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d ^^^ 2147483648#u32)
   rv32.from_u32_shares i sv
 
 /-- [mpc_ref::rv32::slt_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 614:0-640:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 626:0-652:1 -/
 def rv32.slt_shares
   (a : Share) (b : Share) (signed : Bool) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3786,7 +3783,7 @@ def rv32.slt_shares
       ok (r1, pool1)
 
 /-- [mpc_ref::rv32::sub_shares]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 601:0-607:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 613:0-619:1 -/
 def rv32.sub_shares
   (a : Share) (b : Share) (pool : rv32.Pool) :
   RustM ((core.result.Result Share rv32.StepError) × rv32.Pool)
@@ -3902,7 +3899,7 @@ def rv32.RvGuest.op_reg
     | _ => ok (core.result.Result.Err rv32.StepError.UnknownOpcode, pool)
 
 /-- [mpc_ref::rv32::xor_imm]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 466:0-469:1 -/
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 478:0-481:1 -/
 def rv32.xor_imm (s : Share) (imm : Std.U32) : RustM Share := do
   let (d, sv) ← rv32.low32_pair s
   let i ← lift (d ^^^ imm)
@@ -4449,7 +4446,7 @@ def rv32.ShiftKind.Insts.CoreMarkerCopy : core.marker.Copy rv32.ShiftKind := {
 }
 
 /-- [mpc_ref::rv32::image_pin]: loop body 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 920:4-928:5
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 932:4-940:5
     Visibility: public -/
 @[rust_loop_body]
 def rv32.image_pin_loop.body
@@ -4489,7 +4486,7 @@ def rv32.image_pin_loop.body
     ok (cont (iter1, x5, y2))
 
 /-- [mpc_ref::rv32::image_pin]: loop 0:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 920:4-928:5
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 932:4-940:5
     Visibility: public -/
 @[rust_loop]
 def rv32.image_pin_loop
@@ -4502,7 +4499,7 @@ def rv32.image_pin_loop
     (iter, x, y)
 
 /-- [mpc_ref::rv32::image_pin]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 917:0-934:1
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 929:0-946:1
     Visibility: public -/
 def rv32.image_pin (image : Slice Std.U8) : RustM (Array Std.U8 32#usize) := do
   let i ← core.slice.Slice.len image
@@ -4539,7 +4536,7 @@ def rv32.image_pin (image : Slice Std.U8) : RustM (Array Std.U8 32#usize) := do
   ok (index_mut_back1 s5)
 
 /-- [mpc_ref::rv32::accept_image]:
-    Source: 'crates/mpc-ref/src/rv32.rs', lines 937:0-939:1
+    Source: 'crates/mpc-ref/src/rv32.rs', lines 949:0-951:1
     Visibility: public -/
 def rv32.accept_image
   (image : Slice Std.U8) (pin : Array Std.U8 32#usize) : RustM Bool := do
