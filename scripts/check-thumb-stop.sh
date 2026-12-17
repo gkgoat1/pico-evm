@@ -184,6 +184,23 @@ b1b
 2:
 EPI' crates/evm-fw/asm/arith.S
 
+check_block 'FN evm_u256_iszero' 'FN evm_u256_setbool' 'PRO
+movr4,r0
+movsr5,#0
+movsr0,#1
+1:
+cmpr5,#32
+beq2f
+ldrbr1,[r4,r5]
+cmpr1,#0
+bne3f
+addsr5,#1
+b1b
+3:
+movsr0,#0
+2:
+EPI' crates/evm-fw/asm/arith.S
+
 check_block '.macro DONE' '.endm' 'cmpr0,#0
 bne9f
 addsp,#4
