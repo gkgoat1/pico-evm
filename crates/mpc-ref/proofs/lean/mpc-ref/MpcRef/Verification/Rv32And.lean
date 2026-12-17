@@ -1,7 +1,7 @@
 import MpcRef.Verification.Rv32Pool
 import MpcRef.Verification.Rv32Mask
 import MpcRef.Verification.BeaverBytes
-import MpcRef.Verification.Rv32Xor
+import MpcRef.Verification.Rv32XorClear
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -191,5 +191,52 @@ theorem step_and_public (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
   obtain ⟨out, he, hc⟩ := hs
   exact ⟨out, hc, Rv32Xor.step_write_no_triples g inst ts zero out hz
     (decode_and before inst pool pool out h he)⟩
+
+/-- Successful register AND paths, with the consumed count made explicit.
+The classification describes the actual public tests on normalized operands;
+no claim is made that this classification is hidden from an observer. -/
+def AndBudget (a b : Share) (ts : Slice Triple) (used : Nat) : Prop :=
+  (used = 0 ∧ (rv32.is_public a = ok true ∨
+    (rv32.is_public a = ok false ∧ rv32.is_public b = ok true))) ∨
+  (used = 1 ∧ rv32.is_public a = ok false ∧ rv32.is_public b = ok false ∧
+    ∃ triple, ts.val[0]? = some triple ∧
+      ∀ j : Fin 32, BeaverBytes.openedByte triple.c j =
+        BeaverBytes.openedByte triple.a j &&& BeaverBytes.openedByte triple.b j)
+
+/-- Both successful paths implement the same clear register transition,
+with exactly the stated prefix removed from the triple slice. -/
+theorem step_and_clear (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (used : Nat) (h : IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (budget : let before := {g with regs := g.regs.set 0#usize zero}
+      AndBudget (Rv32Xor.readField before inst 15) (Rv32Xor.readField before inst 20) ts used) :
+    ∃ (after : rv32.RvGuest) (rest : Slice Triple),
+      rv32.RvGuest.step g inst ts = ok (.Ok (), after, rest) ∧
+      rest.val = ts.val.drop used ∧ after.pc = g.pc.wrapping_add 4#u32 ∧
+      Rv32Xor.clearRegisters after = Rv32Xor.clearBinary (· &&& ·) inst (Rv32Xor.clearRegisters g) := by
+  let before := {g with regs := g.regs.set 0#usize zero}
+  have lift_result (out : Share) (rest : Slice Triple)
+      (hr : rest.val = ts.val.drop used)
+      (hc : rv32.clear_u32 out = (do
+        let x ← rv32.clear_u32 (Rv32Xor.readField before inst 15)
+        let y ← rv32.clear_u32 (Rv32Xor.readField before inst 20)
+        ok (x &&& y)))
+      (he : let rd := Rv32Xor.regField inst 7
+        let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+        rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+          regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, rest)) :
+      ∃ after : rv32.RvGuest, rv32.RvGuest.step g inst ts = ok (.Ok (), after, rest) ∧
+        after.pc = g.pc.wrapping_add 4#u32 ∧
+        Rv32Xor.clearRegisters after = Rv32Xor.clearBinary (· &&& ·) inst (Rv32Xor.clearRegisters g) := by
+    simp only [RegisterLogic.clear_u32_correct, bind_ok] at hc
+    exact ⟨_, he, rfl, Rv32Xor.clear_binary_writeback (· &&& ·) g inst zero out hz (RustM.ok_injective hc)⟩
+  change AndBudget _ _ ts used at budget
+  rcases budget with ⟨rfl, hpublic⟩ | ⟨rfl, ha, hb, triple, hread, valid⟩
+  · obtain ⟨out, hc, he⟩ := step_and_public g inst ts zero h hz hpublic
+    have hr : ts.val = ts.val.drop 0 := by simp
+    obtain ⟨after, hs, hp, hclear⟩ := lift_result out ts hr hc he
+    exact ⟨after, ts, hs, hr, hp, hclear⟩
+  · obtain ⟨out, rest, hr, hc, he⟩ := step_and_private g inst ts zero triple h hz hread valid ha hb
+    obtain ⟨after, hs, hp, hclear⟩ := lift_result out rest hr hc he
+    exact ⟨after, rest, hs, hr, hp, hclear⟩
 
 end MpcRef.Rv32And

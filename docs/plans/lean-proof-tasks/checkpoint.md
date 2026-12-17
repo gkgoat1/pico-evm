@@ -84,10 +84,10 @@ schedule directly from the program words; no separate schedule-validity premise 
 This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
 On the two-secret register AND path, the extracted helper selects one indexed triple, then calls
 the masks and the Beaver gate. Exhaustion returns `ShortTriples` without advancing the cursor.
-With a pointwise valid first triple and false public tests on the normalized operands, the extracted
-AND instruction reconstructs the result, respects x0, and returns the unused triple suffix. Both
-public fast paths have helper-level reconstruction proofs without triple consumption. Dealer
-sampling and observer views are not yet connected to extracted AND instructions.
+The extracted AND instruction matches the entire clear register file on both successful paths,
+including x0. The public fast paths retain the triple slice. When both normalized operands fail the
+public tests, success requires a pointwise valid first triple and returns the remaining suffix.
+Dealer sampling and observer views are not yet connected to extracted AND instructions.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.
 
