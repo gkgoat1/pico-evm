@@ -57,8 +57,9 @@ both the map entry and the resolved JUMPDEST handler, using the same PUSH-aware 
 With a matching post-save bitmap, successful ordered validation establishes that the decoded target is
 an instruction-start JUMPDEST; the threaded theorem no longer assumes that fact separately.
 The nonpaged composition now includes `DONE`, the `NEXT` counter update and bounds check, and
-dispatch to the JUMPDEST handler. The runtime and AOT image producers, the paged `NEXT` path, and
-helper stack traffic remain open.
+dispatch to the JUMPDEST handler. A projected installer establishes the image relation by writing
+contiguous stream and map words and leaves unrelated bytes intact. Connecting the actual runtime
+and AOT producers to that relation, paged `NEXT`, and helper stack traffic remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

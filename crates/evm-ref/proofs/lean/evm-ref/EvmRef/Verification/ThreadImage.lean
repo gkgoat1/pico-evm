@@ -115,6 +115,63 @@ structure Matches (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
   streamNonzero : 0 < stream.toNat
   streamFits : stream.toNat + 4 * (walk code.toList 0).length ≤ 2^32
 
+/-- The final words of the projected image, in stream-then-map order. -/
+def imageWords (code : EvmSpec.Code) (stream : BitVec 32) (handler : UInt8 → BitVec 32) :
+    List (BitVec 32) :=
+  let starts := walk code.toList 0
+  starts.map (fun x => handler x.2) ++ List.ofFn (n := code.size) (fun i => mapWord starts stream i.val)
+
+/-- Install the projected final image. The zero-fill and scatter writes in
+Rust are not modeled here, nor are the globals that publish the image. -/
+def install (mem : ThumbByteLoop.Memory) (code : EvmSpec.Code) (stream : BitVec 32)
+    (handler : UInt8 → BitVec 32) : ThumbByteLoop.Memory :=
+  ThumbMemory.storeWords mem stream.toNat (imageWords code stream handler)
+
+theorem install_outside (mem : ThumbByteLoop.Memory) (code : EvmSpec.Code) (stream : BitVec 32)
+    (handler : UInt8 → BitVec 32) (addr : Nat)
+    (h : addr < stream.toNat ∨ stream.toNat + 4 * ((walk code.toList 0).length + code.size) ≤ addr) :
+    install mem code stream handler addr = mem addr := by
+  apply ThumbMemory.storeWords_outside
+  simpa only [imageWords, List.length_append, List.length_map, List.length_ofFn] using h
+
+/-- The projected stores establish the consumer's image relation under
+an aligned, non-wrapping layout and readable image allocation. -/
+theorem install_matches (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (code : EvmSpec.Code) (stream : BitVec 32) (handler : UInt8 → BitVec 32)
+    (hsize : 0 < code.size) (hpos : 0 < stream.toNat) (ha : ThumbReturn.aligned stream)
+    (hfit : stream.toNat + 4 * ((walk code.toList 0).length + code.size) ≤ 2^32)
+    (hr : ∀ addr : BitVec 32, stream.toNat ≤ addr.toNat →
+      addr.toNat < stream.toNat + 4 * ((walk code.toList 0).length + code.size) → readable addr = true) :
+    Matches (install mem code stream handler) readable code stream
+      (mapBase stream (walk code.toList 0).length) handler := by
+  let starts := walk code.toList 0
+  obtain ⟨_, hstream, hmap⟩ := image_addresses stream starts.length code.size hfit hsize
+  have readAt (addr : BitVec 32) (i : Nat) (v : BitVec 32) (hi : i < starts.length + code.size)
+      (haddr : addr.toNat = stream.toNat + 4 * i) (hw : (imageWords code stream handler)[i]? = some v) :
+      ThumbMemory.wordView (install mem code stream handler) readable addr = some v := by
+    have halign : ThumbReturn.aligned addr := by
+      change addr.toNat % 4 = 0
+      change stream.toNat % 4 = 0 at ha
+      omega
+    unfold ThumbMemory.wordView install
+    have hlt : addr.toNat < stream.toNat + 4 * ((walk code.toList 0).length + code.size) := by
+      change i < (walk code.toList 0).length + code.size at hi
+      omega
+    rw [ite_eq_left ⟨halign, hr addr (by omega) hlt⟩, haddr, ThumbMemory.load_storeWords _ _ _ _ _ hw]
+  refine ⟨?_, ?_, hpos, by omega⟩
+  · intro pc hp
+    apply readAt _ (starts.length + pc.toNat) _ (by omega) (hmap pc hp)
+    unfold imageWords
+    rw [List.getElem?_append_right (by simp : (starts.map (fun x => handler x.2)).length ≤ starts.length + pc.toNat)]
+    simp [starts, hp]
+  · intro i p op hw
+    have hi : i < starts.length := (List.getElem?_eq_some_iff.mp hw).1
+    apply readAt _ i _ (by omega) (hstream i hi)
+    unfold imageWords
+    rw [List.getElem?_append_left (by simpa : i < (starts.map (fun x => handler x.2)).length),
+      List.getElem?_map, hw]
+    rfl
+
 /-- Every model JUMPDEST has a nonzero map entry whose stream word is the
 resolved JUMPDEST handler. The image relation supplies the memory reads. -/
 theorem destination (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
