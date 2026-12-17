@@ -91,7 +91,8 @@ With an empty slice, private AND returns `ShortTriples` from the extracted step 
 For bounded programs mixing those local operations and register AND, the extracted fetch loop now
 matches the clear register fold and returns the exact unused triple suffix. One valid triple per
 register AND suffices; the proof derives actual consumption from the extracted public tests without
-requiring a state-dependent budget from the caller.
+requiring a state-dependent budget from the caller. The public instruction words determine the
+schedule and reserve, and the theorem applies to every sufficiently long sequence of ideal samples.
 Ideal dealer samples encode as pointwise valid Rust shares. For an isolated Beaver gate, a bijection on
 those samples preserves both modeled message directions, the observer’s triple shares, and its actual
 extracted output bytes. For two extracted RV32 AND steps that both take the private path, the coupling

@@ -219,8 +219,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 - Phase 8a: The extracted RV32 runner fetches and executes programs of up to 10,000 XOR, XORI, ORI,
   and ANDI words from PC zero without consuming triples. The registers reconstruct to the clear
   execution, and each party can replay its final register file from its own initial register bytes.
-  Bounded runs that also include register AND reconstruct correctly with a reserve of one valid triple
-  per AND and return the exact unused suffix. Encoded ideal samples couple modeled messages and
+  Bounded runs that also include register AND reconstruct correctly for every ideal sample sequence
+  with one triple reserved per AND, as determined by the public words. The runner returns the exact
+  unused suffix. Encoded ideal samples couple modeled messages and
   observer registers for a single step when both runs take the private AND path. The circuit model
   proves simulation with authorized final openings; run-level guest privacy and transport remain open.
 - Phase 8b: OT refill remains deferred as agreed.

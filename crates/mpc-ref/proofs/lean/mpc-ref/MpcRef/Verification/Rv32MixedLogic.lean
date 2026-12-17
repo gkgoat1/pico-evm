@@ -1,5 +1,6 @@
 import MpcRef.Verification.Rv32And
 import MpcRef.Verification.Rv32LocalLogic
+import MpcRef.Verification.DealerBytes
 
 open Aeneas.Std hiding namespace core alloc
 open RustM mpc_ref
@@ -229,5 +230,20 @@ theorem run_reserved (program : Slice U32) (schedule : Schedule) (g : rv32.RvGue
   rw [hwords] at trace
   refine ⟨after, rest, used, trace.fetched program 0#usize 0 hcap rfl hpc rfl, ?_, hu, hr, hc⟩
   rw [trace.pc_eq, Rv32Xor.advancePC_val _ _ (by omega), hpc, Nat.zero_add]
+
+/-- Every ideal dealer sample sequence of sufficient length gives the same
+clear result on this bounded fragment. Only the shares and pool use can vary. -/
+theorem run_ideal {n : Nat} (program : Slice U32) (schedule : Schedule) (g : rv32.RvGuest)
+    (coins : Fin n → DealerBytes.Samples) (hn : n ≤ Usize.max)
+    (hclass : classifySchedule program.val = some schedule)
+    (hcap : program.val.length ≤ 10000) (hpc : g.pc.val = 0) (hreserve : reserve schedule ≤ n) :
+    let ts := DealerBytes.encodePool coins hn
+    ∃ (after : rv32.RvGuest) (rest : Slice Triple) (used : Nat),
+      rv32.RvGuest.run g program ts = ok (.Ok (), after, rest) ∧
+      after.pc.val = 4 * program.val.length ∧ used ≤ reserve schedule ∧
+      rest.val = ts.val.drop used ∧ clearRegisters after = clearProgram schedule (clearRegisters g) := by
+  obtain ⟨hwords, valid⟩ := classifySchedule_sound program.val schedule hclass
+  exact run_reserved program schedule g (DealerBytes.encodePool coins hn) hwords hcap hpc valid
+    (by simpa using hreserve) (DealerBytes.encodePool_valid coins hn)
 
 end MpcRef.Rv32MixedLogic
