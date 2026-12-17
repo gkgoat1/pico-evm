@@ -719,4 +719,37 @@ theorem byteJumpiExitWrites_halt (mem : ThumbByteLoop.Memory) (base height len n
   rw [hdec, ThumbMemory.wordView_storeWord _ _ _ _ ha.1 hread]
   exact result
 
+/-- Continue or return using the memory produced by the ordered handler body.
+A missing read in the body prevents the tail from running. -/
+def byteJumpiOrderedExit (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame next sp succLiteral haltLiteral : BitVec 32) : Option JumpiExit := do
+  let r ← byteJumpiOrdered mem readable frame next
+  finishJumpi r.1 cpu sp frame succLiteral haltLiteral (ThumbMemory.wordView r.2.mem readable)
+
+theorem byteJumpiOrderedExit_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame next sp succLiteral haltLiteral : BitVec 32)
+    (f : JumpiFrame) (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 224 < 2^32)
+    (hTargetAlign : ThumbReturn.aligned (f.scratch + 224)) (hTargetRead : readable (f.scratch + 224) = true)
+    (hTargetSep : ∀ addr ∈ [frame + 4, frame + 40, frame + 48], addr ≠ f.scratch + 224)
+    (layout : JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat f.bitmap.toNat f.len)
+    (hsep : ∀ addr ∈ [frame + 4, frame + 28, frame + 36, frame + 40, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat) :
+    byteJumpiOrderedExit mem readable cpu frame next sp succLiteral haltLiteral =
+      byteJumpiExitWrites mem f.base f.height f.len next (frame + 36).toNat f.scratch.toNat
+        f.bitmap.toNat cpu sp frame succLiteral haltLiteral readable := by
+  unfold byteJumpiOrderedExit
+  rw [byteJumpiOrdered_eq mem readable frame next f hf ha hr hfit hTargetAlign hTargetRead
+    hTargetSep layout hsep]
+  rfl
+
+theorem byteJumpiOrderedExit_missing (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (cpu : ThumbStop.State) (frame next sp succLiteral haltLiteral : BitVec 32)
+    (h : byteJumpiOrdered mem readable frame next = none) :
+    byteJumpiOrderedExit mem readable cpu frame next sp succLiteral haltLiteral = none := by
+  unfold byteJumpiOrderedExit
+  rw [h]
+  rfl
+
 end PicoEvm.ThumbJump

@@ -45,8 +45,9 @@ losing the body writes. The `pop2` model now reloads the frame fields in order a
 height-store model when the first copy preserves those fields. The JUMPI body uses those ordered pops and
 reloads the scratch pointer on success. The ordered byte-mode body now also reads the length before the
 bounds check, reads the bitmap pointer only for in-bounds targets, and reloads the saved target on success.
-Under the layout premises it agrees with the resolved-input body, including memory writes. Helper stack
-traffic, the jump-map read, and threaded jumps remain open.
+Under the layout premises it agrees with the resolved-input body, including memory writes. The ordered exit
+now feeds that final memory into `DONE` for continuation or ABI return. Helper stack traffic, the jump-map
+read, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
