@@ -42,8 +42,9 @@ The projected body now combines the height stores with the target save and reloa
 previous branch result under the stated separation conditions and retains both sets of memory writes.
 The continuation and halt rules now read that final memory. The halt rule adds the status store without
 losing the body writes. The `pop2` model now reloads the frame fields in order and agrees with the
-height-store model when the first copy preserves those fields. Composing that rule with JUMPI,
-the helper ABI, and threaded jumps remain open.
+height-store model when the first copy preserves those fields. The JUMPI body uses those ordered pops and
+reloads the scratch pointer on success. Length and bitmap inputs remain resolved; the helper ABI and threaded
+jumps are not covered.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

@@ -227,6 +227,72 @@ theorem loadJumpiFrame_correct (mem : ThumbReturn.Memory) (frame : BitVec 32) (f
   simp only [loadJumpiFrame, hLen, hBase, hHeight, hBitmap, hScratch, Bind.bind,
     Option.bind, Option.pure_def]
 
+/-- Layout conditions for the writes in the loaded-input body. -/
+structure JumpiWriteLayout (base height : BitVec 32) (heightAddr scratch bitmap : Nat)
+    (len : BitVec 32) : Prop where
+  first : height ≠ 0 → ThumbPop.PopStoreLayout base height heightAddr scratch
+  second : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) heightAddr (scratch + 32)
+  scratchSep : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr
+  heightBitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8
+  targetBitmap : ∀ i < len.toNat, bitmap + i / 8 < scratch + 224 ∨ scratch + 228 ≤ bitmap + i / 8
+
+/-- Use ordered frame-backed pops, and reload the scratch pointer only if
+both pops succeed. Code length and bitmap base remain resolved inputs. -/
+def byteJumpiWithPopReloads (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame len next : BitVec 32) (bitmap : Nat) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) := do
+  let popped ← ThumbPop.pop2FromFrame mem readable frame
+  if popped.status = 0 then
+    let scratch ← ThumbMemory.wordView popped.mem readable (frame + 48)
+    let result := byteJumpiSaveTarget popped.mem (scratch + 32).toNat scratch.toNat bitmap len next
+    pure (result.1, {popped with mem := result.2})
+  else pure ((popped.status, next), popped)
+
+/-- With disjoint frame and scratch regions, the ordered pop loads and the
+condition-pointer reload refine the resolved-input body, including its writes. -/
+theorem byteJumpiWithPopReloads_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) (f : JumpiFrame) (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : f.scratch.toNat + 32 < 2^32)
+    (layout : JumpiWriteLayout f.base f.height (frame + 36).toNat f.scratch.toNat f.bitmap.toNat f.len)
+    (hsep : ∀ addr ∈ [frame + 28, frame + 36, frame + 48],
+      addr.toNat + 4 ≤ f.scratch.toNat ∨ f.scratch.toNat + 64 ≤ addr.toNat) :
+    byteJumpiWithPopReloads mem readable frame f.len next f.bitmap.toNat =
+      some (byteJumpiStackWrites mem f.base f.height (frame + 36).toNat f.scratch.toNat
+        f.bitmap.toNat f.len next) := by
+  obtain ⟨_, hb, hh, _, hs⟩ := hf
+  rw [byteJumpiWithPopReloads, ThumbPop.pop2FromFrame_eq _ _ _ _ _ _ hh (fun _ => hb) hs ha hr hfit
+    (fun addr hm => by have := hsep addr hm; omega)]
+  let popped := ThumbPop.pop2Store mem f.base f.height (frame + 36).toNat f.scratch.toNat
+  have hwordSep : (frame + 48).toNat + 4 ≤ (frame + 36).toNat ∨
+      (frame + 36).toNat + 4 ≤ (frame + 48).toNat := by
+    have h48 : ThumbReturn.aligned (frame + 48) := by
+      by_contra h
+      unfold ThumbMemory.wordView at hs
+      rw [ite_eq_right (fun hh => h hh.1)] at hs
+      contradiction
+    have hn : (frame + (48 : BitVec 32)).toNat ≠ (frame + (36 : BitVec 32)).toNat := by
+      intro h
+      have he := BitVec.eq_of_toNat_eq h
+      rw [BitVec.add_right_inj] at he
+      contradiction
+    change (frame + 48).toNat % 4 = 0 at h48
+    change (frame + 36).toNat % 4 = 0 at ha
+    omega
+  have hreload : ThumbMemory.wordView popped.mem readable (frame + 48) = some f.scratch :=
+    (ThumbPop.pop2Store_preserves_word _ _ _ _ _ _ _ layout.first layout.second
+      (hsep _ (by simp)) hwordSep).trans hs
+  have haddr : (f.scratch + 32).toNat = f.scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt hfit
+  unfold byteJumpiStackWrites
+  change (if popped.status = 0 then _ else _) = some (if popped.status = 0 then _ else _)
+  by_cases hp : popped.status = 0
+  · rw [ite_eq_left hp, ite_eq_left hp, hreload]
+    simp only [Bind.bind, Option.bind, haddr]
+    rfl
+  · rw [ite_eq_right hp, ite_eq_right hp]
+    rfl
+
 /-- Run the JUMPI projection from a snapshot read out of the byte memory. -/
 def byteJumpiFromFrame (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
     (frame next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) := do
@@ -451,15 +517,6 @@ theorem byteJumpiExit_halt (mem : ThumbByteLoop.Memory) (base height len next : 
   exact finishJumpi_halt _ cpu sp frame succLiteral haltLiteral halt _ saved savedLR old hn hsp
     ((preserve _ (hsep _ (by simp))).trans hpop) ((preserve _ (hsep _ (by simp))).trans hlit) htag
     ((preserve _ (hsep _ (by simp))).trans hwrite) ha hs' hne hreturn
-
-/-- Layout conditions for the writes in the loaded-input body. -/
-structure JumpiWriteLayout (base height : BitVec 32) (heightAddr scratch bitmap : Nat)
-    (len : BitVec 32) : Prop where
-  first : height ≠ 0 → ThumbPop.PopStoreLayout base height heightAddr scratch
-  second : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) heightAddr (scratch + 32)
-  scratchSep : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr
-  heightBitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8
-  targetBitmap : ∀ i < len.toNat, bitmap + i / 8 < scratch + 224 ∨ scratch + 228 ≤ bitmap + i / 8
 
 /-- Reads outside both scratch ranges and the height word survive the body. -/
 def OutsideJumpiWrites (heightAddr scratch : Nat) (addr : BitVec 32) : Prop :=
