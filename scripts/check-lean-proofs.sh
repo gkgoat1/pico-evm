@@ -34,7 +34,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
     PicoEvm.Guillotine.CheckedBlock.prepend_add PicoEvm.Guillotine.CheckedBlock.prepend_jumpdest \
     PicoEvm.Guillotine.CheckedBlock.prepend_jumpi \
-    PicoEvm.StopRefinement.threaded_jumpdest_agrees PicoEvm.Guillotine.eof_runs \
+    PicoEvm.StopRefinement.byte_jumpdest_agrees PicoEvm.StopRefinement.threaded_jumpdest_agrees \
+    PicoEvm.Guillotine.eof_runs \
     PicoEvm.Guillotine.truncated_push1_outcomes PicoEvm.StopRefinement.byte_eof_returns \
     PicoEvm.JumpScan.agrees PicoEvm.JumpScan.lookup_agrees \
     PicoEvm.StopRefinement.target_decode PicoEvm.Guillotine.target_decode_value \

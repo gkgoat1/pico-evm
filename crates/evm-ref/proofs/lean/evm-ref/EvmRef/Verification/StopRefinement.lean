@@ -607,6 +607,58 @@ theorem dispatch_stop_returns (m : Machine) (hrun : m.status = .Running)
     erw [ite_eq_right (Ne.symm hfwd), hframe]
     exact congrArg some hpcMatch
 
+/-- Byte dispatch through JUMPDEST reaches the selected continuation with
+r7 matching the reference's new PC. The only memory change records the old PC
+at frame+84. Fetch, table layout and installation of `evm_succ` are premises. -/
+theorem byte_jumpdest_agrees (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 91#u8)
+    (s : ThumbDispatch.DispatchState) (dOff jOff : BitVec 8)
+    (table entry succSlot target oldPC : BitVec 32)
+    (hmatch : s.bytePC.toNat = m.pc.val) (hnowrap : s.bytePC.toNat + 1 < 2^32)
+    (hfetched : s.cpu.r0 = 91)
+    (hslot : ThumbReturn.aligned (s.frame + 84)) (hwrite : s.mem (s.frame + 84) = some oldPC)
+    (hdPool : s.mem (((s.cpu.pc + 6 + 4) &&& 0xfffffffc) + (dOff.zeroExtend 32 <<< 2)) = some table)
+    (hdSep : ((s.cpu.pc + 6 + 4) &&& 0xfffffffc) + (dOff.zeroExtend 32 <<< 2) ≠ s.frame + 84)
+    (hentry : s.mem (table + 364) = some entry) (htableSep : table + 364 ≠ s.frame + 84)
+    (htableAlign : ThumbReturn.aligned (table + 364)) (hentryTag : entry.getLsbD 0 = true)
+    (hjPool : s.mem ((((entry &&& 0xfffffffe) + 4) &&& 0xfffffffc) +
+      (jOff.zeroExtend 32 <<< 2)) = some succSlot)
+    (hjSep : (((entry &&& 0xfffffffe) + 4) &&& 0xfffffffc) +
+      (jOff.zeroExtend 32 <<< 2) ≠ s.frame + 84)
+    (hsucc : s.mem succSlot = some target) (hsuccSep : succSlot ≠ s.frame + 84)
+    (hsuccAlign : ThumbReturn.aligned succSlot) (htag : target.getLsbD 0 = true) :
+    ∃ t p,
+      (ThumbDispatch.dispatchTail dOff s).bind (fun d => do
+        let cpu ← ThumbStop.jumpdestHandler d.mem jOff d.cpu
+        some {d with cpu := cpu}) = some t ∧
+      t.cpu.pc = target &&& 0xfffffffe ∧ t.bytePC.toNat = p.val ∧
+      t.mem (s.frame + 84) = some s.bytePC ∧
+      (∀ addr, addr ≠ s.frame + 84 → t.mem addr = s.mem addr) ∧
+      evm_ref.step m = ok (.Running, {m with pc := p}) := by
+  have hcap := m.code.property
+  obtain ⟨p, hadd, hp⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hindex : s.cpu.r0 <<< 2 = 364 := by rw [hfetched]; decide
+  obtain ⟨d, hd, hdpc, hbyte, hframe, hmem⟩ :=
+    ThumbDispatch.dispatchTail_correct s dOff table entry oldPC hslot hwrite hdPool hdSep
+      (by rwa [hindex]) (by rwa [hindex]) (by rwa [hindex]) hentryTag
+  have hjPool' : d.mem (((d.cpu.pc + 4) &&& 0xfffffffc) +
+      (jOff.zeroExtend 32 <<< 2)) = some succSlot := by
+    rw [hdpc]
+    erw [hmem _ hjSep]
+    exact hjPool
+  have hj := ThumbStop.jumpdestHandler_correct d.cpu d.mem jOff succSlot target
+    hjPool' hsuccAlign ((hmem _ hsuccSep).trans hsucc) htag
+  rw [hd]
+  change ∃ t p, (ThumbStop.jumpdestHandler d.mem jOff d.cpu).bind
+    (fun cpu => some {d with cpu := cpu}) = some t ∧ _
+  rw [hj]
+  refine ⟨_, p, rfl, rfl, ?_, hframe, hmem, reference_jumpdest m hrun hpc hop p hadd⟩
+  change d.bytePC.toNat = p.val
+  rw [hbyte, BitVec.toNat_add]
+  change (s.bytePC.toNat + 1) % 2^32 = p.val
+  rw [Nat.mod_eq_of_lt hnowrap, hmatch]
+  simpa using hp.symm
+
 /-- A threaded JUMPDEST entry reaches `evm_succ` and leaves the bytecode PC
 at the same value as the extracted step. Stream construction, the preceding
 bounds check, and installation of the continuation are outside this theorem. -/
