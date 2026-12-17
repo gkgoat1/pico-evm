@@ -515,6 +515,55 @@ def push (m : Machine) (w : Array Std.U8 32#usize) : RustM Machine := do
   let v ← alloc.vec.Vec.push m.stack w
   ok { m with stack := v }
 
+/-- [evm_ref::is_jumpdest]: loop body 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 232:4-240:5 -/
+@[rust_loop_body]
+def is_jumpdest_loop.body
+  (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
+  RustM (ControlFlow Std.Usize Std.Usize)
+  := do
+  if pc < «at»
+  then
+    let op ← Slice.index_usize code pc
+    let width ←
+      if op >= 96#u8
+      then
+        if op <= 127#u8
+        then
+          do
+          let i ← op - 95#u8
+          let i1 ← lift (UScalar.cast .Usize i)
+          1#usize + i1
+        else ok 1#usize
+      else ok 1#usize
+    let pc1 ← core.num.Usize.saturating_add pc width
+    ok (cont pc1)
+  else ok (done pc)
+
+/-- [evm_ref::is_jumpdest]: loop 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 232:4-240:5 -/
+@[rust_loop]
+def is_jumpdest_loop
+  (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
+  RustM Std.Usize
+  := do
+  loop
+    (fun pc1 => is_jumpdest_loop.body code «at» pc1)
+    pc
+
+/-- [evm_ref::is_jumpdest]:
+    Source: 'crates/evm-ref/src/lib.rs', lines 227:0-242:1 -/
+def is_jumpdest (code : Slice Std.U8) («at» : Std.Usize) : RustM Bool := do
+  let i ← core.slice.Slice.len code
+  if «at» >= i
+  then ok false
+  else
+    let i1 ← Slice.index_usize code «at»
+    if i1 != 91#u8
+    then ok false
+    else let pc ← is_jumpdest_loop code «at» 0#usize
+         ok (pc = «at»)
+
 /-- [evm_ref::dest_index::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}::call_mut]:
     Source: 'crates/evm-ref/src/lib.rs', lines 220:29-220:40 -/
 def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
@@ -722,17 +771,11 @@ def step (m : Machine) : RustM (Status × Machine) := do
               | core.option.Option.None =>
                 ok (Status.Invalid, { m2 with status := Status.Invalid })
               | core.option.Option.Some «at» =>
-                let i2 ← alloc.vec.Vec.len m2.code
-                if «at» < i2
-                then
-                  let i3 ←
-                    alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
-                      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT Std.U8)
-                      m2.code «at»
-                  if i3 = 91#u8
-                  then ok (m2.status, { m2 with pc := «at» })
-                  else
-                    ok (Status.Invalid, { m2 with status := Status.Invalid })
+                let s1 ←
+                  alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref m2.code
+                let b1 ← is_jumpdest s1 «at»
+                if b1
+                then ok (m2.status, { m2 with pc := «at» })
                 else ok (Status.Invalid, { m2 with status := Status.Invalid })
             else
               let i2 ← m2.pc + 1#usize
@@ -760,7 +803,7 @@ def step (m : Machine) : RustM (Status × Machine) := do
       | _ => ok (Status.Invalid, { m with status := Status.Invalid })
 
 /-- [evm_ref::run]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 228:4-236:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 246:4-254:1
     Visibility: public -/
 @[rust_loop_body]
 def run_loop.body
@@ -784,7 +827,7 @@ def run_loop.body
     else ok (cont (iter1, m1))
 
 /-- [evm_ref::run]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 228:4-236:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 246:4-254:1
     Visibility: public -/
 @[rust_loop]
 def run_loop
@@ -796,7 +839,7 @@ def run_loop
     (iter, m)
 
 /-- [evm_ref::run]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 227:0-236:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 245:0-254:1
     Visibility: public -/
 def run (m : Machine) : RustM (Status × Machine) := do
   let i ← alloc.vec.Vec.len m.code
@@ -805,7 +848,7 @@ def run (m : Machine) : RustM (Status × Machine) := do
   run_loop { start := 0#usize, «end» := i2 } m
 
 /-- [evm_ref::model_matches_thumb]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 239:0-241:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 257:0-259:1
     Visibility: public -/
 def model_matches_thumb
   (_code : Slice Std.U8) : RustM (core.option.Option Bool) := do

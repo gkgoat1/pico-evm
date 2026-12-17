@@ -189,7 +189,7 @@ pub fn step(m: &mut Machine) -> Status {
                 if !nonzero {
                     m.pc += 1;
                 } else if let Some(at) = dest_index(&dest) {
-                    if at < m.code.len() && m.code[at] == 0x5b {
+                    if is_jumpdest(&m.code, at) {
                         m.pc = at;
                     } else {
                         m.status = Status::Invalid;
@@ -221,6 +221,24 @@ fn dest_index(word: &[u8; 32]) -> Option<usize> {
         return None;
     }
     Some(u32::from_be_bytes(word[28..32].try_into().ok()?) as usize)
+}
+
+/// An instruction-start JUMPDEST, not a byte in a PUSH immediate.
+fn is_jumpdest(code: &[u8], at: usize) -> bool {
+    if at >= code.len() || code[at] != 0x5b {
+        return false;
+    }
+    let mut pc = 0usize;
+    while pc < at {
+        let op = code[pc];
+        let width = if op >= 0x60 && op <= 0x7f {
+            1 + (op - 0x5f) as usize
+        } else {
+            1
+        };
+        pc = pc.saturating_add(width);
+    }
+    pc == at
 }
 
 /// Run until stop, invalid, underflow, or pending.
@@ -308,6 +326,26 @@ mod tests {
         let mut m = Machine::new(code);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn jumpi_rejects_a_jumpdest_in_push_data() {
+        let mut m = Machine::new(vec![0x60, 0x5b, 0x57]);
+        m.pc = 2;
+        m.stack.extend([word_u8(1), word_u8(1)]);
+        assert_eq!(step(&mut m), Status::Invalid);
+        assert_eq!(m.pc, 2);
+    }
+
+    #[test]
+    fn jumpdest_check_skips_push_data() {
+        let mut code = [0x5b; 34];
+        code[0] = 0x7f; // PUSH32: the next 32 bytes are data.
+        assert!((1..33).all(|i| !is_jumpdest(&code, i)));
+        assert!(is_jumpdest(&code, 33));
+        assert!(!is_jumpdest(&code, 34));
+        assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
+        assert!(is_jumpdest(&[0x5b], 0));
     }
 
     #[test]
