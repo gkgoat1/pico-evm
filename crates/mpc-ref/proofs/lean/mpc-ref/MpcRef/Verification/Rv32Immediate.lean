@@ -85,4 +85,42 @@ theorem logic_encoded (op : Logic) (s : Share) (imm : U32) :
   cases op <;> simpa [Logic.eval, Logic.deviceWord, Logic.serverWord, rv32.xor_imm,
     rv32.or_imm, rv32.and_imm, RegisterLogic.low32_pair_correct, lift] using he
 
+/-- A valid immediate-logic word decodes to a register write without
+consuming any triples. -/
+theorem decode_logic (op : Logic) (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool)
+    (h : IsLogic op inst) (out : Share)
+    (he : op.eval (Rv32Xor.readField g inst 15) (immediate inst) = ok out) :
+    rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (Rv32Xor.regField inst 7)) out
+      (g.pc.wrapping_add 4#u32)), pool) := by
+  have hop : rv32.opcode inst = ok 19#u32 :=
+    congrArg (fun v : BitVec 32 => ok (@UScalar.mk .U32 v)) h.1
+  have himm := op_imm_logic op g inst pool h out he
+  simp [rv32.RvGuest.decode, Rv32Xor.rd_of_correct, core.num.U32.wrapping_add,
+    rust_primitives.arithmetic.wrapping_add_u32, hop, himm,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
+  rfl
+
+/-- Exact encoded lane results extend through the whole extracted step.
+Sources are read after normalizing x0; a write to x0 is discarded. -/
+theorem step_logic_encoded (op : Logic) (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (h : IsLogic op inst) :
+    ∃ zero : Share, zero.device.val = List.replicate 32 (0#u8) ∧
+      zero.server.val = List.replicate 32 (0#u8) ∧
+      let before := {g with regs := g.regs.set 0#usize zero}
+      let src := Rv32Xor.readField before inst 15
+      let imm := immediate inst
+      let rd := Rv32Xor.regField inst 7
+      ∃ out : Share, out.device.val = List.replicate 28 (0#u8) ++
+        ShareEncoding.lowBytes (op.deviceWord (RegisterLogic.lowWord src.device) imm) ∧
+        out.server.val = List.replicate 28 (0#u8) ++
+          ShareEncoding.lowBytes (op.serverWord (RegisterLogic.lowWord src.server) imm) ∧
+        let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+        rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+          regs := regs.set 0#usize zero, pc := g.pc.wrapping_add 4#u32}, ts) := by
+  obtain ⟨zero, hz, hd, hs⟩ := Rv32Xor.zero_share_correct
+  let before := {g with regs := g.regs.set 0#usize zero}
+  obtain ⟨out, he, hdev, hserver⟩ := logic_encoded op (Rv32Xor.readField before inst 15) (immediate inst)
+  exact ⟨zero, hd, hs, out, hdev, hserver,
+    Rv32Xor.step_write_no_triples g inst ts zero out hz (decode_logic op before inst _ h out he)⟩
+
 end MpcRef.Rv32Immediate

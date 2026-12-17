@@ -146,10 +146,13 @@ private theorem full_suffix (ts : Slice Triple) :
     core.ops.range.RangeFromUsize.Insts.CoreSliceIndexSliceIndexSliceSlice.get,
     rust_primitives.slice.slice_length, rust_primitives.slice.slice_slice, Slice.subslice]
 
-private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst)
+/-- Commit a decoded register write that leaves the triple pool untouched. -/
+theorem step_write_no_triples (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
     (zero out : Share) (hz : rv32.zero_share = ok zero)
-    (hx : let before := {g with regs := g.regs.set 0#usize zero}
-      rv32.xor_regs (readField before inst 15) (readField before inst 20) = ok out) :
+    (hdec : let before := {g with regs := g.regs.set 0#usize zero}
+      let pool : rv32.Pool := {triples := ts, i := 0#usize}
+      rv32.RvGuest.decode before inst pool = ok (.Ok (.Write (.Some (regField inst 7)) out
+        (g.pc.wrapping_add 4#u32)), pool)) :
     let before := {g with regs := g.regs.set 0#usize zero}
     let rd := regField inst 7
     let regs := if rd = 0#usize then before.regs else before.regs.set rd out
@@ -158,7 +161,7 @@ private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) 
       pc := g.pc.wrapping_add 4#u32 }, ts) := by
   let before := {g with regs := g.regs.set 0#usize zero}
   let pool : rv32.Pool := {triples := ts, i := 0#usize}
-  have hdec := decode_xor_eq before inst pool h out (op_reg_xor_eq before inst pool h out hx)
+  change rv32.RvGuest.decode before inst pool = _ at hdec
   let regs := if regField inst 7 = 0#usize then before.regs else before.regs.set (regField inst 7) out
   let after := {before with regs := regs, pc := g.pc.wrapping_add 4#u32}
   have hcommit : rv32.RvGuest.commit before (.Write (.Some (regField inst 7)) out
@@ -170,6 +173,19 @@ private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) 
     core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch,
     hcommit, rv32.Pool.used, full_suffix, hfinal]
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem step_xor_eq (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple) (h : IsXor inst)
+    (zero out : Share) (hz : rv32.zero_share = ok zero)
+    (hx : let before := {g with regs := g.regs.set 0#usize zero}
+      rv32.xor_regs (readField before inst 15) (readField before inst 20) = ok out) :
+    let before := {g with regs := g.regs.set 0#usize zero}
+    let rd := regField inst 7
+    let regs := if rd = 0#usize then before.regs else before.regs.set rd out
+    rv32.RvGuest.step g inst ts = ok (.Ok (), {g with
+      regs := regs.set 0#usize zero
+      pc := g.pc.wrapping_add 4#u32 }, ts) :=
+  step_write_no_triples g inst ts zero out hz
+    (decode_xor_eq _ inst _ h out (op_reg_xor_eq _ inst _ h out hx))
 
 /-- Complete extracted XOR step, given the shared zero returned by the
 initializer. Read sources after resetting x0, discard a write to x0, and
