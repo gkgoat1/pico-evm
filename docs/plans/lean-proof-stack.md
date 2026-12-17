@@ -199,8 +199,8 @@ Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   ADD have checked reference-to-model proofs. EOF agrees; truncated PUSH1 intentionally differs.
   The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
-  the XOR execution clause pass the standard axiom audit. A standalone hart configuration and guest-state
-  refinement are open.
+  the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
+  adds one upstream platform query to its audit. A standalone hart configuration and guest-state refinement are open.
 - Phases 5–7: Byte dispatch through STOP return, the byte-mode EOF return, and threaded NEXT through JUMPDEST
   are checked from explicit cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
   checked steps through STOP; the full firmware theorem is open.
