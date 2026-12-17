@@ -227,4 +227,121 @@ theorem pop2Store_height (mem : Memory) (base height addr : Word) (scratch : Nat
     rw [ThumbMemory.wordView_storeWord _ _ _ _ ha hr]
     simp [ThumbReturn.writeWord]
 
+/-- Read the height, store the decremented word, then read the stack base.
+An empty stack returns before the store and base load. -/
+def popWordFromFrame (mem : Memory) (readable : Word → Bool) (frame dst : Word) : Option Outcome := do
+  let height ← ThumbMemory.wordView mem readable (frame + 36)
+  if height = 0 then pure ⟨3, height, mem⟩ else
+    let height' := height - 1
+    let after := ThumbMemory.storeWord mem (frame + 36).toNat height'
+    let base ← ThumbMemory.wordView after readable (frame + 28)
+    pure ⟨0, height', copy after dst.toNat (slotAddress base height').toNat 32⟩
+
+/-- Read the scratch pointer again from the first pop's memory before the
+second call. This projects out the helper prologues and epilogues. -/
+def pop2FromFrame (mem : Memory) (readable : Word → Bool) (frame : Word) : Option Outcome := do
+  let scratch ← ThumbMemory.wordView mem readable (frame + 48)
+  let first ← popWordFromFrame mem readable frame scratch
+  if first.status = 0 then
+    let scratch' ← ThumbMemory.wordView first.mem readable (frame + 48)
+    popWordFromFrame first.mem readable frame (scratch' + 32)
+  else pure first
+
+theorem popWordFromFrame_empty (mem : Memory) (readable : Word → Bool) (frame dst : Word)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some 0) :
+    popWordFromFrame mem readable frame dst = some ⟨3, 0, mem⟩ := by
+  unfold popWordFromFrame
+  rw [hh]
+  rfl
+
+theorem popWordFromFrame_eq (mem : Memory) (readable : Word → Bool) (frame dst base height : Word)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : height ≠ 0 → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true) :
+    popWordFromFrame mem readable frame dst = some (popWordStore mem base height (frame + 36).toNat dst.toNat) := by
+  by_cases he : height = 0
+  · subst height
+    exact popWordFromFrame_empty mem readable frame dst hh
+  · have hne : frame + (28 : Word) ≠ frame + 36 := by
+      rw [ne_eq, BitVec.add_right_inj]
+      decide
+    unfold popWordFromFrame
+    rw [hh]
+    change (if height = 0 then _ else _) = _
+    rw [ite_eq_right he]
+    dsimp only
+    rw [ThumbMemory.wordView_storeWord _ _ _ _ ha hr]
+    have hbase := hb he
+    simp only [ThumbReturn.writeWord, ite_eq_right hne, hbase, popWordStore, ite_eq_right he]
+    rfl
+
+private theorem wordView_after_copy (mem : Memory) (readable : Word → Bool) (dst src : Nat) (addr : Word)
+    (hout : addr.toNat + 4 ≤ dst ∨ dst + 32 ≤ addr.toNat) :
+    ThumbMemory.wordView (copy mem dst src 32) readable addr = ThumbMemory.wordView mem readable addr := by
+  apply ThumbMemory.wordView_congr
+  intro i hi
+  exact ThumbByteLoop.copy_outside _ _ _ _ _ (by omega)
+
+/-- The frame-backed projection agrees with the value-backed model when the
+first copy does not overwrite any of the three words reloaded for the second
+pop. On an empty stack, neither path needs a base read. -/
+theorem pop2FromFrame_eq (mem : Memory) (readable : Word → Bool) (frame base height scratch : Word)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : height ≠ 0 → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hsep : ∀ addr ∈ [frame + 28, frame + 36, frame + 48],
+      addr.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ addr.toNat) :
+    pop2FromFrame mem readable frame = some (pop2Store mem base height (frame + 36).toNat scratch.toNat) := by
+  unfold pop2FromFrame
+  rw [hs]
+  change (do
+    let first ← popWordFromFrame mem readable frame scratch
+    _) = _
+  rw [popWordFromFrame_eq _ _ _ _ base height hh hb ha hr]
+  by_cases he : height = 0
+  · subst height
+    rfl
+  let haddr := frame + 36
+  let saved := ThumbMemory.storeWord mem haddr.toNat (height - 1)
+  let after := copy saved scratch.toNat (slotAddress base (height - 1)).toNat 32
+  have keep (addr : Word) (hm : addr ∈ [frame + 28, frame + 36, frame + 48]) :
+      ThumbMemory.wordView after readable addr =
+        ThumbReturn.writeWord (ThumbMemory.wordView mem readable) haddr (height - 1) addr := by
+    rw [wordView_after_copy _ _ _ _ _ (hsep addr hm)]
+    rw [ThumbMemory.wordView_storeWord _ _ _ _ ha hr]
+  have hbase : ThumbMemory.wordView after readable (frame + 28) = some base := by
+    rw [keep _ (by simp)]
+    have hne : frame + (28 : Word) ≠ haddr := by
+      dsimp only [haddr]
+      rw [ne_eq, BitVec.add_right_inj]
+      decide
+    exact (ite_eq_right hne).trans (hb he)
+  have hheight : ThumbMemory.wordView after readable haddr = some (height - 1) := by
+    rw [keep _ (by simp [haddr])]
+    simp [ThumbReturn.writeWord]
+  have hScratch : ThumbMemory.wordView after readable (frame + 48) = some scratch := by
+    rw [keep _ (by simp)]
+    have hne : frame + (48 : Word) ≠ haddr := by
+      dsimp only [haddr]
+      rw [ne_eq, BitVec.add_right_inj]
+      decide
+    exact (ite_eq_right hne).trans hs
+  unfold pop2Store
+  rw [show popWordStore mem base height (frame + 36).toNat scratch.toNat = ⟨0, height - 1, after⟩ by
+    unfold popWordStore
+    rw [ite_eq_right he]]
+  change (do
+    let scratch' ← ThumbMemory.wordView after readable (frame + 48)
+    popWordFromFrame after readable frame (scratch' + 32)) =
+    some (popWordStore after base (height - 1) haddr.toNat (scratch.toNat + 32))
+  rw [hScratch]
+  change popWordFromFrame after readable frame (scratch + 32) = _
+  rw [popWordFromFrame_eq _ _ _ _ base (height - 1) hheight (fun _ => hbase) ha hr]
+  have haddr' : (scratch + 32).toNat = scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt hfit
+  rw [haddr']
+
 end PicoEvm.ThumbPop
