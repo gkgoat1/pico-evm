@@ -216,7 +216,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   `DONE` and nonpaged `NEXT` to JUMPDEST dispatch. Paged execution and actual image construction remain open.
   The projected ADD path copies both operands, adds in place, and pushes the exact extracted Rust result.
   Ordered frame reads and height stores agree with the resolved body under disjointness premises.
-  Both short-stack cases match Rust at the body level. The helper ABI and full firmware theorem remain open.
+  Both short-stack cases match Rust at the body level. The projected tail reaches the tagged
+  continuation or returns the error through the interpreter epilogue, assuming saved slots and
+  resolved literals. The helper ABI and full firmware theorem remain open.
 - Phase 8a: The extracted RV32 runner fetches and executes programs of up to 10,000 XOR, XORI, ORI,
   and ANDI words from PC zero without consuming triples. The registers reconstruct to the clear
   execution, and each party can replay its final register file from its own initial register bytes.

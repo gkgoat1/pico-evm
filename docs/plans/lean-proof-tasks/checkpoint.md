@@ -80,7 +80,9 @@ The projected ADD success path pops two operands into scratch, adds in place, an
 back to the stack. The proof checks the descending byte loads and stores, including exact destination
 aliasing with the top operand, and matches the entire live stack to the extracted Rust step. Both short
 stacks return status 3 before arithmetic. With a separated frame, the ordered body reloads the scratch
-pointer, cap, base, and height, and retains the final height store.
+pointer, cap, base, and height, and retains the final height store. The projected tail uses the
+post-body memory to reach the tagged continuation or return through the interpreter epilogue.
+Those transfer proofs assume readable saved words and resolved literals.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
@@ -113,7 +115,7 @@ It receives only the observer’s initial shares and the authorized clear output
 ## 3. Still open
 
 - **EVM:** remaining opcodes and error cases, host callbacks, sentinel and resume semantics, and full firmware simulation.
-  ADD still lacks the final transfer and a helper ABI proof.
+  ADD transfer proofs start after the helper calls and do not establish the helper ABI.
 - **Thumb validation:** full mnemonic coverage and the QEMU, Fox HOL4, and DDI0419 validation matrix remain open.
 - **RV32:** the I/M export reuses upstream RV32 platform parameters. XOR preserves the register-file relation.
   Other instructions, fetch, and Sail PC retirement remain open.

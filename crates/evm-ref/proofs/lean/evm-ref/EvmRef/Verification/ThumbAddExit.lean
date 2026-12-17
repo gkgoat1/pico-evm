@@ -95,4 +95,65 @@ theorem fromFrame_resume (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
     ThumbReturn.doneTail_success _ _ _ _ _ savedLR slot target hz ha hlr hlit hslot ht htag]
   rfl
 
+/-- Run the ordered body, its tail, and the interpreter epilogue. Callers
+use this projection only when the tail branches to `evm_halt`. -/
+def haltFromFrame (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame : Word) (cpu : ThumbStop.State) (sp succLiteral haltLiteral : Word) :
+    Option ThumbReturn.Returned := do
+  let (body, exit, sp') ← fromFrame mem readable frame cpu sp succLiteral haltLiteral
+  if body.status = 0 then none else
+    ThumbReturn.haltReturn exit frame sp' (ThumbMemory.wordView body.mem readable)
+
+/-- The caller sees the body's error status, and the status store is a
+four-byte update to the body's final memory. Saved words are post-body premises. -/
+theorem haltFromFrame_returns (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame : Word) (cpu : ThumbStop.State) (sp succLiteral haltLiteral halt : Word)
+    (body : ThumbPop.Outcome) (saved : ThumbReturn.Saved) (fn savedLR old : Word)
+    (hbody : ThumbAddMemory.stackBodyFromFrame mem readable frame = some body)
+    (hn : body.status ≠ 0) (hsp : aligned sp)
+    (hf : ThumbMemory.wordView body.mem readable sp = some fn)
+    (hpop : ThumbMemory.wordView body.mem readable (sp + 4) = some savedLR)
+    (hlit : ThumbMemory.wordView body.mem readable haltLiteral = some halt)
+    (htag : halt.getLsbD 0 = true)
+    (hwrite : ThumbMemory.wordView body.mem readable (frame + 80) = some old)
+    (hread : readable (frame + 80) = true)
+    (ha : aligned (frame + 80) ∧ aligned (sp + 8))
+    (hs : ThumbReturn.stackMatch (ThumbMemory.wordView body.mem readable) (sp + 8) saved)
+    (hne : ∀ i ∈ ([4, 8, 12, 16, 20] : List Word), sp + 8 + i ≠ frame + 80)
+    (hreturn : saved.lr.getLsbD 0 = true) :
+    haltFromFrame mem readable frame cpu sp succLiteral haltLiteral = some {
+      status := body.status
+      pc := saved.lr &&& 0xfffffffe
+      sp := sp + 8 + 24
+      r4 := saved.r4
+      r5 := saved.r5
+      r6 := saved.r6
+      r7 := saved.r7
+      memory := ThumbMemory.wordView
+        (ThumbMemory.storeWord body.mem (frame + 80).toNat body.status) readable } := by
+  let view := ThumbMemory.wordView body.mem readable
+  let entry := {cpu with r0 := body.status}
+  let exit := { entry with
+    pc := halt &&& 0xfffffffe
+    r1 := halt
+    n := body.status.msb
+    z := false
+    c := true
+    v := false }
+  have htail : tail entry sp succLiteral haltLiteral view = some (exit, sp + 8) :=
+    (tail_eq_done entry sp succLiteral haltLiteral view fn hsp hf).trans
+      (ThumbReturn.doneTail_error entry sp succLiteral haltLiteral view savedLR halt hn hsp hpop hlit htag)
+  have hexit : fromFrame mem readable frame cpu sp succLiteral haltLiteral = some (body, exit, sp + 8) := by
+    unfold fromFrame
+    rw [hbody]
+    change (do let e ← tail entry sp succLiteral haltLiteral view; some (body, e)) = _
+    rw [htail]
+    rfl
+  unfold haltFromFrame
+  rw [hexit]
+  change (if body.status = 0 then none else ThumbReturn.haltReturn exit frame (sp + 8) view) = _
+  rw [ite_eq_right hn]
+  rw [ThumbMemory.wordView_storeWord _ _ _ _ ha.1 hread]
+  exact ThumbReturn.haltReturn_correct _ frame (sp + 8) view saved old hwrite ha hs hne hreturn
+
 end PicoEvm.ThumbAddExit
