@@ -1,6 +1,6 @@
 module
 
-public import EvmRef.Verification.ThumbAdd
+public import EvmRef.Verification.AddReference
 
 @[expose] public section
 
@@ -204,5 +204,43 @@ theorem product_exact (as₀ bs : List (BitVec 8)) (ha : as₀.length = 32) (hb 
     _ < 256^32 * 256^32 := Nat.mul_lt_mul_of_lt_of_le h₁ (Nat.le_of_lt h₂) (by decide)
     _ = 256^64 := (Nat.pow_add 256 32 32).symm
   rwa [Nat.mod_eq_of_lt hout, Nat.mod_eq_of_lt hfit] at h
+
+theorem value_append (xs ys : List (BitVec 8)) :
+    value (xs ++ ys) = value xs + 256 ^ xs.length * value ys := by
+  induction xs with
+  | nil => simp [value]
+  | cons x xs ih =>
+    simp only [List.cons_append, value, List.length_cons, Nat.pow_succ', ih,
+      Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
+
+/-- The first `n` little-endian bytes give the value modulo their width. -/
+theorem value_take (bs : List (BitVec 8)) (n : Nat) (hn : n ≤ bs.length) :
+    value (bs.take n) = value bs % 256 ^ n := by
+  have hl : (bs.take n).length = n := by simp [Nat.min_eq_left hn]
+  have h := value_append (bs.take n) (bs.drop n)
+  rw [List.take_append_drop, hl] at h
+  have hv := value_lt (bs.take n)
+  rw [hl] at hv
+  rw [h, Nat.add_comm, Nat.mul_add_mod_self_left, Nat.mod_eq_of_lt hv]
+
+/-- The wrapper writes the low 32 product bytes to the destination in reverse order. -/
+def lowProductBE (a b : List (BitVec 8)) : List (BitVec 8) :=
+  ((product a.reverse b.reverse).take 32).reverse
+
+@[simp] theorem lowProductBE_length (a b : List (BitVec 8)) : (lowProductBE a b).length = 32 := by
+  simp [lowProductBE]
+
+/-- The projected big-endian output decodes to standard modular EVM MUL. -/
+theorem lowProductBE_correct (a b : List (BitVec 8)) (ha : a.length = 32) (hb : b.length = 32) :
+    (BitVec.fromBEBytes (lowProductBE a b)).setWidth 256 =
+      (BitVec.fromBEBytes a).setWidth 256 * (BitVec.fromBEBytes b).setWidth 256 := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_mul, BitVec.fromBEBytes, BitVec.toNat_cast,
+    AddReference.fromLEBytes_value]
+  simp only [lowProductBE, List.reverse_reverse]
+  rw [value_take _ 32 (by simp), product_exact _ _ (by simpa using ha) (by simpa using hb)]
+  change (value a.reverse * value b.reverse % 2^256) % 2^256 =
+    ((value a.reverse % 2^256) * (value b.reverse % 2^256)) % 2^256
+  rw [Nat.mod_mod, Nat.mul_mod]
 
 end PicoEvm.ThumbMul
