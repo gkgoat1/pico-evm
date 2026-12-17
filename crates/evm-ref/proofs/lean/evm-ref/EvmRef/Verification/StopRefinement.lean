@@ -373,4 +373,52 @@ theorem dispatch_stop_returns (m : Machine) (hrun : m.status = .Running)
     erw [ite_eq_right (Ne.symm hfwd), hframe]
     exact congrArg some hpcMatch
 
+/-- A threaded JUMPDEST entry reaches `evm_succ` and leaves the bytecode PC
+at the same value as the extracted step. Stream construction, the preceding
+bounds check, and installation of the continuation are outside this theorem. -/
+theorem threaded_jumpdest_agrees (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 91#u8)
+    (s : ThumbDispatch.ThreadState) (bytePC entry succSlot target : BitVec 32)
+    (off : BitVec 8) (hmatch : bytePC.toNat = m.pc.val)
+    (hnowrap : bytePC.toNat + 1 < 2^32)
+    (ha : ThumbReturn.aligned s.streamPC ∧ ThumbReturn.aligned (s.frame + 84))
+    (hread : s.mem s.streamPC = some entry) (hentry : entry.getLsbD 0 = true)
+    (hframe : s.mem (s.frame + 84) = some bytePC)
+    (hpool : s.mem ((((entry &&& 0xfffffffe) + 4) &&& 0xfffffffc) +
+      (off.zeroExtend 32 <<< 2)) = some succSlot)
+    (hsep : (((entry &&& 0xfffffffe) + 4) &&& 0xfffffffc) +
+      (off.zeroExtend 32 <<< 2) ≠ s.frame + 84)
+    (hsucc : s.mem succSlot = some target) (hsuccSep : succSlot ≠ s.frame + 84)
+    (hsuccAlign : ThumbReturn.aligned succSlot) (htag : target.getLsbD 0 = true) :
+    ∃ t p,
+      (ThumbDispatch.threadedTail bytePC s).bind (fun d => do
+        let cpu ← ThumbStop.jumpdestHandler d.mem off d.cpu
+        some { d with cpu := cpu }) = some t ∧
+      t.cpu.pc = target &&& 0xfffffffe ∧ t.streamPC = s.streamPC + 4 ∧
+      (t.mem (s.frame + 84)).map BitVec.toNat = some p.val ∧
+      evm_ref.step m = ok (.Running, {m with pc := p}) := by
+  have hcap := m.code.property
+  obtain ⟨p, hadd, hp⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  obtain ⟨d, hd, hdpc, hstream, _, hwrite, hmem⟩ :=
+    ThumbDispatch.threadedTail_correct s bytePC entry ha hread hframe hentry
+  have hpool' : d.mem (((d.cpu.pc + 4) &&& 0xfffffffc) + (off.zeroExtend 32 <<< 2)) =
+      some succSlot := by
+    rw [hdpc]
+    erw [hmem _ hsep]
+    exact hpool
+  have hsucc' : d.mem succSlot = some target := (hmem _ hsuccSep).trans hsucc
+  have hj := ThumbStop.jumpdestHandler_correct d.cpu d.mem off succSlot target
+    hpool' hsuccAlign hsucc' htag
+  rw [hd]
+  change ∃ t p, (ThumbStop.jumpdestHandler d.mem off d.cpu).bind
+    (fun cpu => some {d with cpu := cpu}) = some t ∧ _
+  rw [hj]
+  refine ⟨_, p, rfl, rfl, hstream, ?_, reference_jumpdest m hrun hpc hop p hadd⟩
+  change (d.mem (s.frame + 84)).map BitVec.toNat = some p.val
+  rw [hwrite]
+  simp only [Option.map_some, Option.some.injEq, BitVec.toNat_add]
+  change (bytePC.toNat + 1) % 2^32 = p.val
+  rw [Nat.mod_eq_of_lt hnowrap, hmatch]
+  simpa using hp.symm
+
 end PicoEvm.StopRefinement
