@@ -1,7 +1,7 @@
 import MpcRef.Verification.Rv32Pool
 import MpcRef.Verification.Rv32Mask
 import MpcRef.Verification.BeaverBytes
-import MpcRef.Verification.ShareEncoding
+import MpcRef.Verification.Rv32Xor
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -89,5 +89,36 @@ theorem and_regs_public_right (a b : Share) (pool : rv32.Pool)
   have hy : rv32.clear_u32 b = ok y := RegisterLogic.clear_u32_correct b
   obtain ⟨out, x, hx, he, ho⟩ := ShareEncoding.and_imm_open a y
   exact ⟨out, by simp [rv32.and_regs, ha, hb, hy, he], by simp only [hx, hy, bind_ok, ho]⟩
+
+/-- Standard R-type AND encoding. -/
+def IsAnd (inst : U32) : Prop :=
+  inst.bv &&& 127 = 0x33 ∧ (inst.bv >>> 12) &&& 7 = 7 ∧ (inst.bv >>> 25) &&& 127 = 0
+
+/-- The extracted register dispatch calls AND on the two decoded sources. -/
+theorem op_reg_and (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool) (h : IsAnd inst) :
+    rv32.RvGuest.op_reg g inst pool =
+      rv32.and_regs (Rv32Xor.readField g inst 15) (Rv32Xor.readField g inst 20) pool := by
+  have h3 : rv32.funct3 inst = ok 7#u32 := by
+    simp [rv32.funct3, Rv32Xor.shr inst 12#i32 (by decide) (by decide)]
+    exact congrArg (@UScalar.mk .U32) h.2.1
+  have h7 : rv32.funct7 inst = ok 0#u32 := by
+    simp [rv32.funct7, Rv32Xor.shr inst 25#i32 (by decide) (by decide)]
+    exact congrArg (@UScalar.mk .U32) h.2.2
+  simp [rv32.RvGuest.op_reg, Rv32Xor.rs1_of_correct, Rv32Xor.rs2_of_correct,
+    Rv32Xor.index_reg, h3, h7]
+  rfl
+
+/-- Successful AND decoding retains the helper's returned pool. -/
+theorem decode_and (g : rv32.RvGuest) (inst : U32) (pool used : rv32.Pool)
+    (out : Share) (h : IsAnd inst)
+    (he : rv32.and_regs (Rv32Xor.readField g inst 15) (Rv32Xor.readField g inst 20) pool = ok (.Ok out, used)) :
+    rv32.RvGuest.decode g inst pool = ok (.Ok (.Write (.Some (Rv32Xor.regField inst 7)) out
+      (g.pc.wrapping_add 4#u32)), used) := by
+  have hop : rv32.opcode inst = ok 51#u32 :=
+    congrArg (fun v : BitVec 32 => ok (@UScalar.mk .U32 v)) h.1
+  simp [rv32.RvGuest.decode, Rv32Xor.rd_of_correct, core.num.U32.wrapping_add,
+    rust_primitives.arithmetic.wrapping_add_u32, hop, op_reg_and g inst pool h, he,
+    core.result.Result.Insts.CoreOpsTry_traitTryTResultInfallibleE.branch, rv32.finish]
+  rfl
 
 end MpcRef.Rv32And

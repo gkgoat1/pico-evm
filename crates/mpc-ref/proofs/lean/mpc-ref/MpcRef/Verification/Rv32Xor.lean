@@ -14,7 +14,7 @@ namespace MpcRef.Rv32Xor
 def regField (inst : U32) (shift : Nat) : Usize :=
   UScalar.cast .Usize (@UScalar.mk .U32 ((inst.bv >>> shift) &&& (31 : BitVec 32)))
 
-private theorem shr (v : U32) (i : I32) (hn : 0 ≤ i.val) (hb : i.toNat < 32) :
+theorem shr (v : U32) (i : I32) (hn : 0 ≤ i.val) (hb : i.toNat < 32) :
     (v >>> i : RustM U32) = ok ⟨v.bv >>> i.toNat⟩ := by
   change UScalar.shiftRight_IScalar v i = _
   simp [UScalar.shiftRight_IScalar, UScalar.shiftRight, hn, hb]
@@ -49,7 +49,7 @@ def IsXor (inst : U32) : Prop :=
 def readField (g : rv32.RvGuest) (inst : U32) (shift : Nat) : Share :=
   g.regs.val[(regField inst shift).val]'(by simpa using regField_lt inst shift)
 
-private theorem index_reg (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
+theorem index_reg (g : rv32.RvGuest) (inst : U32) (shift : Nat) :
     Array.index_usize g.regs (regField inst shift) = ok (readField g inst shift) := by
   have h : (regField inst shift).val < g.regs.val.length := by simpa using regField_lt inst shift
   simp [Array.index_usize, readField, List.getElem?_eq_getElem h]
