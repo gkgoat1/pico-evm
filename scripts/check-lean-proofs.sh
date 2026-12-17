@@ -43,6 +43,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMul.rippleAt_length PicoEvm.ThumbMul.rippleAt_value \
     PicoEvm.ThumbMulMemory.rippleMem_outside PicoEvm.ThumbMulMemory.rippleMem_at PicoEvm.ThumbMulMemory.rippleMem_end \
     PicoEvm.ThumbMulMemory.rowMem_outside PicoEvm.ThumbMulMemory.rowMem_reads \
+    PicoEvm.ThumbMulMemory.fullMem_reads PicoEvm.ThumbMulMemory.fullMem_outside \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \

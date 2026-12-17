@@ -270,6 +270,46 @@ b1b
 2:
 EPI' crates/evm-fw/asm/arith.S
 
+check_block 'FN evm_u256_mul_full' 'FN evm_u256_mul' 'PRO
+subsp,#8
+movr4,r0
+movr5,r1
+movr6,r2
+movr0,r4
+movsr1,#64
+blevm_bzero
+movsr7,#0
+1:
+cmpr7,#32
+beq6f
+movsr0,#0
+strr0,[sp]
+2:
+ldrr3,[sp]
+cmpr3,#32
+beq5f
+movsr0,#31
+subsr0,r0,r7
+ldrbr1,[r5,r0]
+movsr0,#31
+subsr0,r0,r3
+ldrbr0,[r6,r0]
+mulsr0,r1
+addsr1,r7,r3
+movr2,r0
+movr0,r4
+blevm_ripple
+ldrr3,[sp]
+addsr3,#1
+strr3,[sp]
+b2b
+5:
+addsr7,#1
+b1b
+6:
+addsp,#8
+EPI' crates/evm-fw/asm/arith.S
+
 check_block 'FN evm_u256_iszero' 'FN evm_u256_setbool' 'PRO
 movr4,r0
 movsr5,#0

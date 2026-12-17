@@ -156,4 +156,69 @@ theorem rowMem_reads (mem : Memory) (prod a b n i : Nat)
     rw [hleft, hright, hacc] at h
     exact h
 
+/-- Outer loop of `evm_u256_mul_full`, with its right operand fixed at 32 bytes. -/
+def rowsMem (mem : Memory) (prod a b : Nat) : Nat → Nat → Memory
+  | 0, _ => mem
+  | n + 1, i => rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1)
+
+theorem rowsMem_outside (mem : Memory) (prod a b n i q : Nat) (hq : q < prod ∨ prod + 64 ≤ q) :
+    rowsMem mem prod a b n i q = mem q := by
+  induction n generalizing mem i with
+  | zero => rfl
+  | succ n ih =>
+    change rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1) q = mem q
+    exact (ih _ _).trans (rowMem_outside mem prod (a + n) b 32 i q hq)
+
+theorem rowsMem_reads (mem : Memory) (prod a b n i : Nat)
+    (ha : a + n ≤ prod ∨ prod + 64 ≤ a)
+    (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b) (hi : i + n ≤ 32) :
+    readBytes (rowsMem mem prod a b n i) prod 64 =
+      ThumbMul.productRows (descending mem b 32) (descending mem a n) (readBytes mem prod 64) i := by
+  induction n generalizing mem i with
+  | zero => rfl
+  | succ n ih =>
+    let next := rowMem mem prod (a + n) b 32 i
+    have h := ih next (i + 1) (by omega) (by omega)
+    have keep (base len : Nat) (hs : base + len ≤ prod ∨ prod + 64 ≤ base) :
+        descending next base len = descending mem base len := by
+      apply descending_congr
+      intro q hq hq'
+      exact rowMem_outside _ _ _ _ _ _ _ (by omega)
+    rw [keep b 32 hb, keep a n (by omega), rowMem_reads mem prod (a + n) b 32 i (by omega) hb (by omega)] at h
+    exact h
+
+/-- Clear the temporary product and run both multiplication loops. -/
+def fullMem (mem : Memory) (prod a b : Nat) : Memory :=
+  rowsMem (ThumbByteLoop.zero mem prod 64) prod a b 32 0
+
+/-- The product buffer is the exact checked list product of the entry operands. -/
+theorem fullMem_reads (mem : Memory) (prod a b : Nat)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b) :
+    readBytes (fullMem mem prod a b) prod 64 =
+      ThumbMul.product (descending mem a 32) (descending mem b 32) := by
+  let cleared := ThumbByteLoop.zero mem prod 64
+  have keep (base : Nat) (hs : base + 32 ≤ prod ∨ prod + 64 ≤ base) :
+      descending cleared base 32 = descending mem base 32 := by
+    apply descending_congr
+    intro q hq hq'
+    exact (ThumbByteLoop.zero_at mem prod 64 q).trans (ite_eq_right (by omega))
+  have hz (base n : Nat) : readBytes (fun _ => 0) base n = List.replicate n 0 := by
+    induction n generalizing base with
+    | zero => rfl
+    | succ n ih => rw [readBytes, ih, List.replicate_succ]
+  have zeros : readBytes cleared prod 64 = List.replicate 64 0 := by
+    rw [← hz prod 64]
+    apply readBytes_congr
+    intro q hq hq'
+    exact (ThumbByteLoop.zero_at mem prod 64 q).trans (ite_eq_left ⟨hq, hq'⟩)
+  unfold fullMem
+  change readBytes (rowsMem cleared prod a b 32 0) prod 64 = _
+  rw [rowsMem_reads _ _ _ _ _ _ ha hb (by decide), keep a ha, keep b hb, zeros]
+  rfl
+
+theorem fullMem_outside (mem : Memory) (prod a b q : Nat) (hq : q < prod ∨ prod + 64 ≤ q) :
+    fullMem mem prod a b q = mem q := by
+  exact (rowsMem_outside _ _ _ _ _ _ _ hq).trans
+    ((ThumbByteLoop.zero_at mem prod 64 q).trans (ite_eq_right (by omega)))
+
 end PicoEvm.ThumbMulMemory
