@@ -83,4 +83,62 @@ example : (dispatchTail 0 {
       else if a = 0x108 then some 0x200
       else if a = 0x36c then some 0x500 else none }).isNone = true := by decide
 
+/-- The two PCs of threaded dispatch have different roles: r7 indexes the
+handler stream, and the bytecode PC is stored at frame+84. -/
+structure ThreadState where
+  cpu : ThumbStop.State
+  frame : Word
+  streamPC : Word
+  mem : Memory
+
+/-- Threaded NEXT after `evm_ensure_pc` and the successful bytecode bounds
+check. `bytePC` is the value already loaded into r1 by that check. -/
+def threadedTail (bytePC : Word) (s : ThreadState) : Option ThreadState := do
+  if aligned s.streamPC ∧ aligned (s.frame + 84) then
+    let tagged ← s.mem s.streamPC
+    let _ ← s.mem (s.frame + 84)
+    if tagged.getLsbD 0 then
+      let pc' := bytePC + 1
+      some { s with
+        cpu := { s.cpu with
+          pc := tagged &&& 0xfffffffe
+          r0 := tagged
+          r1 := pc'
+          n := pc'.msb
+          z := pc' == 0
+          c := bytePC == 0xffffffff
+          v := bytePC == 0x7fffffff }
+        streamPC := s.streamPC + 4
+        mem := writeWord s.mem (s.frame + 84) pc' }
+    else none
+  else none
+
+/-- NEXT reads the target before the store, increments the stream PC by a
+word and the frame's bytecode PC by one byte, then branches in Thumb state. -/
+theorem threadedTail_correct (s : ThreadState) (bytePC tagged : Word)
+    (ha : aligned s.streamPC ∧ aligned (s.frame + 84))
+    (hread : s.mem s.streamPC = some tagged)
+    (hpc : s.mem (s.frame + 84) = some bytePC) (htag : tagged.getLsbD 0 = true) :
+    ∃ t, threadedTail bytePC s = some t ∧ t.cpu.pc = tagged &&& 0xfffffffe ∧
+      t.streamPC = s.streamPC + 4 ∧ t.cpu.r1 = bytePC + 1 ∧
+      t.mem (s.frame + 84) = some (bytePC + 1) ∧
+      ∀ addr, addr ≠ s.frame + 84 → t.mem addr = s.mem addr := by
+  unfold threadedTail
+  erw [ite_eq_left ha]
+  simp only [Bind.bind, Option.bind]
+  erw [hread, hpc]
+  change ∃ t, (if tagged.getLsbD 0 then _ else none) = some t ∧ _
+  rw [ite_eq_left htag]
+  refine ⟨_, rfl, rfl, rfl, rfl, ?_, ?_⟩
+  · simp [writeWord]
+  · intro addr h
+    exact ite_eq_right h
+
+example : (threadedTail 7 {
+    cpu := { pc := 0x100, r0 := 0, r1 := 7, n := false, z := false, c := false, v := false }
+    frame := 0x20000000
+    streamPC := 0x30000000
+    mem := fun a => if a = 0x20000054 then some 7
+      else if a = 0x30000000 then some 0x500 else none }) = none := by decide
+
 end PicoEvm.ThumbDispatch

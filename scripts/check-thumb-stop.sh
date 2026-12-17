@@ -105,6 +105,29 @@ if [ "$dispatch" != "$expected_dispatch" ]; then
     exit 1
 fi
 
+# Match only the final five instructions; the bounds check is a precondition.
+threaded=$(awk '
+    /^evm_next:$/ { labels++; active = 1; next }
+    active && /^[[:space:]]*\.ltorg[[:space:]]*$/ { active = 0; ends++; next }
+    active {
+        sub(/@.*/, ""); gsub(/[[:space:]]/, "");
+        if (length($0)) inst[++n] = $0
+    }
+    END {
+        if (labels != 1 || ends != 1 || n < 5) exit 1
+        for (i = n - 4; i <= n; i++) print inst[i]
+    }
+' crates/evm-fw/asm/evm.S)
+expected_threaded='ldrr0,[r7]
+addsr7,#4
+addsr1,#1
+strr1,[r4,#84]
+bxr0'
+if [ "$threaded" != "$expected_threaded" ]; then
+    echo 'Threaded dispatch tail differs from the proved mnemonic sequence.' >&2
+    exit 1
+fi
+
 awk '
     /^evm_op_table:$/ { tables++; active = 1; next }
     active && /^[[:space:]]*\.word[[:space:]]+/ {
