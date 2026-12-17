@@ -132,6 +132,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.Rv32Public.is_public_eq MpcRef.Rv32Public.is_public_true_iff \
     MpcRef.BeaverBytes.beaver_lanes MpcRef.BeaverBytes.beaver_open_bytes MpcRef.BeaverBytes.beaver_open_low32 \
     MpcRef.DealerBytes.lanes_encode MpcRef.DealerBytes.encoded_valid \
+    MpcRef.DealerBytes.encodePool_length MpcRef.DealerBytes.encodePool_valid \
     MpcRef.DealerBytes.beaver_matches MpcRef.DealerBytes.beaver_local_result \
     MpcRef.DealerBytes.incoming_matches MpcRef.DealerBytes.gate_views_coupled \
     MpcRef.Rv32AndView.private_helper_views MpcRef.Rv32AndView.private_step_views \

@@ -44,6 +44,21 @@ theorem encoded_valid (coins : Samples) (i : Fin 32) :
   simp only [encodeTriple, lanes_encode]
   exact (triple (coins i)).valid
 
+/-- Encode the dealer's samples in order, without reading or generating any coins. -/
+def encodePool {n : Nat} (coins : Fin n → Samples) (hn : n ≤ Usize.max) : Slice mpc_ref.Triple :=
+  Slice.from (List.ofFn fun i => encodeTriple (coins i)) (by simpa using hn)
+
+@[simp] theorem encodePool_length {n : Nat} (coins : Fin n → Samples) (hn : n ≤ Usize.max) :
+    (encodePool coins hn).val.length = n := by
+  simp [encodePool]
+
+theorem encodePool_valid {n : Nat} (coins : Fin n → Samples) (hn : n ≤ Usize.max)
+    (t : mpc_ref.Triple) (ht : t ∈ (encodePool coins hn).val) (i : Fin 32) :
+    openedByte t.c i = openedByte t.a i &&& openedByte t.b i := by
+  simp only [encodePool, Slice.from_val] at ht
+  obtain ⟨j, rfl⟩ := List.mem_ofFn.mp ht
+  exact encoded_valid (coins j) i
+
 /-- The extracted gate implements the same pair of byte updates as the ideal gate. -/
 theorem beaver_matches (x y : mpc_ref.Share) (coins : Samples) :
     ∃ out, mpc_ref.rv32.beaver_and x y (encodeTriple coins) = ok out ∧ ∀ i,
