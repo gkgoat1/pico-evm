@@ -86,6 +86,8 @@ Those transfer proofs assume readable saved words and resolved literals.
 The projected MUL helper now computes the full 64-byte product and writes the low 32 bytes in
 big-endian order. The temporary product buffer must be disjoint from the inputs and destination,
 but the destination may alias either input. The extracted Rust MUL and handler ABI are still open.
+The projected Thumb MUL helper now proves its 64-byte product buffer, low-word writeback, and
+byte-memory separation. Its direct extracted Rust loop bridge remains open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
