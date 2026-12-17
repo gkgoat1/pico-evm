@@ -192,19 +192,22 @@ and visibility conditions. The implemented opening lemma covers one gate under t
 
 ## 4. Sequencing and dependencies
 
-Progress (2026-12-13; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
+Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
-- Phase 3: Firmware caps are recorded; guillotine-mini is not yet imported.
-- Phase 8a: Checked bitwise Beaver reconstruction, ideal single-gate opening privacy, and local extracted
-  RV32 XOR and register-read lemmas. Corrected signed BGE in the Rust baseline. Interpreter privacy is open.
-- Phase 4: Pinned Sail RV32 export recipe and extracted signed comparison proof. Sail is not installed on
-  this host; generation and the Sail refinement are unverified.
-- Phases 5–7: Checked the Thumb STOP mnemonic handler and its agreement with the extracted reference.
-  The extracted run loop's terminal STOP case is checked. The remaining handlers and firmware loop are open.
+- Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and successful
+  ADD have checked reference-to-model proofs. The remaining opcode, host, and sentinel paths are open.
+- Phase 4: The pinned Sail RV32D model builds. Signed comparison and the XOR execution clause have checked bridges.
+  A standalone RV32IM configuration and guest-state refinement are open.
+- Phases 5–7: Byte dispatch through STOP return and threaded NEXT through JUMPDEST are checked from explicit
+  cutpoints. ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose
+  checked steps through STOP; the full firmware theorem is open.
+- Phase 8a: The extracted RV32 XOR step is checked, including x0 and no triple consumption. Public bitwise gate
+  schedules have reconstruction and pre-output view simulation under an ideal dealer. Guest-wide privacy is open.
+- Phase 8b: OT refill remains deferred as agreed.
 
-Run `scripts/check-lean-proofs.sh` to build both packages, check the STOP source, and audit the finished claims.
-The packages do not contain the old admitted PUSH1 statement or the self-equality presented as refinement.
+Run `scripts/check-lean-proofs.sh` to build both packages, check modeled assembly slices against source, and audit
+in-repo claims. Run `scripts/check-sail-rv32.sh` against the generated model to check the separate Sail bridges.
 
 ```text
 Phase 0   Rust 1.85 → 1.100.1                                (days)
@@ -239,7 +242,7 @@ Parallelism: Phase 8a is independent of 3–7 until the final composition, and i
 
 The six open questions from the review draft are resolved as follows. They are kept here as a decision record, not as open items.
 
-1. **EVM model choice — guillotine-mini's `spec/lean` (§2.2).** Selected but not yet integrated: executable small-step, per-fork, Std-only, 210 kernel-checked theorems covering the journal/revert, EIP-150, and STATICCALL structure the firmware implements. Pin at a commit as a Lake dependency; powdr's `evm-semantics` stays the named fallback if the simulation fights its structure.
+1. **EVM model choice — guillotine-mini's `spec/lean` (§2.2).** Pinned as a Lake dependency at `c2fed4b3061f6626e73ac26eeedcaf2fba8b286f`. This executable model supports the journal/revert, EIP-150, and STATICCALL semantics needed by later proofs. Powdr's `evm-semantics` stays the named fallback.
 2. **Thumb semantics — mnemonic-level fragment (§2.2).** A project-owned Lean semantics over the ~30 instruction forms `formal-models.md` §3 lists, validated three ways (QEMU differential steps, Fox's HOL4 `NextStateM0` as oracle, DDI0419 spec review). Frozen-encodings-from-disassembly remains an optional later upgrade, not the baseline.
 3. **MPC phasing — B1 first, B2 later (§3.2).** Confirmed. The first MPC deliverable is the two-party interpreter proved correct and private under the `TripleGen` idealization; the OT-extension refill reduction follows on its own timeline. Cut depth for B2: stop at the **OT interface as the permanent idealization** (recommended); going into IKNP/base-OTs is optional further work, not committed.
 4. **`evm-ref` completion — confirmed.** `crates/evm-ref` grows to cover all implemented opcodes, including sentinel dispatch, rather than spawning a second baseline. It remains the single extraction target for the EVM handler proofs.
