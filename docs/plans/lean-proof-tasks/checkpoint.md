@@ -79,7 +79,8 @@ firmware rejects a complete PUSH1; the extracted reference does not enforce that
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
-from its own initial register bytes and the public instruction schedule.
+from its own initial register bytes and the public instruction schedule. The classifier derives that
+schedule directly from the program words; no separate schedule-validity premise is needed.
 This does not cover transport, memory traffic, secret control flow, or fetch in the Sail model.
 The ideal MPC simulator replays local computation and gate messages, then simulates opening the selected outputs.
 It receives only the observer’s initial shares and the authorized clear outputs, in addition to public inputs.

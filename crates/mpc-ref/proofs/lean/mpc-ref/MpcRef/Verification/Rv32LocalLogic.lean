@@ -191,4 +191,16 @@ theorem run_correct (program : Slice U32) (schedule : Schedule) (g : rv32.RvGues
   refine ⟨after, he.trans hr, ?_, hc, hv⟩
   rw [hap, hlen, Rv32Xor.advancePC_val _ _ (by omega), hp, Nat.zero_add]
 
+/-- Derive the schedule premises from the public program words. A failed
+classification makes no claim about how the unrestricted guest runs. -/
+theorem run_classified (program : Slice U32) (schedule : Schedule) (g : rv32.RvGuest) (ts : Slice Triple)
+    (hclass : classifySchedule program.val = some schedule) (hcap : program.val.length ≤ 10000)
+    (hp : g.pc.val = 0) :
+    ∃ after, rv32.RvGuest.run g program ts = ok (.Ok (), after, ts) ∧
+      after.pc.val = 4 * program.val.length ∧
+      clearRegisters after = clearSchedule schedule (clearRegisters g) ∧
+      ∀ server, laneRegisters server after = replaySchedule schedule server (laneRegisters server g) := by
+  obtain ⟨hwords, valid⟩ := (classifySchedule_eq_some program.val schedule).mp hclass
+  exact run_correct program schedule g ts hwords hcap hp valid
+
 end MpcRef.Rv32LocalLogic
