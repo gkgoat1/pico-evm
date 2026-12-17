@@ -56,7 +56,7 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
     let s' := { s with pc := s.pc + 2, gas := s.gas - EvmSpec.Gas.veryLow,
                        stack := s.stack.push w }
     ∃ m', EvmSpec.step s = .ok (.running, s') ∧
-      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' := by
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
   have hlen : m.stack.val.length = s.stack.size := by
     have hlen := congrArg List.length h.2.2
     simpa using hlen.symm
@@ -74,7 +74,7 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val := by
     simp [EvmSpec.Bytecode.readPush, EvmSpec.Bytecode.readPadded,
       EvmSpec.Bytecode.bytesToNat, _root_.Array.ofFn_succ, hb]
-  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_⟩
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
   · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
       EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, Nat.not_le.mpr hspace,
       hread, pure, Except.pure, Bind.bind, Except.bind]
@@ -96,7 +96,7 @@ theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
                        stack := base.push (decodeWord second + decodeWord top) }
     ∃ m', EvmSpec.step s = .ok (.running, s') ∧
-      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' := by
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
   obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ := StopRefinement.reference_add m hrun hpc hop pre second top hs
   have hw' : decodeWord w = decodeWord second + decodeWord top := hw
   let base := (pre.map decodeWord).toArray
@@ -105,7 +105,7 @@ theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     simp [h.2.2, hs, base]
   have hbyte : s.code.getD s.pc 0 = 1 := by rw [fetched_opcode m s h hpc, hop]; rfl
   have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
-  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_⟩
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
   · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
       EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
       EvmSpec.Word.add, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
@@ -247,5 +247,85 @@ theorem stop_prefix_runs (n : Nat) (m : evm_ref.Machine) (s : EvmSpec.State)
     · rw [EvmSpec.run]
       simp only [Nat.not_le.mpr (model_pc_valid m s h hpc), ite_false, hev]
       simpa only [s', EvmSpec.Gas.jumpdest, Nat.sub_sub, Nat.add_comm 1 n] using hr
+
+/-- A finite, certified path to an explicit STOP. Intermediate steps carry
+actual equations for both interpreters and preserve the frame relation. -/
+inductive CheckedBlock (last : evm_ref.Machine) (finish : EvmSpec.State) :
+    Nat → evm_ref.Machine → EvmSpec.State → Prop
+  | stop (h : FrameMatch last finish) (hrun : last.status = .Running)
+      (hpc : last.pc.val < last.code.val.length) (hop : last.code.val[last.pc.val] = 0#u8) :
+      CheckedBlock last finish 1 last finish
+  | advance {n m s m' s'} (h : FrameMatch m s)
+      (hpc : m.pc.val < m.code.val.length)
+      (href : evm_ref.step m = ok (.Running, m'))
+      (hspec : EvmSpec.step s = .ok (.running, s'))
+      (tail : CheckedBlock last finish n m' s') :
+      CheckedBlock last finish (n + 1) m s
+
+/-- The bounded runners follow a certified path to STOP. This includes the
+frame relation at exit but does not assert that every program yields a path. -/
+theorem CheckedBlock.runs {last finish n m s}
+    (trace : CheckedBlock last finish n m s)
+    (iter : CoreModels.core.ops.range.Range Usize) (hfuel : HasFuel iter n) :
+    evm_ref.run_loop iter m = ok (.Stop, {last with status := .Stop}) ∧
+    EvmSpec.run n s = .ok {
+      status := .stop
+      gasRemaining := finish.gas
+      refund := finish.refund
+      output := #[] } ∧ FrameMatch {last with status := .Stop} finish := by
+  induction trace generalizing iter with
+  | stop h hrun hpc hop =>
+    obtain ⟨tick, next, hnext, _⟩ := hfuel
+    refine ⟨StopRefinement.reference_loop_stop _ hrun hpc hop iter next tick hnext, ?_, h⟩
+    simp [EvmSpec.run, Nat.not_le.mpr (model_pc_valid _ _ h hpc),
+      (stop_agreement _ _ h hrun hpc hop).1, pure, Except.pure]
+  | advance h hpc href hspec tail ih =>
+    obtain ⟨tick, next, hnext, htail⟩ := hfuel
+    obtain ⟨hr, hs, hf⟩ := ih next htail
+    refine ⟨?_, ?_, hf⟩
+    · rw [StopRefinement.reference_loop_continue _ _ href iter next tick hnext]
+      exact hr
+    · rwa [EvmSpec.run, ite_eq_right (Nat.not_le.mpr (model_pc_valid _ _ h hpc)), hspec]
+
+/-- Prepend a successful PUSH1 to any checked suffix for the resulting frame. -/
+theorem CheckedBlock.prepend_push1 {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hi : m.pc.val + 1 < m.code.val.length) (hop : m.code.val[m.pc.val] = 96#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 2
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := s.stack.push (EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := push1_agreement m s h hrun hi hop hgas hspace
+  exact .advance h (by omega) href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful ADD to a checked suffix. -/
+theorem CheckedBlock.prepend_add {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push (decodeWord second + decodeWord top) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := add_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend JUMPDEST to a checked suffix. -/
+theorem CheckedBlock.prepend_jumpdest {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 91#u8)
+    (hgas : EvmSpec.Gas.jumpdest ≤ s.gas)
+    (suffix : let s' := {s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.jumpdest}
+      ∀ p, FrameMatch {m with pc := p} s' → CheckedBlock last finish n {m with pc := p} s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨p, hspec, href, hframe⟩ := jumpdest_agreement m s h hrun hpc hop hgas
+  exact .advance h hpc href hspec (suffix p hframe)
 
 end PicoEvm.Guillotine

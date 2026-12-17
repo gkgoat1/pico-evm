@@ -29,7 +29,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.dispatch_stop_returns PicoEvm.Guillotine.push1_agreement \
     PicoEvm.ThumbAdd.extracted_digit_agrees PicoEvm.ThumbAdd.addDigits_word \
     PicoEvm.AddReference.wrapping_add_agrees PicoEvm.AddReference.wrapping_add_word \
-    PicoEvm.Guillotine.add_agreement PicoEvm.ThumbDispatch.threadedTail_correct
+    PicoEvm.Guillotine.add_agreement PicoEvm.ThumbDispatch.threadedTail_correct \
+    PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
+    PicoEvm.Guillotine.CheckedBlock.prepend_add PicoEvm.Guillotine.CheckedBlock.prepend_jumpdest
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \
