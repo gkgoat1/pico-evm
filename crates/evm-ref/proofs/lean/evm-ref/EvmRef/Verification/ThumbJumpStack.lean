@@ -115,6 +115,110 @@ theorem byteJumpiStack_underflow (m : evm_ref.Machine) (hrun : m.status = .Runni
     rw [ThumbPop.pop2_singleton]
     exact ⟨rfl, rfl, rfl, _, hstep, hstk, rfl⟩
 
+/-- Snapshot of the five frame fields used by the byte-mode projection.
+The real helper calls read these at different points in the handler. -/
+structure JumpiFrame where
+  len : BitVec 32
+  base : BitVec 32
+  height : BitVec 32
+  bitmap : BitVec 32
+  scratch : BitVec 32
+
+def loadJumpiFrame (mem : ThumbReturn.Memory) (frame : BitVec 32) : Option JumpiFrame := do
+  let len ← mem (frame + 4)
+  let base ← mem (frame + 28)
+  let height ← mem (frame + 36)
+  let bitmap ← mem (frame + 40)
+  let scratch ← mem (frame + 48)
+  pure ⟨len, base, height, bitmap, scratch⟩
+
+/-- Frame correspondence at entry to the projected handler. -/
+def JumpiFrame.Matches (f : JumpiFrame) (mem : ThumbReturn.Memory) (frame : BitVec 32) : Prop :=
+  mem (frame + 4) = some f.len ∧ mem (frame + 28) = some f.base ∧
+    mem (frame + 36) = some f.height ∧ mem (frame + 40) = some f.bitmap ∧
+    mem (frame + 48) = some f.scratch
+
+theorem loadJumpiFrame_correct (mem : ThumbReturn.Memory) (frame : BitVec 32) (f : JumpiFrame)
+    (h : f.Matches mem frame) : loadJumpiFrame mem frame = some f := by
+  obtain ⟨hLen, hBase, hHeight, hBitmap, hScratch⟩ := h
+  cases f
+  simp only [loadJumpiFrame, hLen, hBase, hHeight, hBitmap, hScratch, Bind.bind,
+    Option.bind, Option.pure_def]
+
+/-- Run the JUMPI projection from a snapshot read out of the byte memory. -/
+def byteJumpiFromFrame (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) : Option ((BitVec 32 × BitVec 32) × ThumbPop.Outcome) := do
+  let f ← loadJumpiFrame (ThumbMemory.wordView mem readable) frame
+  pure (byteJumpiStack mem f.base f.height f.scratch.toNat f.bitmap.toNat f.len next)
+
+theorem byteJumpiFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) (f : JumpiFrame) (h : f.Matches (ThumbMemory.wordView mem readable) frame) :
+    byteJumpiFromFrame mem readable frame next =
+      some (byteJumpiStack mem f.base f.height f.scratch.toNat f.bitmap.toNat f.len next) := by
+  unfold byteJumpiFromFrame
+  rw [loadJumpiFrame_correct _ _ f h]
+  rfl
+
+/-- With two operands, the snapshot-backed handler preserves the stack
+relation and agrees on successful and rejected jumps. -/
+theorem byteJumpiFromFrame_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (pre : List AddReference.WordBytes) (cond dest : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [cond]) ++ [dest])
+    (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool) (frame next : BitVec 32)
+    (f : JumpiFrame) (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (model : EvmSpec.Code) (hlen : f.len.toNat = model.size) (hnext : next.toNat = m.pc.val + 1)
+    (hcode : model.toList = m.code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : m.code.val.length + 32 ≤ Usize.max)
+    (hbitmap : BitmapMatch mem f.bitmap.toNat model)
+    (hh : f.height.toNat = pre.length + 2)
+    (hfit : f.base.toNat + 32 * f.height.toNat < 2^32)
+    (hsep : f.scratch.toNat + 64 ≤ f.base.toNat ∨
+      f.base.toNat + 32 * f.height.toNat ≤ f.scratch.toNat)
+    (hbitmapSep : ∀ i < model.size, f.bitmap.toNat + i / 8 < f.scratch.toNat ∨
+      f.scratch.toNat + 64 ≤ f.bitmap.toNat + i / 8)
+    (hstack : ThumbPush.StackMatch mem f.base.toNat m.stack.val) :
+    ∃ status pc popped m', byteJumpiFromFrame mem readable frame next = some ((status, pc), popped) ∧
+      popped.height.toNat = m'.stack.val.length ∧ ThumbPush.StackMatch popped.mem f.base.toNat m'.stack.val ∧
+      ((status = 0 ∧ evm_ref.step m = ok (.Running, m') ∧ m'.pc.val = pc.toNat) ∨
+       (status = 6 ∧ evm_ref.step m = ok (.Invalid, m') ∧ pc = next ∧ m'.pc = m.pc)) := by
+  rw [byteJumpiFromFrame_eq _ _ _ _ f hf]
+  have hr := byteJumpiStack_agrees m hrun hpc hop pre cond dest hs mem f.base f.height f.len next
+    f.scratch.toNat f.bitmap.toNat model hlen hnext hcode hcap hbitmap hh hfit hsep hbitmapSep hstack
+  generalize he : byteJumpiStack mem f.base f.height f.scratch.toNat f.bitmap.toNat f.len next = r at hr ⊢
+  rcases r with ⟨⟨status, pc⟩, popped⟩
+  obtain ⟨m', hp, hm, hout⟩ := hr
+  exact ⟨status, pc, popped, m', rfl, hp, hm, hout⟩
+
+/-- A missing scratch-pointer read prevents construction of the snapshot. -/
+theorem loadJumpiFrame_missing_scratch (mem : ThumbReturn.Memory) (frame : BitVec 32)
+    (h : mem (frame + 48) = none) : loadJumpiFrame mem frame = none := by
+  unfold loadJumpiFrame
+  simp only [h, Bind.bind, Option.bind]
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · split <;> rfl
+
+/-- Short-stack behavior with the pre-pop height read from the real frame offsets. -/
+theorem byteJumpiFromFrame_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 87#u8)
+    (hs : m.stack.val.length < 2) (mem : ThumbByteLoop.Memory) (readable : BitVec 32 → Bool)
+    (frame next : BitVec 32) (f : JumpiFrame) (hf : f.Matches (ThumbMemory.wordView mem readable) frame)
+    (hh : f.height.toNat = m.stack.val.length) :
+    ∃ popped m', byteJumpiFromFrame mem readable frame next = some ((3, next), popped) ∧
+      popped.height = 0 ∧ evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧ m'.pc = m.pc := by
+  rw [byteJumpiFromFrame_eq _ _ _ _ f hf]
+  have hr := byteJumpiStack_underflow m hrun hpc hop hs mem f.base f.height f.len next
+    f.scratch.toNat f.bitmap.toNat hh
+  generalize he : byteJumpiStack mem f.base f.height f.scratch.toNat f.bitmap.toNat f.len next = r at hr ⊢
+  rcases r with ⟨⟨status, pc⟩, popped⟩
+  obtain ⟨rfl, rfl, hp, m', hm, hStack, hPC⟩ := hr
+  exact ⟨popped, m', rfl, hp, hm, hStack, hPC⟩
+
 /-- The endpoint of the projected handler, including the shared `DONE` tail. -/
 inductive JumpiExit where
   | resume (cpu : ThumbStop.State) (sp bytePC : BitVec 32)
