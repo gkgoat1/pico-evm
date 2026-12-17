@@ -195,8 +195,8 @@ and visibility conditions. The implemented opening lemma covers one gate under t
 Progress (2026-12-16; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
 
 - Phases 0–2: Rust 1.100.1 and both Hax extraction packages build.
-- Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and successful
-  ADD have checked reference-to-model proofs. EOF agrees; truncated PUSH1 intentionally differs.
+- Phase 3: Pinned guillotine-mini is imported. STOP, explicit INVALID, JUMPDEST, complete PUSH1, and ADD
+  success and underflow have checked reference-to-model proofs. EOF agrees; truncated PUSH1 differs.
   The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder

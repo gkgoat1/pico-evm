@@ -9,7 +9,7 @@ Window: 2026-12-13 to 2026-12-16. Baseline: the first proof checkpoint at `0a7a1
 | Phase | Checked result | Evidence |
 | --- | --- | --- |
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
-| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, successful ADD, and both PUSH1 boundary outcomes | `Guillotine.lean` |
+| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD success and underflow, and PUSH1 boundary outcomes | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
 | 5–6: Thumb and handlers | Byte STOP and EOF returns; threaded NEXT through JUMPDEST; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
 | 7: Loop composition | Both bytecode runners follow certified paths with PUSH1, ADD and JUMPDEST through STOP | `Guillotine.CheckedBlock.runs` |

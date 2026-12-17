@@ -221,6 +221,39 @@ theorem reference_add (m : Machine) (hrun : m.status = .Running)
   simp only [hrun] at hpop₂' hpush'
   simp [hpop₁, hpop₂', hw, hpush', hp, hrun]
 
+private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
+    evm_ref.pop m = ok (.Err .Underflow, m) := by
+  simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
+    core.option.Option.ok_or]
+
+/-- Both operand pops are attempted. If fewer than two words were present,
+ADD halts with an empty stack and the original PC. -/
+theorem reference_add_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (hs : m.stack.val.length < 2) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
+      evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) := by
+  cases he : m.stack.val with
+  | nil =>
+    refine ⟨m.stack, he, ?_⟩
+    have hp := pop_empty m he
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+      Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp]
+    rfl
+  | cons top rest =>
+    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
+    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
+    subst rest
+    obtain ⟨stk, hstk, hp⟩ := pop_last m [] top (by simpa using he)
+    have hp₂ := pop_empty {m with stack := stk} hstk
+    simp only [hrun] at hp₂
+    refine ⟨stk, hstk, ?_⟩
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+      alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+      Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp, hp₂]
+    rfl
+
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8) :
