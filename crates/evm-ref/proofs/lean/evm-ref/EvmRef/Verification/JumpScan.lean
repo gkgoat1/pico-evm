@@ -253,6 +253,89 @@ def BitmapMatch (mem : ThumbByteLoop.Memory) (base : Nat) (code : EvmSpec.Code) 
   ∀ i < code.size, (mem (base + i / 8)).getLsbD (i % 8) =
     (EvmSpec.Bytecode.jumpdestTable code).getD i false
 
+/-- The immediate width used by `evm_build_jd`, which also admits PUSH0 in
+its range check. PUSH0 subtracts 0x5f and therefore skips no payload. -/
+def buildSkip (op : UInt8) : Nat :=
+  if 95 ≤ op.toNat ∧ op.toNat < 128 then op.toNat - 95 else 0
+
+private theorem buildSkip_eq (op : UInt8) : buildSkip op = EvmSpec.Bytecode.immediateSize op := by
+  unfold buildSkip EvmSpec.Bytecode.immediateSize
+  split <;> split <;> omega
+
+/-- OR the selected bit into its bitmap byte, preserving the other bits. -/
+def markDest (mem : ThumbByteLoop.Memory) (base pc : Nat) : ThumbByteLoop.Memory :=
+  let addr := base + pc / 8
+  ThumbByteLoop.store mem addr (mem addr ||| ((1 : BitVec 8) <<< (pc % 8)))
+
+private theorem markDest_bit (mem : ThumbByteLoop.Memory) (base pc i : Nat) :
+    (markDest mem base pc (base + i / 8)).getLsbD (i % 8) =
+      ((mem (base + i / 8)).getLsbD (i % 8) || decide (i = pc)) := by
+  unfold markDest ThumbByteLoop.store
+  by_cases h : i / 8 = pc / 8
+  · have ha : base + i / 8 = base + pc / 8 := by omega
+    rw [ite_eq_left ha, ← ha, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
+    have hi : i % 8 < 8 := by omega
+    simp only [hi, decide_true, Bool.true_and]
+    by_cases he : i = pc
+    · subst i
+      simp
+    · by_cases hl : i % 8 < pc % 8
+      · simp [he, hl]
+      · have hn : i % 8 - pc % 8 ≠ 0 := by omega
+        simp [he, hl, hn]
+  · have ha : base + i / 8 ≠ base + pc / 8 := by omega
+    rw [ite_eq_right ha]
+    simp [show i ≠ pc by omega]
+
+/-- The bitmap scan, projected onto a stable code view and non-wrapping
+addresses. The head is the opcode at r7; `drop` advances over its payload. -/
+def buildLoop (mem : ThumbByteLoop.Memory) (base pc : Nat) : List UInt8 → ThumbByteLoop.Memory
+  | [] => mem
+  | op :: tail =>
+    let mem' := if op.toNat = 91 then markDest mem base pc else mem
+    buildLoop mem' base (pc + 1 + buildSkip op) (tail.drop (buildSkip op))
+termination_by bs => bs.length
+decreasing_by
+  simp only [List.length_cons, List.length_drop]
+  omega
+
+private theorem buildLoop_bit (mem : ThumbByteLoop.Memory) (base pc i : Nat) (bs : List UInt8) :
+    (buildLoop mem base pc bs (base + i / 8)).getLsbD (i % 8) =
+      ((mem (base + i / 8)).getLsbD (i % 8) || decide (i ∈ EvmSpec.Bytecode.scan bs pc 0)) := by
+  cases bs with
+  | nil => simp [buildLoop, EvmSpec.Bytecode.scan]
+  | cons op tail =>
+    rw [buildLoop, buildSkip_eq, buildLoop_bit]
+    by_cases hop : op.toNat = 91
+    · have hs : EvmSpec.Bytecode.immediateSize op = 0 := by simp [EvmSpec.Bytecode.immediateSize, hop]
+      simp [hop, hs, EvmSpec.Bytecode.scan, markDest_bit, Bool.or_assoc]
+    · simp only [hop, ite_false, EvmSpec.Bytecode.scan]
+      rw [JumpScan.scan_skip tail (pc + 1) (EvmSpec.Bytecode.immediateSize op)]
+termination_by bs.length
+decreasing_by
+  simp only [List.length_cons, List.length_drop]
+  omega
+
+/-- First clear the allocated bitmap, then mark instruction-start JUMPDESTs. -/
+def buildBitmap (mem : ThumbByteLoop.Memory) (base count : Nat) (code : EvmSpec.Code) :
+    ThumbByteLoop.Memory := buildLoop (ThumbByteLoop.zero mem base count) base 0 code.toList
+
+/-- With enough allocated bytes to cover the code, the projected builder
+establishes the exact bitmap relation required by `isDest_agrees`. -/
+theorem buildBitmap_match (mem : ThumbByteLoop.Memory) (base count : Nat) (code : EvmSpec.Code)
+    (hcount : code.size ≤ 8 * count) : BitmapMatch (buildBitmap mem base count code) base code := by
+  intro i hi
+  have hbyte : base ≤ base + i / 8 ∧ base + i / 8 < base + count := by omega
+  rw [buildBitmap, buildLoop_bit, ThumbByteLoop.zero_at, ite_eq_left hbyte, JumpScan.table_agrees]
+  have hz : (0 : BitVec 8).getLsbD (i % 8) = false := BitVec.getLsbD_zero
+  rw [hz]
+  rfl
+
+-- The byte 0x5b at offset 3 is PUSH1 data; offsets 1 and 4 are both
+-- destinations in the same bitmap byte. Start with every bit set.
+example : buildBitmap (fun _ => 0xff) 0 1 #[0x5f, 0x5b, 0x60, 0x5b, 0x5b, 0x61] 0 = 0x12 := by
+  simp [buildBitmap, buildLoop, buildSkip, markDest, ThumbByteLoop.store, ThumbByteLoop.zero]
+
 /-- Under the bitmap relation, the modeled Thumb helper returns zero exactly
 when the extracted Rust validator accepts the same address. -/
 theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32)

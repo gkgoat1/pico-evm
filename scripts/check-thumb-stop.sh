@@ -321,6 +321,46 @@ movsr0,#6
 addsp,#4
 pop{pc}'
 
+check_block 'FN evm_build_jd' 'FN evm_exec' 'push{lr}
+subsp,#4
+ldrr0,[r4,#40]
+ldrr1,[r4,#44]
+blevm_bzero
+movsr7,#0
+1:
+ldrr0,[r4,#4]
+cmpr7,r0
+bhs9f
+ldrbr0,[r6,r7]
+cmpr0,#0x5b
+bne2f
+ldrr1,[r4,#40]
+lsrsr2,r7,#3
+movsr0,#7
+andsr0,r7
+movsr3,#1
+lslsr3,r0
+ldrbr0,[r1,r2]
+orrsr0,r3
+strbr0,[r1,r2]
+2:
+ldrbr0,[r6,r7]
+cmpr0,#0x5f
+blo3f
+cmpr0,#0x80
+bhs3f
+subsr0,#0x5f
+addsr7,r7,r0
+addsr7,#1
+b1b
+3:
+addsr7,#1
+b1b
+9:
+movsr7,#0
+addsp,#4
+pop{pc}'
+
 check_block 'op_jumpi:' 'op_pc_t:' 'push{lr}
 subsp,#4
 blpop2
