@@ -353,4 +353,83 @@ theorem private_helper_replay (a b : Share) (p : rv32.Pool) (coins : Samples)
   · change outgoing (inputs right x y i) _ = outgoing (privateInputs _ _ i) _
     rw [masked_inputs_local right a b x y hx hy i]
 
+/-- The actual extracted tests select the private path after x0 normalization. -/
+def PrivateMatches (g : rv32.RvGuest) (zero : Share) (inst : U32) : Prop :=
+  rv32.is_public (Rv32Xor.readField (normalize g zero) inst 15) = ok false ∧
+  rv32.is_public (Rv32Xor.readField (normalize g zero) inst 20) = ok false
+
+private def normalizedLanes (rs : Rv32Xor.LaneRegisters) : Rv32Xor.LaneRegisters :=
+  rs.set 0 Rv32Xor.zeroLane
+
+private def readLane (rs : Rv32Xor.LaneRegisters) (inst : U32) (shift : Nat) : Lane :=
+  rs[(Rv32Xor.regField inst shift).val]?.getD Rv32Xor.zeroLane
+
+/-- Local register replay for an AND that consumed one ideal entry. -/
+def replayPrivate (right : Bool) (inst : U32) (rs : Rv32Xor.LaneRegisters) (v : Incoming) :
+    Rv32Xor.LaneRegisters :=
+  let before := normalizedLanes rs
+  let rd := (Rv32Xor.regField inst 7).val
+  if rd = 0 then before else before.set rd
+    (replayPrivateLane right (readLane before inst 15) (readLane before inst 20) v)
+
+/-- Compute the outgoing messages from the same local registers and incoming view. -/
+def replayPrivateOutgoing (inst : U32) (rs : Rv32Xor.LaneRegisters) (v : Incoming)
+    (i : Fin 32) : BitVec 8 × BitVec 8 :=
+  let before := normalizedLanes rs
+  replayOutgoing (readLane before inst 15) (readLane before inst 20) v i
+
+private theorem lane_zero (zero : Share) (hz : rv32.zero_share = ok zero) (right : Bool) :
+    Rv32Xor.lane right zero = Rv32Xor.zeroLane := by
+  obtain ⟨z, he, hd, hs⟩ := Rv32Xor.zero_share_correct
+  have h : z = zero := RustM.ok_injective (he.symm.trans hz)
+  subst z
+  apply Aeneas.Std.Array.ext
+  cases right <;> simp [Rv32Xor.lane, Rv32Xor.zeroLane, hd, hs]
+
+private theorem normalized_lanes_eq (g : rv32.RvGuest) (zero : Share)
+    (hz : rv32.zero_share = ok zero) (right : Bool) :
+    normalizedLanes (Rv32Xor.laneRegisters right g) = Rv32Xor.laneRegisters right (normalize g zero) := by
+  simp [normalizedLanes, normalize, Rv32Xor.laneRegisters, Aeneas.Std.Array.set_val_eq,
+    List.map_set, lane_zero zero hz right]
+
+/-- The observer replays the extracted post-step register file and modeled
+outgoing messages. The private instruction returns the suffix after one entry. -/
+theorem private_step_replay (g : rv32.RvGuest) (inst : U32) (ts : Slice Triple)
+    (zero : Share) (coins : Samples) (hi : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hp : PrivateMatches g zero inst) (hr : ts.val[0]? = some (encodeTriple coins)) :
+    ∃ (x y : Share) (after : rv32.RvGuest) (rest : Slice Triple),
+      rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 15) = ok x ∧
+      rv32.mask_low32 (Rv32Xor.readField (normalize g zero) inst 20) = ok y ∧
+      rv32.RvGuest.step g inst ts = ok (.Ok (), after, rest) ∧
+      after.pc = g.pc.wrapping_add 4#u32 ∧ rest.val = ts.val.drop 1 ∧
+      ∀ right,
+        let v := incoming right x y (encodeTriple coins)
+        let rs := Rv32Xor.laneRegisters right g
+        Rv32Xor.laneRegisters right after = replayPrivate right inst rs v ∧
+        ∀ i, (messages right x y coins i).2 = replayPrivateOutgoing inst rs v i := by
+  let before := normalize g zero
+  obtain ⟨x, y, out, k, hx, hy, hk, he, hl⟩ := private_helper_replay
+    (Rv32Xor.readField before inst 15) (Rv32Xor.readField before inst 20)
+    ⟨ts, 0#usize⟩ coins hp.1 hp.2 hr
+  obtain ⟨rest, hrest, hstep⟩ := finish_step g inst zero out ts k hi hz hk
+    (List.getElem?_eq_some_iff.mp hr).1 he
+  refine ⟨x, y, _, rest, hx, hy, hstep, rfl, hrest, fun right => ?_⟩
+  obtain ⟨hout, hsend⟩ := hl right
+  have hbefore := normalized_lanes_eq g zero hz right
+  have hzero := lane_zero zero hz right
+  dsimp only
+  refine ⟨?_, fun i => ?_⟩
+  · unfold replayPrivate
+    simp only [hbefore, readLane, Rv32Xor.laneRead]
+    by_cases hr : (Rv32Xor.regField inst 7).val = 0
+    · have heq : Rv32Xor.regField inst 7 = 0#usize := UScalar.eq_of_val_eq hr
+      simp [writeResult, heq, normalize, Rv32Xor.laneRegisters,
+        Aeneas.Std.Array.set_val_eq, List.map_set, hzero]
+    · have hne : Rv32Xor.regField inst 7 ≠ 0#usize := fun heq => hr (congrArg UScalar.val heq)
+      simp only [writeResult, hne, hr, ite_false, normalize, Rv32Xor.laneRegisters,
+        Aeneas.Std.Array.set_val_eq, List.map_set, hzero]
+      rw [List.set_comm _ _ (show (Rv32Xor.regField inst 7).val ≠ (0#usize).val from hr), List.set_set]
+      exact congrArg (List.set _ _) hout
+  · simpa only [replayPrivateOutgoing, hbefore, readLane, Rv32Xor.laneRead] using hsend i
+
 end MpcRef.Rv32AndView
