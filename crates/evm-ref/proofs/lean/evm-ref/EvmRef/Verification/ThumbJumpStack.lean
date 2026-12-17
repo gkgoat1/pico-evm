@@ -53,6 +53,52 @@ theorem byteJumpiStackStore_eq (mem : ThumbByteLoop.Memory) (base height : BitVe
       (fun i hi => ThumbMemory.storeWord_outside _ _ _ _ (hbitmap i hi))
     rw [hbranch]
 
+/-- Run the byte-mode body with both the frame-height updates and the target
+save. On underflow, keep the memory of the attempted pops. -/
+def byteJumpiStackWrites (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (len next : BitVec 32) : (BitVec 32 × BitVec 32) × ThumbPop.Outcome :=
+  let popped := ThumbPop.pop2Store mem base height heightAddr scratch
+  if popped.status = 0 then
+    let result := byteJumpiSaveTarget popped.mem (scratch + 32) scratch bitmap len next
+    (result.1, {popped with mem := result.2})
+  else ((popped.status, next), popped)
+
+/-- The target store composes with the height stores without changing the
+certified status or next PC. All bytes written by both models are retained. -/
+theorem byteJumpiStackWrites_eq (mem : ThumbByteLoop.Memory) (base height : BitVec 32)
+    (heightAddr scratch bitmap : Nat) (len next : BitVec 32)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height heightAddr scratch)
+    (hsecond : height - 1 ≠ 0 → ThumbPop.PopStoreLayout base (height - 1) heightAddr (scratch + 32))
+    (hscratch : heightAddr + 4 ≤ scratch ∨ scratch + 64 ≤ heightAddr)
+    (hbitmap : ∀ i < len.toNat, bitmap + i / 8 < heightAddr ∨ heightAddr + 4 ≤ bitmap + i / 8)
+    (htarget : ∀ i < len.toNat, bitmap + i / 8 < scratch + 224 ∨ scratch + 228 ≤ bitmap + i / 8) :
+    byteJumpiStackWrites mem base height heightAddr scratch bitmap len next =
+      let r := byteJumpiStackStore mem base height heightAddr scratch bitmap len next
+      let after := r.2.mem
+      let fits := fitU32 after scratch
+      ( (byteJumpiStack mem base height scratch bitmap len next).1,
+        if r.2.status = 0 ∧ (iszero after (scratch + 32) 32 == 0) = true ∧ fits.1 = true then
+          {r.2 with mem := ThumbMemory.storeWord after (scratch + 224) fits.2}
+        else r.2 ) := by
+  have hdec : (byteJumpiStackStore mem base height heightAddr scratch bitmap len next).1 =
+      (byteJumpiStack mem base height scratch bitmap len next).1 := by
+    rw [byteJumpiStackStore_eq _ _ _ _ _ _ _ _ hfirst hsecond hscratch hbitmap]
+    split <;> rfl
+  rw [← hdec]
+  unfold byteJumpiStackWrites byteJumpiStackStore
+  dsimp only
+  generalize ThumbPop.pop2Store mem base height heightAddr scratch = p
+  rcases p with ⟨status, remaining, bytes⟩
+  dsimp only
+  by_cases hp : status = 0
+  · rw [ite_eq_left hp, ite_eq_left hp, byteJumpiSaveTarget_eq _ _ _ _ _ _ htarget]
+    dsimp only
+    by_cases hc : (iszero bytes (scratch + 32) 32 == 0) = true
+    · simp only [hp, hc, true_and, ite_true]
+      split <;> rfl
+    · rw [ite_eq_right hc, ite_eq_right (fun h => hc h.2.1)]
+  · rw [ite_eq_right hp, ite_eq_right hp, ite_eq_right (fun h => hp h.1)]
+
 /-- The operand copies supply the inputs to the branch decision without
 changing any byte read by the destination bitmap lookup. -/
 theorem byteJumpiStack_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)

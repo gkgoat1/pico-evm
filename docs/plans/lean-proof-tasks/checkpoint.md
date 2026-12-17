@@ -38,9 +38,9 @@ The tail now reads the post-copy byte memory, and the halt status update matches
 This requires disjoint scratch and return-frame reads. The JUMPI projection can now read its five inputs
 from the frame snapshot in byte memory. When the height word is disjoint from the operand copies and
 bitmap reads, the projected JUMPI keeps the same branch result with the `pop2` height stores included.
-The separate target-save model writes a fitting target before validation and reloads it on success. Its
-branch result is unchanged if the save slot does not overlap the bitmap. Repeated frame loads, the
-helper ABI, and threaded jumps remain open.
+The projected body now combines the height stores with the target save and reload. It preserves the
+previous branch result under the stated separation conditions and retains both sets of memory writes.
+Repeated frame loads, the helper ABI, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.
