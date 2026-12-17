@@ -49,7 +49,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \
     PicoEvm.MulReference.digit_correct PicoEvm.MulReference.inner_body \
-    PicoEvm.MulReference.carry_arithmetic \
+    PicoEvm.MulReference.carry_arithmetic PicoEvm.MulReference.carry_body_zero \
+    PicoEvm.MulReference.carry_body PicoEvm.MulReference.carry_loop \
     PicoEvm.MulReference.inner_loop_total \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \

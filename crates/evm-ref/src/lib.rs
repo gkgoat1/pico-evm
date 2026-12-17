@@ -309,6 +309,23 @@ mod tests {
     }
 
     #[test]
+    fn mul_wraps_at_256_bits() {
+        // (2^256 - 1)^2 ≡ 1, including carries across the full word.
+        assert_eq!(wrapping_mul([0xff; 32], [0xff; 32]), word_u8(1));
+
+        let mut high_bit = [0; 32];
+        high_bit[0] = 0x80;
+        assert_eq!(wrapping_mul(high_bit, word_u8(2)), [0; 32]);
+
+        // (2^128 + 1)^2 ≡ 2^129 + 1, testing the order of the kept bytes.
+        let mut a = word_u8(1);
+        a[15] = 1;
+        let mut want = word_u8(1);
+        want[15] = 2;
+        assert_eq!(wrapping_mul(a, a), want);
+    }
+
+    #[test]
     fn jumpi_skips_when_zero() {
         let code = vec![
             0x60, 0x00, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00,

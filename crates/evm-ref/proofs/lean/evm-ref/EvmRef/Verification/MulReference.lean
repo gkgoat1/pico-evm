@@ -199,7 +199,8 @@ decreasing_by
 and a bounded next carry. -/
 theorem carry_arithmetic (byte : U8) (carry : U32) (hc : carry.val ≤ 255) :
     ∃ prod next, (UScalar.cast .U32 byte + carry = ok prod) ∧
-      (prod >>> 8#i32 = ok next) ∧ next.val ≤ 255 := by
+      (prod >>> 8#i32 = ok next) ∧ next.val ≤ 1 ∧
+      (UScalar.cast .U8 prod).val + 256 * next.val = byte.val + carry.val := by
   have hb : byte.val < 256 := byte.bv.isLt
   have hcast : (UScalar.cast .U32 byte).val = byte.val := by
     rw [UScalar.cast_val_eq]
@@ -218,10 +219,135 @@ theorem carry_arithmetic (byte : U8) (carry : U32) (hc : carry.val ≤ 255) :
     change (prod.bv >>> 8).toNat = _
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     rfl
-  have hn : next.val ≤ 255 := by
-    rw [hnext]
-    have hpbound : prod.val < 2^32 := prod.bv.isLt
+  rw [hcast] at hpv
+  refine ⟨prod, next, hp, hs, ?_, ?_⟩
+  · rw [hnext, hpv]; omega
+  · rw [UScalar.cast_val_eq, hnext]
+    change prod.val % 256 + 256 * (prod.val / 256) = byte.val + carry.val
     omega
-  exact ⟨prod, next, hp, hs, hn⟩
+
+private theorem checked_prev (k : Usize) (hk : 0 < k.val) :
+    k - 1#usize = ok (k.wrapping_sub 1#usize) := by
+  have hlt : k.val - 1 < 2^UScalarTy.Usize.numBits :=
+    lt_of_le_of_lt (Nat.sub_le ..) k.bv.isLt
+  have he : (⟨BitVec.ofNat _ (k.val - 1)⟩ : Usize) = k.wrapping_sub 1#usize := by
+    apply UScalar.eq_of_val_eq
+    rw [next_val k hk]
+    change (BitVec.ofNat _ (k.val - 1)).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  change UScalar.sub k 1#usize = _
+  have hle : ¬ k.val < (1#usize).val := by change ¬ k.val < 1; omega
+  simp only [UScalar.sub, ite_eq_right hle]
+  exact congrArg ok he
+
+/-- Zero carry stops before any byte access. -/
+theorem carry_body_zero (acc : Acc) (k : Usize) :
+    evm_ref.wrapping_mul_loop0_loop1.body acc 0#u32 k = ok (.done acc) := by
+  simp [evm_ref.wrapping_mul_loop0_loop1.body]
+
+/-- A positive carry writes the low byte once, then either drops overflow
+past the first byte or continues at the preceding index. -/
+theorem carry_body (acc : Acc) (carry : U32) (k : Usize)
+    (hk : k.val < acc.val.length) (hp : 0 < carry.val) (hc : carry.val ≤ 255) :
+    ∃ d : U8, ∃ c : U32, c.val ≤ 1 ∧
+      d.val + 256 * c.val = acc.val[k.val].val + carry.val ∧
+      evm_ref.wrapping_mul_loop0_loop1.body acc carry k = ok
+        (if k = 0#usize then .done (acc.set k d)
+         else .cont (acc.set k d, c, k.wrapping_sub 1#usize)) := by
+  obtain ⟨prod, c, hadd, hshift, hc', hd⟩ := carry_arithmetic acc.val[k.val] carry hc
+  have hread : acc.index_usize k = ok acc.val[k.val] := by
+    simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem hk]
+  have hmut : acc.index_mut_usize k = ok (acc.val[k.val], acc.set k) := by
+    simp [Aeneas.Std.Array.index_mut_usize, hread]
+  have hcond : carry > 0#u32 := hp
+  refine ⟨UScalar.cast .U8 prod, c, hc', hd, ?_⟩
+  simp only [evm_ref.wrapping_mul_loop0_loop1.body, hcond, ite_true, hread, bind_ok,
+    hadd, hmut, hshift, lift]
+  by_cases hz : k = 0#usize
+  · simp [hz]
+  · have hkpos : 0 < k.val := by
+      exact Nat.pos_of_ne_zero (fun he => hz (UScalar.eq_of_val_eq he))
+    simp [hz, checked_prev k hkpos]
+
+/-- Decode the Rust accumulator. Its list is big-endian, unlike the Thumb
+helper's scratch buffer. -/
+def accValue (acc : Acc) : Nat := ThumbAdd.value (acc.val.map U8.bv).reverse
+
+private theorem value_set (xs : List (BitVec 8)) (k : Nat) (d : BitVec 8)
+    (hk : k < xs.length) :
+    ThumbAdd.value (xs.set k d).reverse + 256 ^ (xs.length - 1 - k) * xs[k].toNat =
+      ThumbAdd.value xs.reverse + 256 ^ (xs.length - 1 - k) * d.toNat := by
+  induction xs generalizing k with
+  | nil => simp at hk
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [ThumbMul.value_append, ThumbAdd.value]; omega
+    | succ k =>
+      have h : k < xs.length := by simp at hk; omega
+      have hexp : xs.length - (k + 1) = xs.length - 1 - k := by omega
+      simpa [ThumbMul.value_append, ThumbAdd.value, hexp, Nat.add_assoc, Nat.add_left_comm] using
+        congrArg (fun v : Nat => 256 ^ xs.length * x.toNat + v) (ih k h)
+
+private theorem accValue_set (acc : Acc) (k : Usize) (d : U8) (hk : k.val < acc.val.length) :
+    accValue (acc.set k d) + 256 ^ (63 - k.val) * acc.val[k.val].val =
+      accValue acc + 256 ^ (63 - k.val) * d.val := by
+  have hmap : k.val < (acc.val.map U8.bv).length := by simpa using hk
+  simpa [accValue, Aeneas.Std.Array.set_val_eq, List.map_set] using
+    value_set (acc.val.map U8.bv) k.val d.bv hmap
+
+/-- The extracted carry loop adds the incoming carry at the specified byte,
+modulo the full accumulator width, and never fails. -/
+theorem carry_loop (acc : Acc) (carry : U32) (k : Usize)
+    (hk : k.val < 64) (hc : carry.val ≤ 255) :
+    ∃ out, evm_ref.wrapping_mul_loop0_loop1 acc carry k = ok out ∧
+      Nat.ModEq (256 ^ 64) (accValue out) (accValue acc + 256 ^ (63 - k.val) * carry.val) := by
+  by_cases hcz : carry.val = 0
+  · have he : carry = 0#u32 := UScalar.eq_of_val_eq hcz
+    subst carry
+    refine ⟨acc, ?_, ?_⟩
+    · unfold evm_ref.wrapping_mul_loop0_loop1
+      rw [Aeneas.Std.loop.eq_1]
+      simp [carry_body_zero]
+    · simpa only [hcz, Nat.mul_zero, Nat.add_zero] using Nat.ModEq.refl (accValue acc)
+  · have hr : k.val < acc.val.length := by simpa using hk
+    obtain ⟨d, c, hc', hd, hbody⟩ := carry_body acc carry k hr (Nat.pos_of_ne_zero hcz) hc
+    let w := 256 ^ (63 - k.val)
+    have hset : accValue (acc.set k d) + w * (256 * c.val) = accValue acc + w * carry.val := by
+      have hs := accValue_set acc k d hr
+      have he := congrArg (fun v : Nat => w * v) hd
+      simp only [Nat.mul_add] at he
+      change accValue (acc.set k d) + w * acc.val[k.val].val = accValue acc + w * d.val at hs
+      omega
+    by_cases hz : k = 0#usize
+    · refine ⟨acc.set k d, ?_, ?_⟩
+      · unfold evm_ref.wrapping_mul_loop0_loop1
+        rw [Aeneas.Std.loop.eq_1]
+        have hd' := hbody
+        rw [ite_eq_left hz] at hd'
+        simp only [hd', bind_ok]
+      · rw [← hset]
+        have he : 63 - k.val = 63 := by rw [hz]; rfl
+        have hw : w * (256 * c.val) = 256 ^ 64 * c.val := by
+          dsimp only [w]
+          rw [he, ← Nat.mul_assoc, ← pow_succ]
+        rw [hw]
+        change accValue (acc.set k d) % 256 ^ 64 = _
+        rw [Nat.add_comm, Nat.mul_add_mod_self_left]
+    · let j := k.wrapping_sub 1#usize
+      have hkpos : 0 < k.val := Nat.pos_of_ne_zero (fun he => hz (UScalar.eq_of_val_eq he))
+      have hj : j.val = k.val - 1 := next_val k hkpos
+      obtain ⟨out, hout, hv⟩ := carry_loop (acc.set k d) c j (by omega) (by omega)
+      refine ⟨out, ?_, ?_⟩
+      · unfold evm_ref.wrapping_mul_loop0_loop1
+        rw [Aeneas.Std.loop.eq_1]
+        simpa [hbody, hz, evm_ref.wrapping_mul_loop0_loop1] using hout
+      · have he : 63 - j.val = (63 - k.val) + 1 := by omega
+        rw [he, pow_succ (256 : Nat) (63 - k.val), Nat.mul_assoc] at hv
+        change Nat.ModEq (256 ^ 64) (accValue out) (accValue (acc.set k d) + w * (256 * c.val)) at hv
+        rwa [hset] at hv
+termination_by k.val
+decreasing_by
+  change j.val < k.val
+  omega
 
 end PicoEvm.MulReference
