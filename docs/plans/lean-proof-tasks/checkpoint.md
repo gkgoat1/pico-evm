@@ -11,7 +11,7 @@ Window: 2026-12-13 to 2026-12-17. Baseline: the first proof checkpoint at `0a7a1
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
 | 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
-| 5–6: Thumb and handlers | Byte STOP and EOF returns; JUMPDEST dispatch; PUSH1 effects; ADD arithmetic | `StopRefinement.lean`, `ThumbDispatch.lean`, `AddReference.lean` |
+| 5–6: Thumb and handlers | Byte STOP and EOF returns; JUMPDEST dispatch; PUSH1 effects; ADD stack body | `StopRefinement.lean`, `ThumbDispatch.lean`, `ThumbAddMemory.lean` |
 | 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
 | 8a: Ideal MPC | Extracted RV32 XOR step; public schedules reconstruct and simulate authorized output openings | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
 
@@ -76,6 +76,9 @@ instruction-level control flow, and the helper ABI remain open. From the project
 `DONE` and `evm_halt` compose to return status 2 and restore the caller registers. The `PRO` proof
 establishes the saved slots used by `evm_halt`; intervening code must preserve them. At capacity,
 firmware rejects a complete PUSH1; the extracted reference does not enforce that cap.
+The projected ADD success path pops two operands into scratch, adds in place, and copies the result
+back to the stack. The proof checks the descending byte loads and stores, including exact destination
+aliasing with the top operand, and matches the entire live stack to the extracted Rust step.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
@@ -108,7 +111,7 @@ It receives only the observer’s initial shares and the authorized clear output
 ## 3. Still open
 
 - **EVM:** remaining opcodes and error cases, host callbacks, sentinel and resume semantics, and full firmware simulation.
-  The ADD arithmetic theorem does not establish the Thumb loads, stores, aliasing, or ABI.
+  ADD still lacks ordered frame accesses, underflow composition, and a helper ABI proof.
 - **Thumb validation:** full mnemonic coverage and the QEMU, Fox HOL4, and DDI0419 validation matrix remain open.
 - **RV32:** the I/M export reuses upstream RV32 platform parameters. XOR preserves the register-file relation.
   Other instructions, fetch, and Sail PC retirement remain open.

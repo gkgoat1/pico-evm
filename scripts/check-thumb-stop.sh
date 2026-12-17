@@ -92,6 +92,40 @@ b1b
 movr0,r3
 EPI' crates/evm-fw/asm/arith.S
 
+# Source anchors for the projected ADD stack body, not ABI proofs.
+check_block '.macro BINOP fn' '.endm' 'ldrr0,=\fn
+movsr1,#1
+orrsr0,r1
+ldrr1,=evm_binop+1
+bxr1
+.ltorg'
+check_block 'op_add: BINOP evm_u256_add' 'op_mul: BINOP evm_u256_mul' ''
+check_block 'evm_binop:' 'evm_unop:' 'push{r0,lr}
+blpop2
+cmpr0,#0
+bne1f
+ldrr3,[sp]
+ldrr0,[r4,#48]
+movr1,r0
+movr2,r0
+addsr2,#32
+blxr3
+ldrr0,[r4,#48]
+blpush_word
+cmpr0,#0
+bne1f
+pop{r0,r1}
+ldrr0,=evm_succ
+ldrr0,[r0]
+bxr0
+1:
+movr3,r0
+pop{r0,r1}
+movr0,r3
+ldrr1,=evm_halt+1
+bxr1
+.ltorg'
+
 # Source anchors for the projected byte-mode PUSH1 effects, not ABI proofs.
 check_block 'op_push:' 'op_dup_t:' 'push{lr}
 subsp,#4
@@ -454,6 +488,7 @@ awk '
     active { active = 0 }
     END {
         if (tables != 1 || n != 256 || entry[0] != ".wordop_stop+1" ||
+            entry[1] != ".wordop_add+1" ||
             entry[87] != ".wordop_jumpi+1" || entry[91] != ".wordop_jumpdest+1" ||
             entry[96] != ".wordop_push+1" ||
             entry[254] != ".wordop_invalid+1") {

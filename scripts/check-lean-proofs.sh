@@ -30,6 +30,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbAdd.extracted_digit_agrees PicoEvm.ThumbAdd.addDigits_word \
     PicoEvm.AddReference.wrapping_add_agrees PicoEvm.AddReference.wrapping_add_word \
     PicoEvm.ThumbAddMemory.run_outside PicoEvm.ThumbAddMemory.run_correct PicoEvm.ThumbAddMemory.run_agrees \
+    PicoEvm.StopRefinement.reference_add_exact PicoEvm.ThumbAddMemory.stackBody_agrees \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \

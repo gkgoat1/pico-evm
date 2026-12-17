@@ -130,4 +130,100 @@ theorem run_agrees (mem : Memory) (dst a b : Nat) (x y : ThumbPop.StackWord)
   rw [readRev_take mem a x hx 32 (by decide), readRev_take mem b y hy 32 (by decide)] at he
   exact ⟨out, hr, wordMatch_of_readRev _ _ _ (he.trans hbytes.symm)⟩
 
+private theorem run_swap (mem : Memory) (dst a b n c : Nat) :
+    run mem dst a b n c = run mem dst b a n c := by
+  induction n generalizing mem c with
+  | zero => rfl
+  | succ n ih =>
+    have hd : ThumbAdd.digit (mem (a + n)) (mem (b + n)) c =
+        ThumbAdd.digit (mem (b + n)) (mem (a + n)) c := by
+      unfold ThumbAdd.digit
+      rw [BitVec.add_comm ((mem (a + n)).zeroExtend 32) ((mem (b + n)).zeroExtend 32)]
+    simp only [run, hd]
+    exact ih _ _
+
+/-- The ADD specialization of `evm_binop`, projected after loading the frame
+fields. The helper writes into the top operand's scratch slot. The next
+push copies that result back to the stack, or reports a full stack. -/
+def stackBody (mem : Memory) (base height cap : BitVec 32) (scratch : Nat) : ThumbPop.Outcome :=
+  let popped := ThumbPop.pop2 mem base height scratch
+  if popped.status ≠ 0 then popped else
+    let computed := (run popped.mem scratch scratch (scratch + 32) 32 0).1
+    if cap ≤ popped.height then ⟨4, popped.height, computed⟩ else
+      let dst := (ThumbPush.slotAddress base popped.height).toNat
+      ⟨0, popped.height + 1, ThumbByteLoop.copy computed dst scratch 32⟩
+
+open Aeneas.Std RustM in
+/-- With two operands and a valid frame layout, the projected ADD body
+preserves the live stack and pushes the exact word returned by Rust. The
+Rust PC accounts for the fetched opcode; dispatch and ABI are not modeled. -/
+theorem stackBody_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (mem : Memory) (base height cap : BitVec 32) (scratch : Nat)
+    (pre : List ThumbPop.StackWord) (second top : ThumbPop.StackWord)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hh : height.toNat = pre.length + 2)
+    (hcap : height ≤ cap) (hfit : base.toNat + 32 * height.toNat < 2^32)
+    (hsep : scratch + 64 ≤ base.toNat ∨ base.toNat + 32 * height.toNat ≤ scratch)
+    (hmatch : ThumbPush.StackMatch mem base.toNat m.stack.val) :
+    let r := stackBody mem base height cap scratch
+    ∃ m', evm_ref.step m = ok (.Running, m') ∧ m'.pc.val = m.pc.val + 1 ∧
+      r.status = 0 ∧ r.height.toNat = m'.stack.val.length ∧
+      ThumbPush.StackMatch r.mem base.toNat m'.stack.val := by
+  let popped := ThumbPop.pop2 mem base height scratch
+  obtain ⟨hp, hheight, hstack, htop, hsecond, _⟩ :=
+    ThumbPop.pop2_success mem base height scratch pre second top hh hfit hsep (hs ▸ hmatch)
+  change popped.status = 0 at hp
+  change popped.height.toNat = pre.length at hheight
+  let computed := (run popped.mem scratch scratch (scratch + 32) 32 0).1
+  let dst := (ThumbPush.slotAddress base popped.height).toNat
+  have hdst : dst = base.toNat + 32 * pre.length := by
+    rw [show dst = (ThumbPush.slotAddress base popped.height).toNat from rfl,
+      ThumbPush.slotAddress_toNat _ _ (by omega), hheight]
+  have hroom : ¬ cap ≤ popped.height := by
+    change ¬ cap.toNat ≤ popped.height.toNat
+    have hc : height.toNat ≤ cap.toNat := hcap
+    omega
+  obtain ⟨out, he, hout⟩ := run_agrees popped.mem scratch (scratch + 32) scratch second top
+    (Safe.disjoint _ _ _ (Or.inl (Nat.le_refl _))) (Safe.exact _ _) hsecond htop
+  rw [run_swap] at hout
+  change ThumbPop.WordMatch computed scratch out at hout
+  obtain ⟨p, stk, w, hnext, hstk, _, hadd, hstep⟩ :=
+    StopRefinement.reference_add_exact m hrun hpc hop pre second top hs
+  have hw := RustM.ok_injective (hadd.symm.trans he)
+  subst w
+  have hr : stackBody mem base height cap scratch =
+      ⟨0, popped.height + 1, ThumbByteLoop.copy computed dst scratch 32⟩ := by
+    unfold stackBody
+    simp only [← show popped = ThumbPop.pop2 mem base height scratch from rfl,
+      ite_eq_right (show ¬ popped.status ≠ 0 from fun hn => hn hp), ite_eq_right hroom, computed, dst]
+  rw [hr]
+  refine ⟨_, hstep, hnext, rfl, ?_, ?_⟩
+  · change (popped.height + 1).toNat = stk.val.length
+    have hc : height.toNat ≤ cap.toNat := hcap
+    rw [BitVec.toNat_add, hheight, hstk, List.length_append, List.length_singleton]
+    change (pre.length + 1) % 2^32 = pre.length + 1
+    exact Nat.mod_eq_of_lt (by have := cap.isLt; omega)
+  · change ThumbPush.StackMatch (ThumbByteLoop.copy computed dst scratch 32) base.toNat stk.val
+    rw [hstk]
+    intro i word hword j
+    have hj := j.isLt
+    have hcopy : dst + 32 ≤ scratch ∨ scratch + 32 ≤ dst := by omega
+    rw [ThumbByteLoop.copy_at _ _ _ _ _ hcopy]
+    by_cases hold : i < pre.length
+    · rw [List.getElem?_append_left hold] at hword
+      rw [ite_eq_right (by omega)]
+      have hf := run_outside popped.mem scratch scratch (scratch + 32) 32 0
+        (base.toNat + 32 * i + j.val) (by omega)
+      exact hf.trans (hstack i word hword j)
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt hold)] at hword
+      have hi : i = pre.length := by
+        have := (List.getElem?_eq_some_iff.mp hword).1
+        simp only [List.length_singleton] at this
+        omega
+      subst i
+      simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at hword
+      subst word
+      rw [ite_eq_left (by omega), show base.toNat + 32 * pre.length + j.val - dst = j.val by omega]
+      exact hout j
+
 end PicoEvm.ThumbAddMemory

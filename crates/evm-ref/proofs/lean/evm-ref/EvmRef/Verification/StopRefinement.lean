@@ -177,13 +177,14 @@ private theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
 
 
 /-- ADD with two operands replaces the stack suffix and advances one byte. -/
-theorem reference_add (m : Machine) (hrun : m.status = .Running)
+theorem reference_add_exact (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
     (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
     (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
     ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
       p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
       AddReference.decode w = AddReference.decode second + AddReference.decode top ∧
+      evm_ref.wrapping_add second top = ok w ∧
       evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
   obtain ⟨st₁, hst₁, hpop₁⟩ := pop_last m (pre ++ [second]) top hs
   obtain ⟨st₂, hst₂, hpop₂⟩ := pop_last {m with stack := st₁} pre second hst₁
@@ -198,7 +199,7 @@ theorem reference_add (m : Machine) (hrun : m.status = .Running)
   have hpush : evm_ref.push { m with stack := st₂ } w = ok { m with stack := stk } := by
     simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₂, hcap, stk]
     erw [Aeneas.Std.bind_ok]
-  refine ⟨p, stk, w, by simpa using hpv, Slice.from_val _ _, hwv, ?_⟩
+  refine ⟨p, stk, w, by simpa using hpv, Slice.from_val _ _, hwv, hw, ?_⟩
   unfold evm_ref.step
   simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
     alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
@@ -220,6 +221,17 @@ theorem reference_add (m : Machine) (hrun : m.status = .Running)
   have hpush' := hpush
   simp only [hrun] at hpop₂' hpush'
   simp [hpop₁, hpop₂', hw, hpush', hp, hrun]
+
+theorem reference_add (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w = AddReference.decode second + AddReference.decode top ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨p, stk, w, hp, hs, hw, _, he⟩ := reference_add_exact m hrun hpc hop pre second top hs
+  exact ⟨p, stk, w, hp, hs, hw, he⟩
 
 private abbrev byteIter := core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT U8
 private abbrev nonzeroByte := evm_ref.step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool

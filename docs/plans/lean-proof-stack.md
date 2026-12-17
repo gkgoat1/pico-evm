@@ -214,8 +214,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   construction, operand copies, and branch selection. Separate tail lemmas cover continuation and error return.
   For taken threaded JUMPI, a matching bitmap and populated image connect ordered validation through
   `DONE` and nonpaged `NEXT` to JUMPDEST dispatch. Paged execution and actual image construction remain open.
-  ADD arithmetic is linked to the extracted Rust word loop. The bounded bytecode runners compose checked
-  steps through STOP. The full firmware theorem is open.
+  The projected ADD success path copies both operands, adds in place, and pushes the exact extracted
+  Rust result. It assumes resolved frame fields and does not prove the helper ABI. The bounded bytecode
+  runners compose checked steps through STOP. The full firmware theorem is open.
 - Phase 8a: The extracted RV32 runner fetches and executes programs of up to 10,000 XOR, XORI, ORI,
   and ANDI words from PC zero without consuming triples. The registers reconstruct to the clear
   execution, and each party can replay its final register file from its own initial register bytes.
