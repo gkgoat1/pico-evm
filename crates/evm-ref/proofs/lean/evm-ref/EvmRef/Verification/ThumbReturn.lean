@@ -98,4 +98,26 @@ theorem haltReturn_correct (cpu : ThumbStop.State) (frame sp : Word) (mem : Memo
     ite_eq_right n0, ite_eq_right n1, ite_eq_right n2, ite_eq_right n3,
     ite_eq_right n4, h4, h5, h6, h7, hlr, hthumb, ite_eq_left]
 
+/-- Taken path of the byte-mode `LDR; CMP; BHS` at `evm_loop`, followed
+by `evm_implicit_stop` and `evm_halt`. Only the return state is observable
+here; the nonterminal path and intermediate flags are not modeled. -/
+def byteEofReturn (cpu : ThumbStop.State) (frame sp bytePC : Word) (mem : Memory) :
+    Option Returned := do
+  if aligned (frame + 4) then
+    let len ← mem (frame + 4)
+    if len.toNat ≤ bytePC.toNat then
+      haltReturn {cpu with r0 := 0} frame sp mem
+    else none
+  else none
+
+theorem byteEofReturn_eq (cpu : ThumbStop.State) (frame sp bytePC len : Word) (mem : Memory)
+    (ha : aligned (frame + 4)) (hread : mem (frame + 4) = some len)
+    (hpc : len.toNat ≤ bytePC.toNat) :
+    byteEofReturn cpu frame sp bytePC mem = haltReturn {cpu with r0 := 0} frame sp mem := by
+  unfold byteEofReturn
+  erw [ite_eq_left ha]
+  simp only [Bind.bind, Option.bind]
+  erw [hread]
+  exact ite_eq_left hpc
+
 end PicoEvm.ThumbReturn

@@ -465,4 +465,31 @@ theorem threaded_jumpdest_agrees (m : Machine) (hrun : m.status = .Running)
   rw [Nat.mod_eq_of_lt hnowrap, hmatch]
   simpa using hp.symm
 
+/-- The byte-loop bounds branch agrees with the extracted end-of-code step.
+It skips dispatch and the status store is its only memory change. -/
+theorem byte_eof_returns (m : Machine) (hrun : m.status = .Running)
+    (cpu : ThumbStop.State) (frame sp bytePC len : ThumbReturn.Word)
+    (mem : ThumbReturn.Memory) (saved : ThumbReturn.Saved) (old : ThumbReturn.Word)
+    (hpc : bytePC.toNat = m.pc.val) (hlen : len.toNat = m.code.val.length)
+    (hend : len.toNat ≤ bytePC.toNat)
+    (hlenAlign : ThumbReturn.aligned (frame + 4)) (hlenRead : mem (frame + 4) = some len)
+    (hwrite : mem (frame + 80) = some old)
+    (ha : ThumbReturn.aligned (frame + 80) ∧ ThumbReturn.aligned sp)
+    (hs : ThumbReturn.stackMatch mem sp saved)
+    (hne : ∀ offset ∈ ([4, 8, 12, 16, 20] : List ThumbReturn.Word), sp + offset ≠ frame + 80)
+    (htag : saved.lr.getLsbD 0 = true) :
+    ThumbReturn.byteEofReturn cpu frame sp bytePC mem = some {
+      status := 0
+      pc := saved.lr &&& 0xfffffffe
+      sp := sp + 24
+      r4 := saved.r4
+      r5 := saved.r5
+      r6 := saved.r6
+      r7 := saved.r7
+      memory := ThumbReturn.writeWord mem (frame + 80) 0 } ∧
+    evm_ref.step m = ok (.Stop, {m with status := .Stop}) := by
+  refine ⟨?_, reference_eof m hrun (by simpa only [hlen, hpc] using hend)⟩
+  rw [ThumbReturn.byteEofReturn_eq cpu frame sp bytePC len mem hlenAlign hlenRead hend]
+  exact ThumbReturn.haltReturn_correct _ frame sp mem saved old hwrite ha hs hne htag
+
 end PicoEvm.StopRefinement

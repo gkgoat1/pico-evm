@@ -57,6 +57,10 @@ check_block() {
     fi
 }
 
+check_block 'evm_loop:' '    mov r0, r7' 'ldrr0,[r4,#4]
+cmpr7,r0
+bhsevm_implicit_stop'
+check_block 'evm_implicit_stop:' 'evm_halt:' 'movsr0,#0'
 check_block 'evm_halt:' '' 'strr0,[r4,#80]
 EPI'
 check_block '.macro EPI' '.endm' 'addsp,#4
