@@ -286,4 +286,71 @@ theorem public_step_views (right : Bool) (side : PublicSide) (g g' : rv32.RvGues
   exact ⟨after, after', hs, hs', (hv right).trans
     ((congrArg (replayPublic side inst word) hl).trans (hv' right).symm)⟩
 
+/-- The modeled incoming messages and local triple shares at each byte. -/
+abbrev Incoming := Fin 32 → IdealDealer.View 8
+
+abbrev Lane := Aeneas.Std.Array U8 32#usize
+
+/-- The private path masks inputs before the two parties exchange messages. -/
+def privateInputs (a b : Lane) (i : Fin 32) : BitVec 8 × BitVec 8 :=
+  if i.val < 28 then (0, 0) else (BeaverBytes.byte a i, BeaverBytes.byte b i)
+
+def replayOutgoing (a b : Lane) (v : Incoming) (i : Fin 32) : BitVec 8 × BitVec 8 :=
+  outgoing (privateInputs a b i) (v i)
+
+/-- The output mask clears the upper bytes after applying the local gate update. -/
+def replayPrivateLane (right : Bool) (a b : Lane) (v : Incoming) : Lane :=
+  Aeneas.Std.Array.make 32#usize (List.ofFn fun i : Fin 32 =>
+    (⟨if i.val < 28 then 0 else IdealDealer.localResult right (privateInputs a b i) (v i)⟩ : U8))
+
+private theorem masked_inputs_local (right : Bool) (a b x y : Share)
+    (hx : rv32.mask_low32 a = ok x) (hy : rv32.mask_low32 b = ok y) (i : Fin 32) :
+    inputs right x y i = privateInputs (Rv32Xor.lane right a) (Rv32Xor.lane right b) i := by
+  change (observerByte right x i, observerByte right y i) = _
+  rw [masked_byte a x right i hx, masked_byte b y right i hy]
+  by_cases h : i.val < 28
+  · simp only [privateInputs, h, ite_true]
+  · simp only [privateInputs, h, ite_false]
+    cases right <;> rfl
+
+/-- One private helper call can be replayed from the observer's own operands and
+modeled incoming view. The caller still supplies the actual private-path tests. -/
+theorem private_helper_replay (a b : Share) (p : rv32.Pool) (coins : Samples)
+    (ha : rv32.is_public a = ok false) (hb : rv32.is_public b = ok false)
+    (hr : p.triples.val[p.i.val]? = some (encodeTriple coins)) :
+    ∃ x y o k, rv32.mask_low32 a = ok x ∧ rv32.mask_low32 b = ok y ∧
+      k.val = p.i.val + 1 ∧ rv32.and_regs a b p = ok (.Ok o, {p with i := k}) ∧
+      ∀ right,
+        let v := incoming right x y (encodeTriple coins)
+        Rv32Xor.lane right o = replayPrivateLane right (Rv32Xor.lane right a) (Rv32Xor.lane right b) v ∧
+        ∀ i, (messages right x y coins i).2 = replayOutgoing (Rv32Xor.lane right a) (Rv32Xor.lane right b) v i := by
+  obtain ⟨x, hx, _⟩ := Rv32Mask.mask_low32_lanes a
+  obtain ⟨y, hy, _⟩ := Rv32Mask.mask_low32_lanes b
+  obtain ⟨z, hz, hlocal⟩ := DealerBytes.beaver_local_result x y coins
+  obtain ⟨o, ho, _⟩ := Rv32Mask.mask_low32_lanes z
+  obtain ⟨k, hk, hep⟩ := Rv32And.and_regs_private a b p _ ha hb hr
+  refine ⟨x, y, o, k, hx, hy, hk, by simpa only [hx, hy, hz, ho, bind_ok] using hep, ?_⟩
+  intro right
+  dsimp only
+  refine ⟨?_, fun i => ?_⟩
+  · apply Aeneas.Std.Array.ext
+    apply List.ext_getElem (by simp)
+    intro j hj _
+    have hj32 : j < 32 := by simpa using hj
+    let i : Fin 32 := ⟨j, hj32⟩
+    have he : observerByte right z i = IdealDealer.localResult right (inputs right x y i)
+        (incoming right x y (encodeTriple coins) i) := by
+      rw [DealerBytes.incoming_matches]
+      exact hlocal i right
+    have hbyte := masked_byte z o right i ho
+    rw [he, masked_inputs_local right a b x y hx hy i] at hbyte
+    have lookup (f : Fin 32 → U8) : (List.ofFn f)[j]'(by simpa only [List.length_ofFn] using hj32) = f i := List.getElem_ofFn _
+    apply UScalar.eq_of_val_eq
+    unfold replayPrivateLane
+    simp only [Aeneas.Std.Array.make_val, lookup]
+    change (BeaverBytes.byte (Rv32Xor.lane right o) i).toNat = _
+    cases right <;> exact congrArg BitVec.toNat hbyte
+  · change outgoing (inputs right x y i) _ = outgoing (privateInputs _ _ i) _
+    rw [masked_inputs_local right a b x y hx hy i]
+
 end MpcRef.Rv32AndView
