@@ -16,3 +16,4 @@ import MpcRef.Verification.Rv32LocalLogic
 import MpcRef.Verification.Rv32Pool
 import MpcRef.Verification.Rv32And
 import MpcRef.Verification.ByteRange
+import MpcRef.Verification.Rv32Mask
