@@ -1,5 +1,5 @@
 import EvmSpec.Bytecode
-import EvmRef.Verification.StopRefinement
+import EvmRef.Verification.ThumbJump
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
@@ -244,3 +244,28 @@ theorem lookup_agrees (code : Slice U8) (target : Usize) (s : EvmSpec.Code)
   rw [table_agrees, agrees code target s hcode hcap]
 
 end PicoEvm.JumpScan
+
+namespace PicoEvm.ThumbJump
+
+/-- A populated bitmap represents the model table on in-bounds byte offsets.
+The firmware's bounds check handles the other offsets independently. -/
+def BitmapMatch (mem : ThumbByteLoop.Memory) (base : Nat) (code : EvmSpec.Code) : Prop :=
+  ∀ i < code.size, (mem (base + i / 8)).getLsbD (i % 8) =
+    (EvmSpec.Bytecode.jumpdestTable code).getD i false
+
+/-- Under the bitmap relation, the modeled Thumb helper returns zero exactly
+when the extracted Rust validator accepts the same address. -/
+theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32)
+    (code : Slice U8) (model : EvmSpec.Code) (p : Usize)
+    (hlen : len.toNat = model.size) (hp : p.val = target.toNat)
+    (hcode : model.toList = code.val.map (fun b => UInt8.ofNat b.val))
+    (hcap : code.val.length + 32 ≤ Usize.max) (hbitmap : BitmapMatch mem base model) :
+    evm_ref.is_jumpdest code p = ok (isDest mem base len target == 0) := by
+  rw [JumpScan.lookup_agrees code p model hcode hcap, hp, isDest_eq, hlen]
+  by_cases h : target.toNat < model.size
+  · rw [hbitmap _ h]
+    cases (EvmSpec.Bytecode.jumpdestTable model).getD target.toNat false <;> simp [h]
+  · rw [JumpScan.lookup_out_of_bounds _ _ (Nat.le_of_not_gt h)]
+    simp [h]
+
+end PicoEvm.ThumbJump

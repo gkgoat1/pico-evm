@@ -47,7 +47,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbReturn.doneTail_success PicoEvm.ThumbReturn.doneTail_error \
     PicoEvm.ThumbReturn.doneTail_untagged_error PicoEvm.ThumbPush.truncated_returns \
     PicoEvm.ThumbReturn.prologue_addresses PicoEvm.ThumbReturn.prologue_halt_restores \
-    PicoEvm.ThumbJump.condition_agrees PicoEvm.ThumbJump.fitU32_agrees
+    PicoEvm.ThumbJump.condition_agrees PicoEvm.ThumbJump.fitU32_agrees \
+    PicoEvm.ThumbJump.isDest_eq PicoEvm.ThumbJump.isDest_agrees
 check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupled \
     MpcRef.RegisterLogic.clear_u32_correct MpcRef.RegisterLogic.xor_regs_local \
     MpcRef.Rv32Compare.signed_lt_correct MpcRef.IdealMasks.adaptive_openings_coupled \

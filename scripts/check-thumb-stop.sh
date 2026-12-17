@@ -231,6 +231,25 @@ movsr0,#1
 3:
 pop{r2,r3,r4,pc}'
 
+check_block 'FN evm_is_dest' 'FN evm_take_jump' 'push{lr}
+ldrr1,[r4,#4]
+cmpr0,r1
+bhs1f
+ldrr1,[r4,#40]
+lsrsr2,r0,#3
+movsr3,#7
+andsr3,r0
+ldrbr1,[r1,r2]
+movsr2,#1
+lslsr2,r3
+tstr1,r2
+beq1f
+movsr0,#0
+pop{pc}
+1:
+movsr0,#6
+pop{pc}'
+
 check_block '.macro DONE' '.endm' 'cmpr0,#0
 bne9f
 addsp,#4

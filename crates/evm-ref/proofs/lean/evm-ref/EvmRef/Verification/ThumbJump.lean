@@ -139,4 +139,67 @@ theorem fitU32_agrees (mem : ThumbByteLoop.Memory) (addr : Nat) (word : AddRefer
   rw [hlo, hflag, StopRefinement.target_decode]
   cases (word.val.take 28).any (fun b => b != 0#u8) <;> rfl
 
+/-- Bounds check and `LSRS; ANDS; LDRB; LSLS; TST` of `evm_is_dest`,
+with the length and bitmap base supplied by the frame loads. -/
+def isDest (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32) : BitVec 32 :=
+  if len.toNat ≤ target.toNat then 6 else
+    let b := mem (base + (target >>> 3).toNat)
+    let mask := (1 : BitVec 32) <<< (target &&& 7).toNat
+    if (b.zeroExtend 32 &&& mask) = 0 then 6 else 0
+
+private theorem masked_nonzero (b : BitVec 8) (k : Nat) (hk : k < 8) :
+    (b.zeroExtend 32 &&& ((1 : BitVec 32) <<< k)) ≠ 0 ↔ b.getLsbD k = true := by
+  have hbit (i : Nat) (hi : i < 32) :
+      (b.zeroExtend 32 &&& ((1 : BitVec 32) <<< k)).getLsbD i =
+        (b.getLsbD i && decide (i = k)) := by
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft,
+      hi, decide_true, Bool.true_and]
+    by_cases e : i = k
+    · subst i
+      simp
+    · by_cases hl : i < k
+      · simp [e, hl]
+      · simp [e, hl, show i - k ≠ 0 by omega]
+  constructor
+  · intro hn
+    cases h : b.getLsbD k with
+    | true => rfl
+    | false =>
+      exact (hn (by
+        apply BitVec.eq_of_getLsbD_eq
+        intro i hi
+        rw [hbit _ hi]
+        have hz : (0 : BitVec 32).getLsbD i = false := BitVec.getLsbD_zero
+        rw [hz]
+        by_cases e : i = k <;> simp [e, h])).elim
+  · intro hb he
+    have h := congrArg (fun v : BitVec 32 => v.getLsbD k) he
+    rw [hbit _ (by omega), hb] at h
+    have hz : (0 : BitVec 32).getLsbD k = false := BitVec.getLsbD_zero
+    rw [hz] at h
+    simp at h
+
+/-- Out-of-bounds targets bypass the bitmap. In bounds, the byte and bit
+indices are quotient and remainder by eight. -/
+theorem isDest_eq (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32) :
+    isDest mem base len target =
+      if target.toNat < len.toNat ∧
+          (mem (base + target.toNat / 8)).getLsbD (target.toNat % 8) = true
+      then 0 else 6 := by
+  unfold isDest
+  have hi : (target >>> 3).toNat = target.toNat / 8 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have hk : (target &&& 7).toNat = target.toNat % 8 := by
+    rw [BitVec.toNat_and]
+    exact Nat.and_two_pow_sub_one_eq_mod target.toNat 3
+  rw [hi, hk]
+  by_cases h : target.toNat < len.toNat
+  · rw [ite_eq_right (Nat.not_le.mpr h)]
+    have hm := masked_nonzero (mem (base + target.toNat / 8)) (target.toNat % 8) (by omega)
+    by_cases b : (mem (base + target.toNat / 8)).getLsbD (target.toNat % 8) = true
+    · rw [ite_eq_right (hm.mpr b), ite_eq_left ⟨h, b⟩]
+    · rw [ite_eq_left (Classical.byContradiction (fun hn => b (hm.mp hn))),
+        ite_eq_right (fun hb => b hb.2)]
+  · rw [ite_eq_left (Nat.le_of_not_gt h), ite_eq_right (fun hb => h hb.1)]
+
 end PicoEvm.ThumbJump
