@@ -1,6 +1,7 @@
 import MpcRef.Verification.Rv32And
 import MpcRef.Verification.Rv32Xor
 import MpcRef.Verification.DealerBytes
+import MpcRef.Verification.Rv32Immediate
 
 open Aeneas.Std hiding namespace core alloc
 open RustM mpc_ref
@@ -169,5 +170,23 @@ theorem private_step_views (right : Bool) (g g' : rv32.RvGuest) (inst : U32) (ze
     rw [hbefore]
   · simp only [writeResult, hrd, ite_false, Rv32Xor.laneRegisters, Array.set_val_eq, List.map_set]
     rw [hbefore, hol]
+
+/-- Apply a disclosed clear mask to one register lane. -/
+def maskLane (bytes : Aeneas.Std.Array U8 32#usize) (word : U32) : Aeneas.Std.Array U8 32#usize :=
+  Aeneas.Std.Array.make 32#usize
+    (List.replicate 28 (0#u8) ++ ShareEncoding.lowBytes (RegisterLogic.lowWord bytes &&& word))
+    (by simp [ShareEncoding.lowBytes, BitVec.toBEBytes_length])
+
+theorem and_imm_lane (s : Share) (word : U32) :
+    ∃ out, rv32.and_imm s word = ok out ∧
+      ∀ right, Rv32Xor.lane right out = maskLane (Rv32Xor.lane right s) word := by
+  obtain ⟨out, he, hd, hs⟩ := Rv32Immediate.logic_encoded .and s word
+  refine ⟨out, he, fun right => ?_⟩
+  apply Aeneas.Std.Array.ext
+  cases right
+  · simpa only [Rv32Xor.lane, Bool.false_eq_true, ite_false, maskLane,
+      Aeneas.Std.Array.make_val, Rv32Immediate.Logic.deviceWord] using hd
+  · simpa only [Rv32Xor.lane, ite_true, maskLane,
+      Aeneas.Std.Array.make_val, Rv32Immediate.Logic.serverWord] using hs
 
 end MpcRef.Rv32AndView
