@@ -10,3 +10,4 @@ import MpcRef.Verification.Rv32Compare
 import MpcRef.Verification.ShareEncoding
 import MpcRef.Verification.Rv32Xor
 import MpcRef.Verification.Rv32XorFetch
+import MpcRef.Verification.Rv32XorClear

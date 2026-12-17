@@ -31,7 +31,7 @@ theorem rd_of_correct (inst : U32) : rv32.rd_of inst = ok (regField inst 7) := b
   simp [rv32.rd_of, regField, shr inst 7#i32 (by decide) (by decide), lift]
   rfl
 
-private theorem regField_lt (inst : U32) (shift : Nat) : (regField inst shift).val < 32 := by
+theorem regField_lt (inst : U32) (shift : Nat) : (regField inst shift).val < 32 := by
   unfold regField
   rw [UScalar.cast_val_eq]
   change (((inst.bv >>> shift) &&& 31).toNat % 2^UScalarTy.Usize.numBits) < 32
