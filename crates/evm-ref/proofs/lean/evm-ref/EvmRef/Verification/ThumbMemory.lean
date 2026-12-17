@@ -25,6 +25,45 @@ def storeWord (mem : Memory) (addr : Nat) (value : Word) : Memory :=
     (addr + 1) (value.extractLsb' 8 8)) (addr + 2) (value.extractLsb' 16 8))
     (addr + 3) (value.extractLsb' 24 8)
 
+/-- A word store changes exactly its four byte positions. -/
+theorem storeWord_at (mem : Memory) (addr : Nat) (v : Word) (i : Nat) :
+    storeWord mem addr v i = if i = addr + 3 then v.extractLsb' 24 8 else
+      if i = addr + 2 then v.extractLsb' 16 8 else
+      if i = addr + 1 then v.extractLsb' 8 8 else
+      if i = addr then v.extractLsb' 0 8 else mem i := rfl
+
+theorem storeWord_outside (mem : Memory) (addr : Nat) (v : Word) (i : Nat)
+    (h : i < addr ∨ addr + 4 ≤ i) : storeWord mem addr v i = mem i := by
+  rw [storeWord_at, ite_eq_right (by omega), ite_eq_right (by omega),
+    ite_eq_right (by omega), ite_eq_right (by omega)]
+
+theorem storeWord_overwrite (mem : Memory) (addr : Nat) (v w : Word) :
+    storeWord (storeWord mem addr v) addr w = storeWord mem addr w := by
+  funext i
+  simp only [storeWord_at]
+  split
+  · rfl
+  split
+  · rfl
+  split
+  · rfl
+  split <;> rfl
+
+/-- A height store disjoint from both copy ranges can be moved after the copy. -/
+theorem copy_storeWord (mem : Memory) (dst src n addr : Nat) (v : Word)
+    (hcopy : dst + n ≤ src ∨ src + n ≤ dst)
+    (hdst : addr + 4 ≤ dst ∨ dst + n ≤ addr)
+    (hsrc : addr + 4 ≤ src ∨ src + n ≤ addr) :
+    ThumbByteLoop.copy (storeWord mem addr v) dst src n =
+      storeWord (ThumbByteLoop.copy mem dst src n) addr v := by
+  funext i
+  rw [ThumbByteLoop.copy_at _ _ _ _ _ hcopy]
+  by_cases hi : dst ≤ i ∧ i < dst + n
+  · rw [ite_eq_left hi, storeWord_outside _ _ _ _ (by omega),
+      storeWord_outside _ _ _ _ (by omega), ThumbByteLoop.copy_at _ _ _ _ _ hcopy, ite_eq_left hi]
+  · rw [ite_eq_right hi]
+    simp only [storeWord_at, ThumbByteLoop.copy_at _ _ _ _ _ hcopy, hi, ite_false]
+
 /-- Reading an aligned word only observes its four bytes. -/
 theorem wordView_congr (before after : Memory) (readable : Word → Bool) (addr : Word)
     (h : ∀ i < 4, after (addr.toNat + i) = before (addr.toNat + i)) :

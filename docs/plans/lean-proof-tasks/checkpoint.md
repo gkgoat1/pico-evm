@@ -36,7 +36,9 @@ without assuming its initial contents. This composition requires stable code and
 and scratch regions. A little-endian word view now connects aligned reads and stores to byte memory.
 The tail now reads the post-copy byte memory, and the halt status update matches a four-byte store.
 This requires disjoint scratch and return-frame reads. The JUMPI projection can now read its five inputs
-from the frame snapshot in byte memory. Interleaved frame writes, the helper ABI, and threaded jumps remain open.
+from the frame snapshot in byte memory. The projected height stores in `pop2` now agree with the operand-copy
+model when the height word is disjoint from both copy ranges. Repeated frame loads, other interleaved writes,
+the helper ABI, and threaded jumps remain open.
 
 The Thumb results start at named cutpoints, with resolved literals and memory layout supplied as premises.
 The source checker and a STOP disassembly spot check do not establish decoder or CPU correctness.

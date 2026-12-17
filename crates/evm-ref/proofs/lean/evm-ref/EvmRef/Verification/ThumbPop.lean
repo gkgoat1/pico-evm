@@ -1,6 +1,7 @@
 module
 
 public import EvmRef.Verification.ThumbPush
+public import EvmRef.Verification.ThumbMemory
 
 @[expose] public section
 
@@ -139,5 +140,91 @@ theorem pop2_outside (mem : Memory) (base height : Word) (scratch i : Nat)
   split
   · rw [one _ _ _ (by omega), one _ _ _ (by omega)]
   · exact one _ _ _ (by omega)
+
+/-- Successful `pop_word` stores the new frame height before copying. -/
+def popWordStore (mem : Memory) (base height : Word) (heightAddr dst : Nat) : Outcome :=
+  if height = 0 then ⟨3, height, mem⟩ else
+    let height' := height - 1
+    ⟨0, height', copy (ThumbMemory.storeWord mem heightAddr height') dst
+      (slotAddress base height').toNat 32⟩
+
+def pop2Store (mem : Memory) (base height : Word) (heightAddr scratch : Nat) : Outcome :=
+  let first := popWordStore mem base height heightAddr scratch
+  if first.status = 0 then popWordStore first.mem base first.height heightAddr (scratch + 32)
+  else first
+
+/-- The frame word must be disjoint from both actual operand slots and from
+scratch. The copy must also have disjoint source and destination ranges. -/
+def PopStoreLayout (base height : Word) (heightAddr dst : Nat) : Prop :=
+  let src := (slotAddress base (height - 1)).toNat
+  (dst + 32 ≤ src ∨ src + 32 ≤ dst) ∧
+    (heightAddr + 4 ≤ dst ∨ dst + 32 ≤ heightAddr) ∧
+    (heightAddr + 4 ≤ src ∨ src + 32 ≤ heightAddr)
+
+private theorem popWordStore_nonempty (mem : Memory) (base height : Word) (addr dst : Nat)
+    (hn : height ≠ 0) (h : PopStoreLayout base height addr dst) :
+    popWordStore mem base height addr dst =
+      ⟨0, height - 1, ThumbMemory.storeWord (popWord mem base height dst).mem addr (height - 1)⟩ := by
+  obtain ⟨hc, hd, hs⟩ := h
+  simp only [popWordStore, popWord, ite_eq_right hn]
+  rw [ThumbMemory.copy_storeWord _ _ _ _ _ _ hc hd hs]
+
+/-- Moving the frame stores past their disjoint copies gives the original
+operand-copy outcome with just its final height committed to memory. For
+an empty stack there is no store; for a singleton there is only one. -/
+theorem pop2Store_eq (mem : Memory) (base height : Word) (addr scratch : Nat)
+    (hfirst : height ≠ 0 → PopStoreLayout base height addr scratch)
+    (hsecond : height - 1 ≠ 0 → PopStoreLayout base (height - 1) addr (scratch + 32)) :
+    pop2Store mem base height addr scratch =
+      let p := pop2 mem base height scratch
+      if height = 0 then p else {p with mem := ThumbMemory.storeWord p.mem addr p.height} := by
+  by_cases hz : height = 0
+  · subst height
+    rfl
+  · let first := popWord mem base height scratch
+    have hplain : first = ⟨0, height - 1, copy mem scratch (slotAddress base (height - 1)).toNat 32⟩ := by
+      unfold first popWord
+      rw [ite_eq_right hz]
+    have hst := popWordStore_nonempty mem base height addr scratch hz (hfirst hz)
+    have hsecondPlain : pop2 mem base height scratch =
+        popWord first.mem base (height - 1) (scratch + 32) := by
+      unfold pop2
+      change (if first.status = 0 then popWord first.mem base first.height (scratch + 32) else first) = _
+      rw [hplain]
+      rfl
+    unfold pop2Store
+    rw [hst, ite_eq_right hz, hsecondPlain]
+    let before := first.mem
+    let h := height - 1
+    change popWordStore (ThumbMemory.storeWord before addr h) base h addr (scratch + 32) =
+      {popWord before base h (scratch + 32) with
+        mem := ThumbMemory.storeWord (popWord before base h (scratch + 32)).mem addr
+          (popWord before base h (scratch + 32)).height}
+    by_cases he : h = 0
+    · simp only [popWordStore, popWord, ite_eq_left he]
+    · have ⟨hc, hd, hs⟩ := hsecond he
+      simp only [popWordStore, popWord, ite_eq_right he]
+      rw [ThumbMemory.storeWord_overwrite, ThumbMemory.copy_storeWord _ _ _ _ _ _ hc hd hs]
+
+/-- Reading the height word after `pop2` gives the projected height, even
+when the second pop underflows. No write takes place on an empty stack. -/
+theorem pop2Store_height (mem : Memory) (base height addr : Word) (scratch : Nat)
+    (readable : Word → Bool) (ha : ThumbReturn.aligned addr) (hr : readable addr = true)
+    (hentry : ThumbMemory.wordView mem readable addr = some height)
+    (hfirst : height ≠ 0 → PopStoreLayout base height addr.toNat scratch)
+    (hsecond : height - 1 ≠ 0 → PopStoreLayout base (height - 1) addr.toNat (scratch + 32)) :
+    let r := pop2Store mem base height addr.toNat scratch
+    ThumbMemory.wordView r.mem readable addr = some r.height := by
+  dsimp only
+  rw [pop2Store_eq _ _ _ _ _ hfirst hsecond]
+  by_cases hz : height = 0
+  · subst height
+    exact hentry
+  · rw [ite_eq_right hz]
+    change ThumbMemory.wordView
+      (ThumbMemory.storeWord (pop2 mem base height scratch).mem addr.toNat
+        (pop2 mem base height scratch).height) readable addr = _
+    rw [ThumbMemory.wordView_storeWord _ _ _ _ ha hr]
+    simp [ThumbReturn.writeWord]
 
 end PicoEvm.ThumbPop
