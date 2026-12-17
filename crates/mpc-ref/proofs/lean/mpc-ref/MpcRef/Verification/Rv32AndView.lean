@@ -270,4 +270,20 @@ theorem public_step_replay (side : PublicSide) (g : rv32.RvGuest) (inst word : U
       Rv32Xor.laneRegisters, normalize, before, Aeneas.Std.Array.set_val_eq, List.map_set, hzl]
     rw [List.set_comm _ _ (show rd.val ≠ (0#usize).val from hr), List.set_set]
 
+/-- With identical public disclosures, either observer sees the same register
+transition in both executions. No claim is made about how the disclosure arose. -/
+theorem public_step_views (right : Bool) (side : PublicSide) (g g' : rv32.RvGuest)
+    (inst word : U32) (ts ts' : Slice Triple) (zero : Share)
+    (hi : Rv32And.IsAnd inst) (hz : rv32.zero_share = ok zero)
+    (hpub : side.Matches g zero inst word) (hpub' : side.Matches g' zero inst word)
+    (hl : Rv32Xor.laneRegisters right g = Rv32Xor.laneRegisters right g') :
+    ∃ after after',
+      rv32.RvGuest.step g inst ts = ok (.Ok (), after, ts) ∧
+      rv32.RvGuest.step g' inst ts' = ok (.Ok (), after', ts') ∧
+      Rv32Xor.laneRegisters right after = Rv32Xor.laneRegisters right after' := by
+  obtain ⟨after, hs, _, hv⟩ := public_step_replay side g inst word ts zero hi hz hpub
+  obtain ⟨after', hs', _, hv'⟩ := public_step_replay side g' inst word ts' zero hi hz hpub'
+  exact ⟨after, after', hs, hs', (hv right).trans
+    ((congrArg (replayPublic side inst word) hl).trans (hv' right).symm)⟩
+
 end MpcRef.Rv32AndView

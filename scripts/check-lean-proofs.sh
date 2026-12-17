@@ -137,7 +137,7 @@ check mpc-ref MpcRef MpcRef.Algebra.beaver_open MpcRef.IdealMasks.openings_coupl
     MpcRef.DealerBytes.beaver_matches MpcRef.DealerBytes.beaver_local_result \
     MpcRef.DealerBytes.incoming_matches MpcRef.DealerBytes.gate_views_coupled \
     MpcRef.Rv32AndView.private_helper_views MpcRef.Rv32AndView.private_step_views \
-    MpcRef.Rv32AndView.and_imm_lane MpcRef.Rv32AndView.public_step_replay \
+    MpcRef.Rv32AndView.and_imm_lane MpcRef.Rv32AndView.public_step_replay MpcRef.Rv32AndView.public_step_views \
     MpcRef.IdealDealer.observerCoordinates_triple MpcRef.IdealDealer.views_coupled \
     MpcRef.IdealDealer.adaptive_view_simulator MpcRef.IdealDealer.localResults_reconstruct \
     MpcRef.IdealDealer.local_gate_views_coupled \
