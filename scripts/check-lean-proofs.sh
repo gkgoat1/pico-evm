@@ -50,7 +50,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbReturn.doneTail_untagged_error PicoEvm.ThumbPush.truncated_returns \
     PicoEvm.ThumbReturn.prologue_addresses PicoEvm.ThumbReturn.prologue_halt_restores \
     PicoEvm.ThumbJump.condition_agrees PicoEvm.ThumbJump.fitU32_agrees \
-    PicoEvm.ThumbJump.isDest_eq PicoEvm.ThumbJump.isDest_agrees \
+    PicoEvm.ThumbJump.isDest_eq PicoEvm.ThumbJump.isDest_agrees PicoEvm.ThumbJump.isDest_success_iff \
     PicoEvm.ThumbJump.buildBitmap_match PicoEvm.ThumbJump.buildBitmap_outside \
     PicoEvm.ThumbJump.byteJumpiStack_withBitmap \
     PicoEvm.ThumbJump.byteJumpi_agrees \

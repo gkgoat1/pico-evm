@@ -370,6 +370,20 @@ theorem buildBitmap_outside (mem : ThumbByteLoop.Memory) (base count : Nat) (cod
 example : buildBitmap (fun _ => 0xff) 0 1 #[0x5f, 0x5b, 0x60, 0x5b, 0x5b, 0x61] 0 = 0x12 := by
   simp [buildBitmap, buildLoop, buildSkip, markDest, ThumbByteLoop.store, ThumbByteLoop.zero]
 
+/-- With a matching bitmap, the Thumb destination check succeeds exactly at
+instruction-start JUMPDESTs. The code-length check covers out-of-bounds targets. -/
+theorem isDest_success_iff (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32)
+    (code : EvmSpec.Code) (hlen : len.toNat = code.size) (hbitmap : BitmapMatch mem base code) :
+    isDest mem base len target = 0 ↔ target.toNat ∈ EvmSpec.Bytecode.validJumpdests code := by
+  rw [isDest_eq, hlen]
+  by_cases h : target.toNat < code.size
+  · rw [hbitmap _ h, JumpScan.table_agrees]
+    by_cases hm : target.toNat ∈ EvmSpec.Bytecode.validJumpdests code <;> simp [h, hm]
+  · have hn : target.toNat ∉ EvmSpec.Bytecode.validJumpdests code := by
+      have hlookup := JumpScan.lookup_out_of_bounds code target.toNat (Nat.le_of_not_gt h)
+      simpa only [JumpScan.table_agrees, decide_eq_false_iff_not] using hlookup
+    simp [h, hn]
+
 /-- Under the bitmap relation, the modeled Thumb helper returns zero exactly
 when the extracted Rust validator accepts the same address. -/
 theorem isDest_agrees (mem : ThumbByteLoop.Memory) (base : Nat) (len target : BitVec 32)
