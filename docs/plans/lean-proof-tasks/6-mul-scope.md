@@ -32,5 +32,7 @@ separation. `ThumbMulStack` matches the resolved stack body to Rust.
 `frameBodyFromFrame_eq` resolves the ordered frame loads, both pop height stores,
 and the final push height store. A failed pop never reaches multiplication or the
 push projection. `ordered_success` matches the full live stack to Rust and relates
-the resulting height to its frame word. The native product-buffer address,
-helper call/return effects, and continuation and halt remain open.
+the resulting height to its frame word. `ThumbMulAbi.layout` puts the product
+buffer 96 bytes below handler entry SP and the deepest call 152 bytes below it.
+The address calculation does not prove native stack accesses or register restores.
+Those helper effects, continuation, and halt remain open.

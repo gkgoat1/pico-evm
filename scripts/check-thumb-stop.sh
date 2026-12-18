@@ -222,6 +222,11 @@ movsr0,#4
 2:
 EPI'
 
+check_block '.macro PRO' '.endm' 'push{r4-r7,lr}
+subsp,#4' crates/evm-fw/asm/arith.S
+check_block '.macro EPI' '.endm' 'addsp,#4
+pop{r4-r7,pc}' crates/evm-fw/asm/arith.S
+
 check_block 'FN evm_bzero' 'FN evm_memcpy' 'PRO
 movr4,r0
 movr5,r1

@@ -51,6 +51,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMulStack.stackBody_agrees PicoEvm.ThumbMulStack.frameResult_eq_stackBody \
     PicoEvm.ThumbMulStack.frameBodyFromFrame_pop_error PicoEvm.ThumbMulStack.frameBodyFromFrame_eq \
     PicoEvm.ThumbMulStack.ordered_success PicoEvm.ThumbMulStack.ordered_underflow \
+    PicoEvm.ThumbMulAbi.layout PicoEvm.ThumbMulAbi.aligned_calls PicoEvm.ThumbMulAbi.product_disjoint \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \
