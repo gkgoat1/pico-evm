@@ -31,5 +31,6 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 separation. `ThumbMulStack` matches the resolved stack body to Rust.
 `frameBodyFromFrame_eq` resolves the ordered frame loads, both pop height stores,
 and the final push height store. A failed pop never reaches multiplication or the
-push projection. Connecting that frame result to Rust, deriving the product-buffer
-address from the helper ABI, and composing continuation and halt remain open.
+push projection. `ordered_success` matches the full live stack to Rust and relates
+the resulting height to its frame word. The native product-buffer address,
+helper call/return effects, and continuation and halt remain open.

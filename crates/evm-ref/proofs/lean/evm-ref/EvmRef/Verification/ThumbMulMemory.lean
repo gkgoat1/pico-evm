@@ -1,7 +1,7 @@
 module
 
 public import EvmRef.Verification.MulReference
-public import EvmRef.Verification.ThumbByteLoop
+public import EvmRef.Verification.ThumbMemory
 
 @[expose] public section
 
@@ -376,5 +376,73 @@ theorem lowMem_reference_bytes (mem : Memory) (prod dst a b : Nat) (x y out : Ad
   have e := Aeneas.Std.RustM.ok_injective (he.symm.trans hr)
   subst out
   exact decoded_bytes_eq _ _ (readBytes_length ..) (by simp [AddReference.bytes]) hw
+
+/-- A contiguous read returns the byte at the corresponding memory address. -/
+theorem readBytes_at (mem : Memory) (addr n i : Nat) (hi : i < n) :
+    (readBytes mem addr n)[i]'(by simpa using hi) = mem (addr + i) := by
+  induction n generalizing addr i with
+  | zero => omega
+  | succ n ih =>
+    cases i with
+    | zero => simp [readBytes]
+    | succ i =>
+      simp only [readBytes, List.getElem_cons_succ]
+      rw [ih (addr + 1) i (by omega)]
+      congr 1
+      omega
+
+/-- A store outside both operands and the MUL writes cannot affect the
+computation. The store can therefore be moved after the helper. -/
+theorem lowMem_storeWord (mem : Memory) (prod dst a b addr : Nat) (v : BitVec 32)
+    (ha : a + 32 ≤ prod ∨ prod + 64 ≤ a) (hb : b + 32 ≤ prod ∨ prod + 64 ≤ b)
+    (haddrA : addr + 4 ≤ a ∨ a + 32 ≤ addr) (haddrB : addr + 4 ≤ b ∨ b + 32 ≤ addr)
+    (haddrD : addr + 4 ≤ dst ∨ dst + 32 ≤ addr) (haddrP : addr + 4 ≤ prod ∨ prod + 64 ≤ addr) :
+    lowMem (ThumbMemory.storeWord mem addr v) prod dst a b =
+      ThumbMemory.storeWord (lowMem mem prod dst a b) addr v := by
+  let saved := ThumbMemory.storeWord mem addr v
+  have keep (base : Nat) (hs : addr + 4 ≤ base ∨ base + 32 ≤ addr) :
+      readBytes saved base 32 = readBytes mem base 32 := by
+    apply readBytes_congr
+    intro q hq hq'
+    exact ThumbMemory.storeWord_outside _ _ _ _ (by omega)
+  have he : fullMem saved prod a b = ThumbMemory.storeWord (fullMem mem prod a b) addr v := by
+    have hbytes : readBytes (fullMem saved prod a b) prod 64 = readBytes (fullMem mem prod a b) prod 64 := by
+      rw [fullMem_reads _ _ _ _ ha hb, fullMem_reads _ _ _ _ ha hb, descending_eq_reverse,
+        descending_eq_reverse, keep a haddrA, keep b haddrB, ← descending_eq_reverse, ← descending_eq_reverse]
+    funext q
+    by_cases hq : prod ≤ q ∧ q < prod + 64
+    · rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
+      have hi : q - prod < 64 := by omega
+      have e := congrArg (fun xs : List (BitVec 8) => xs[q - prod]?) hbytes
+      rw [List.getElem?_eq_getElem (by simpa using hi), List.getElem?_eq_getElem (by simpa using hi),
+        readBytes_at _ _ _ _ hi, readBytes_at _ _ _ _ hi, Nat.add_sub_of_le hq.1] at e
+      exact Option.some.inj e
+    · rw [fullMem_outside _ _ _ _ _ (by omega)]
+      dsimp only [saved]
+      simp only [ThumbMemory.storeWord_at, fullMem_outside mem prod a b q (by omega)]
+  have commute (before : Memory) (src n : Nat)
+      (hs : addr + 4 ≤ src ∨ src + n ≤ addr)
+      (ht : addr + 4 ≤ dst ∨ dst + n ≤ addr) :
+      reverseCopy (ThumbMemory.storeWord before addr v) dst src n =
+        ThumbMemory.storeWord (reverseCopy before dst src n) addr v := by
+    induction n generalizing before src with
+    | zero => rfl
+    | succ n ih =>
+      simp only [reverseCopy]
+      rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega : src < addr ∨ addr + 4 ≤ src)]
+      have e : store (ThumbMemory.storeWord before addr v) (dst + n) (before src) =
+          ThumbMemory.storeWord (store before (dst + n) (before src)) addr v := by
+        funext q
+        by_cases hq : q = dst + n
+        · subst q
+          rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
+          simp [store]
+        · simp only [store, hq, ite_false, ThumbMemory.storeWord_at]
+      rw [e]
+      exact ih _ _ (by omega) (by omega)
+  unfold lowMem
+  change reverseCopy (fullMem saved prod a b) dst prod 32 = _
+  rw [he]
+  exact commute _ _ _ (by omega) haddrD
 
 end PicoEvm.ThumbMulMemory

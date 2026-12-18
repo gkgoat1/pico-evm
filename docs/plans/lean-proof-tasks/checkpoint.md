@@ -90,8 +90,9 @@ MUL word operation. The Rust opcode agrees with the EVM model on success with at
 stack underflow even with no gas. With two operands and less than five model gas, only the model rejects
 MUL: the reference does not track gas. The resolved Thumb stack body matches the extracted step.
 The ordered frame proof checks the scratch reload, capacity and base reads, and push height update
-under frame/scratch/product separation. It starts with a supplied product-buffer address and does
-not establish the native helper ABI or the final continuation and halt.
+under frame/scratch/product separation. On success the ordered result matches the extracted
+step’s live stack and saves the resulting height. It still starts with a supplied product-buffer
+address and does not establish the native helper ABI or the final continuation and halt.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
