@@ -1,6 +1,7 @@
 module
 
 public import EvmRef.Verification.ThumbMulAbi
+public import EvmRef.Verification.ThumbMulStack
 public import EvmRef.Verification.ThumbAddExit
 
 @[expose] public section

@@ -35,5 +35,6 @@ push projection. `ordered_success` matches the full live stack to Rust and relat
 the resulting height to its frame word. `ThumbMulAbi.layout` puts the product
 buffer 96 bytes below handler entry SP and the deepest call 152 bytes below it.
 `ThumbMulExit` checks the continuation and halt from the ordered body’s final memory.
-The resolved literals and saved words are premises. Native helper stack accesses,
-register effects, and instruction-level handler composition remain open.
+The resolved literals and saved words are premises. `wrapper_returns` checks the
+wrapper’s saves and restores around the projected arithmetic. Nested helper
+stack effects, `push_word`’s native ABI, and instruction-level composition remain open.

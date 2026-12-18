@@ -96,7 +96,9 @@ underflow copies one word, saves zero height, and matches Rust’s empty stack a
 The projected tail takes success to the tagged continuation and returns a nonzero status through
 `evm_halt`, using resolved literals and saved words from the body’s final memory. The layout proof
 places the product 96 bytes below handler entry SP and the deepest call 152 bytes below it.
-Native helper stack accesses, register effects, and instruction-level composition remain open.
+The wrapper projection also writes its five saved words, preserves them across the projected
+product and destination writes, and returns to the tagged LR with the call-time SP and r4–r7.
+Nested helper effects, the native `push_word` ABI, and instruction-level composition remain open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
