@@ -183,7 +183,7 @@ def frameBodyFromFrame (mem : Memory) (readable : BitVec 32 → Bool)
   let p ← ThumbPop.pop2FromFrame mem readable frame
   if p.status ≠ 0 then pure p else
     let scratch ← ThumbMemory.wordView p.mem readable (frame + 48)
-    let computed := lowMem p.mem prod scratch.toNat scratch.toNat (scratch.toNat + 32)
+    let computed := lowMem p.mem prod scratch.toNat scratch.toNat (scratch + 32).toNat
     let scratch' ← ThumbMemory.wordView computed readable (frame + 48)
     ThumbAddMemory.pushFromFrame computed readable frame scratch'
 
@@ -194,5 +194,77 @@ theorem frameBodyFromFrame_pop_error (mem : Memory) (readable : BitVec 32 → Bo
     frameBodyFromFrame mem readable frame prod = some p := by
   simp only [frameBodyFromFrame, hp, Bind.bind, Option.bind, ite_eq_left he]
   rfl
+
+/-- With disjoint frame, operand and product writes, each ordered reload sees
+its entry value except for the height, which reflects both pops and the push. -/
+theorem frameBodyFromFrame_eq (mem : Memory) (readable : Word → Bool)
+    (frame base height cap scratch : Word) (prod : Nat)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hc : ThumbMemory.wordView mem readable (frame + 32) = some cap)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hframe : ∀ a ∈ [frame + 28, frame + 32, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ a.toNat)
+    (hproduct : ∀ a ∈ [frame + 28, frame + 32, frame + 36, frame + 48],
+      a.toNat + 4 ≤ prod ∨ prod + 64 ≤ a.toNat)
+    (hother : ∀ a ∈ [frame + 28, frame + 32, frame + 48],
+      a.toNat + 4 ≤ (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ a.toNat)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hsecond : height - 1 ≠ 0 →
+      ThumbPop.PopStoreLayout base (height - 1) (frame + 36).toNat (scratch.toNat + 32))
+    (hpush : let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+      let dst := (ThumbPush.slotAddress base p.height).toNat
+      (frame + 36).toNat + 4 ≤ dst ∨ dst + 32 ≤ (frame + 36).toNat) :
+    let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+    let computed := lowMem p.mem prod scratch.toNat scratch.toNat (scratch.toNat + 32)
+    frameBodyFromFrame mem readable frame prod = some
+      (if p.status ≠ 0 then p else if cap ≤ p.height then ⟨4, p.height, computed⟩ else
+        ThumbAddMemory.saveHeight ⟨0, p.height + 1, copy computed
+          (ThumbPush.slotAddress base p.height).toNat scratch.toNat 32⟩ (frame + 36).toNat) := by
+  let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+  let computed := lowMem p.mem prod scratch.toNat scratch.toNat (scratch.toNat + 32)
+  have popMember (a : Word) (hm : a ∈ [frame + 28, frame + 36, frame + 48]) :
+      a ∈ [frame + 28, frame + 32, frame + 36, frame + 48] := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+    exact hm.imp id Or.inr
+  have he : ThumbPop.pop2FromFrame mem readable frame = some p := by
+    apply ThumbPop.pop2FromFrame_eq mem readable frame base height scratch hh (fun _ => hb) hs ha hr hfit
+    intro a hm
+    have := hframe a (popMember a hm)
+    omega
+  change frameBodyFromFrame mem readable frame prod = some (if p.status ≠ 0 then p else _)
+  by_cases hp : p.status ≠ 0
+  · rw [ite_eq_left hp]
+    exact frameBodyFromFrame_pop_error _ _ _ _ _ he hp
+  have keep (a : Word) (hm : a ∈ [frame + 28, frame + 32, frame + 36, frame + 48]) :
+      ThumbMemory.wordView computed readable a = ThumbMemory.wordView p.mem readable a := by
+    have hd := hframe a hm
+    have ht := hproduct a hm
+    apply ThumbMemory.wordView_congr
+    intro i hi
+    exact ThumbMulMemory.lowMem_outside _ _ _ _ _ _ (by omega) (by omega)
+  have other (a : Word) (hm : a ∈ [frame + 28, frame + 32, frame + 48]) :
+      ThumbMemory.wordView p.mem readable a = ThumbMemory.wordView mem readable a := by
+    apply ThumbPop.pop2Store_preserves_word _ _ _ _ _ _ _ hfirst hsecond _ (hother a hm)
+    apply hframe
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+    exact hm.imp id (fun h => h.imp id Or.inr)
+  have hScratch := (other (frame + 48) (by simp)).trans hs
+  have hScratch' := (keep (frame + 48) (by simp)).trans hScratch
+  have hHeight := (keep (frame + 36) (by simp)).trans
+    (ThumbPop.pop2Store_height mem base height (frame + 36) scratch.toNat readable ha hr hh hfirst hsecond)
+  have hCap := (keep (frame + 32) (by simp)).trans ((other _ (by simp)).trans hc)
+  have hBase := (keep (frame + 28) (by simp)).trans ((other _ (by simp)).trans hb)
+  have hn : (scratch + 32).toNat = scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt hfit
+  have hbody : frameBodyFromFrame mem readable frame prod =
+      ThumbAddMemory.pushFromFrame computed readable frame scratch := by
+    simp only [frameBodyFromFrame, he, Bind.bind, Option.bind, ite_eq_right hp, hScratch, hn]
+    exact congrArg (fun o => o.bind (ThumbAddMemory.pushFromFrame computed readable frame)) hScratch'
+  rw [ite_eq_right hp, hbody]
+  exact ThumbAddMemory.pushFromFrame_eq _ _ _ _ base p.height cap hHeight hCap (fun _ => hBase) hpush
 
 end PicoEvm.ThumbMulStack

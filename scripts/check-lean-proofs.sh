@@ -48,7 +48,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMulMemory.lowMem_reference PicoEvm.ThumbMulMemory.lowMem_reference_bytes \
     PicoEvm.ThumbMulStack.stackBody_short PicoEvm.ThumbMulStack.stackBody_underflow \
     PicoEvm.ThumbMulStack.stackBody_agrees PicoEvm.ThumbMulStack.frameBody_eq_stackBody \
-    PicoEvm.ThumbMulStack.frameBodyFromFrame_pop_error \
+    PicoEvm.ThumbMulStack.frameBodyFromFrame_pop_error PicoEvm.ThumbMulStack.frameBodyFromFrame_eq \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \

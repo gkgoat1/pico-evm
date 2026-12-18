@@ -28,9 +28,8 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 
 `MulReference.wrapping_mul_word` agrees with the low 256-bit EVM product;
 `ThumbMulMemory.lowMem_reference_bytes` agrees byte-for-byte under scratch
-separation; and `ThumbMulStack` models the successful/underflow stack body.
-`ThumbMulStack.stackBody_agrees` now models the successful and underflow stack
-body with a separate product buffer. `frameBodyFromFrame` records the ordered
-frame-load seam and proves failed pops stop before MUL arithmetic or push-word
-traffic. Ordered successful frame loads, product-buffer allocation, output push,
-continuation/halt transfer, and the helper ABI remain to be proved.
+separation. `ThumbMulStack` matches the resolved stack body to Rust.
+`frameBodyFromFrame_eq` resolves the ordered frame loads, both pop height stores,
+and the final push height store. A failed pop never reaches multiplication or the
+push projection. Connecting that frame result to Rust, deriving the product-buffer
+address from the helper ABI, and composing continuation and halt remain open.
