@@ -170,10 +170,29 @@ theorem stackBody_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
 
 /-- A frame-backed MUL body can reuse the proven stack projection once the
 ordered frame loads establish the resolved base, height, and scratch regions. -/
-def frameBody (mem : Memory) (base height cap : Word) (scratch prod frame : Nat) : Outcome :=
+def frameBody (mem : Memory) (base height cap : Word) (scratch prod _frame : Nat) : Outcome :=
   stackBody mem base height cap scratch prod
 
-theorem frameBody_eq_stackBody (mem : Memory) (base height cap : Word) (scratch prod frame : Nat) :
-    frameBody mem base height cap scratch prod frame = stackBody mem base height cap scratch prod := rfl
+theorem frameBody_eq_stackBody (mem : Memory) (base height cap : Word) (scratch prod _frame : Nat) :
+    frameBody mem base height cap scratch prod _frame = stackBody mem base height cap scratch prod := rfl
+
+/-- Ordered frame entry for MUL. The product-buffer address is supplied by the
+helper-ABI seam; no arithmetic or output reads occur after a failed pop. -/
+def frameBodyFromFrame (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame : Word) (prod : Nat) : Option Outcome := do
+  let p ← ThumbPop.pop2FromFrame mem readable frame
+  if p.status ≠ 0 then pure p else
+    let scratch ← ThumbMemory.wordView p.mem readable (frame + 48)
+    let computed := lowMem p.mem prod scratch.toNat scratch.toNat (scratch.toNat + 32)
+    let scratch' ← ThumbMemory.wordView computed readable (frame + 48)
+    ThumbAddMemory.pushFromFrame computed readable frame scratch'
+
+/-- A failed frame-backed pop prevents MUL arithmetic and push-word traffic. -/
+theorem frameBodyFromFrame_pop_error (mem : Memory) (readable : BitVec 32 → Bool)
+    (frame : Word) (prod : Nat) (p : Outcome)
+    (hp : ThumbPop.pop2FromFrame mem readable frame = some p) (he : p.status ≠ 0) :
+    frameBodyFromFrame mem readable frame prod = some p := by
+  simp only [frameBodyFromFrame, hp, Bind.bind, Option.bind, ite_eq_left he]
+  rfl
 
 end PicoEvm.ThumbMulStack
