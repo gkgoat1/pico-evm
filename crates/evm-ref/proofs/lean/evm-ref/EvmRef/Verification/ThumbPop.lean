@@ -404,4 +404,33 @@ theorem pop2Store_operands (mem : Memory) (base height : Word) (heightAddr scrat
     rw [ThumbMemory.storeWord_outside _ _ _ _ (by omega)]
     exact hc j
 
+/-- For a short stack the second pop is never successful. The empty path
+writes nothing; the singleton copies one word and stores height zero. -/
+theorem pop2FromFrame_short (mem : Memory) (readable : Word → Bool)
+    (frame base height scratch : Word)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : height ≠ 0 → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hsep : ∀ a ∈ [frame + 28, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ a.toNat)
+    (hfirst : height ≠ 0 → PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hshort : height.toNat < 2) :
+    pop2FromFrame mem readable frame = some ⟨3, 0,
+      if height = 0 then mem else ThumbMemory.storeWord
+        (copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0⟩ := by
+  have casesHeight : height = 0 ∨ height = 1 := by
+    have h : height.toNat = 0 ∨ height.toNat = 1 := by omega
+    exact h.imp (fun he => BitVec.eq_of_toNat_eq he) (fun he => BitVec.eq_of_toNat_eq he)
+  rw [pop2FromFrame_eq mem readable frame base height scratch hh hb hs ha hr hfit hsep]
+  rcases casesHeight with rfl | rfl
+  · rfl
+  · have hsecond : (1 : Word) - 1 ≠ 0 →
+        PopStoreLayout base (1 - 1) (frame + 36).toNat (scratch.toNat + 32) :=
+      fun hn => (hn (by decide)).elim
+    rw [pop2Store_eq _ _ _ _ _ hfirst hsecond, pop2_singleton,
+      ite_eq_right (show (1 : Word) ≠ 0 by decide)]
+    rfl
+
 end PicoEvm.ThumbPop

@@ -512,26 +512,8 @@ theorem stackBodyFromFrame_short (mem : Memory) (readable : BitVec 32 → Bool)
     stackBodyFromFrame mem readable frame = some ⟨3, 0,
       if height = 0 then mem else ThumbMemory.storeWord
         (ThumbByteLoop.copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0⟩ := by
-  have casesHeight : height = 0 ∨ height = 1 := by
-    have h : height.toNat = 0 ∨ height.toNat = 1 := by omega
-    exact h.imp (fun he => BitVec.eq_of_toNat_eq he) (fun he => BitVec.eq_of_toNat_eq he)
-  let p := ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
-  have hpop : ThumbPop.pop2FromFrame mem readable frame = some p :=
-    ThumbPop.pop2FromFrame_eq mem readable frame base height scratch hh hb hs ha hr hfit hsep
-  have hresult : p = ⟨3, 0, if height = 0 then mem else ThumbMemory.storeWord
-        (ThumbByteLoop.copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0⟩ := by
-    rcases casesHeight with rfl | rfl
-    · rfl
-    · have hsecond : (1 : BitVec 32) - 1 ≠ 0 →
-          ThumbPop.PopStoreLayout base (1 - 1) (frame + 36).toNat (scratch.toNat + 32) :=
-        fun hn => (hn (by decide)).elim
-      unfold p
-      rw [ThumbPop.pop2Store_eq _ _ _ _ _ hfirst hsecond,
-        ThumbPop.pop2_singleton, ite_eq_right (show (1 : BitVec 32) ≠ 0 by decide)]
-      rfl
-  have hn : p.status ≠ 0 := by
-    rw [hresult]
-    exact show (3 : BitVec 32) ≠ 0 by decide
-  exact (stackBodyFromFrame_pop_error mem readable frame p hpop hn).trans (congrArg some hresult)
+  have hp := ThumbPop.pop2FromFrame_short mem readable frame base height scratch hh hb hs ha hr
+    hfit hsep hfirst hshort
+  exact stackBodyFromFrame_pop_error _ _ _ _ hp (show (3 : BitVec 32) ≠ 0 by decide)
 
 end PicoEvm.ThumbAddMemory

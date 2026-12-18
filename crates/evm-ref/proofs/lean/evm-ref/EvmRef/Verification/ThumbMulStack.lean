@@ -411,4 +411,29 @@ theorem ordered_success (m : evm_ref.Machine) (hrun : m.status = .Running)
     rw [ThumbMemory.storeWord_outside _ _ _ _ hout]
     exact hstack' i word hw j
 
+/-- For a short stack neither the product address nor the capacity affects
+MUL. The frame result preserves the singleton pop's exact writes. -/
+theorem ordered_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 2#u8)
+    (mem : Memory) (readable : Word → Bool) (frame base height scratch : Word) (prod : Nat)
+    (hlen : height.toNat = m.stack.val.length) (hshort : m.stack.val.length < 2)
+    (hh : ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : height ≠ 0 → ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hs : ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : ThumbReturn.aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hsep : ∀ a ∈ [frame + 28, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ a.toNat)
+    (hfirst : height ≠ 0 → ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat) :
+    let after := if height = 0 then mem else ThumbMemory.storeWord
+      (copy mem scratch.toNat base.toNat 32) (frame + 36).toNat 0
+    frameBodyFromFrame mem readable frame prod = some ⟨3, 0, after⟩ ∧
+      ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.pc = m.pc ∧ m'.stack.val = [] := by
+  dsimp only
+  have hp := ThumbPop.pop2FromFrame_short mem readable frame base height scratch hh hb hs ha hr
+    hfit hsep hfirst (hlen ▸ hshort)
+  refine ⟨frameBodyFromFrame_pop_error _ _ _ _ _ hp (show (3 : Word) ≠ 0 by decide), ?_⟩
+  obtain ⟨_, hstk, hstep⟩ := StopRefinement.reference_mul_underflow m hrun hpc hop hshort
+  exact ⟨_, hstep, rfl, hstk⟩
+
 end PicoEvm.ThumbMulStack

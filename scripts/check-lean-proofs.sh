@@ -50,7 +50,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMulMemory.lowMem_storeWord \
     PicoEvm.ThumbMulStack.stackBody_agrees PicoEvm.ThumbMulStack.frameResult_eq_stackBody \
     PicoEvm.ThumbMulStack.frameBodyFromFrame_pop_error PicoEvm.ThumbMulStack.frameBodyFromFrame_eq \
-    PicoEvm.ThumbMulStack.ordered_success \
+    PicoEvm.ThumbMulStack.ordered_success PicoEvm.ThumbMulStack.ordered_underflow \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \
@@ -104,6 +104,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbJump.loadJumpiFrame_correct PicoEvm.ThumbJump.loadJumpiFrame_missing_scratch \
     PicoEvm.ThumbJump.byteJumpiFromFrame_agrees PicoEvm.ThumbJump.byteJumpiFromFrame_underflow \
     PicoEvm.ThumbPop.popWordFromFrame_empty PicoEvm.ThumbPop.popWordFromFrame_eq \
+    PicoEvm.ThumbPop.pop2FromFrame_short \
     PicoEvm.ThumbPop.pop2FromFrame_eq PicoEvm.ThumbPop.pop2Store_outside PicoEvm.ThumbPop.pop2Store_preserves_word \
     PicoEvm.ThumbJump.byteJumpiWithPopReloads_eq PicoEvm.ThumbJump.orderedPop_validationInputs \
     PicoEvm.ThumbJump.orderedPop_validates \
