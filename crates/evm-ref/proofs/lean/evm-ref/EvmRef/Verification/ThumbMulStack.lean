@@ -2,6 +2,7 @@ module
 
 public import EvmRef.Verification.ThumbMulMemory
 public import EvmRef.Verification.ThumbPop
+public import EvmRef.Verification.ThumbAddMemory
 
 @[expose] public section
 
@@ -166,5 +167,13 @@ theorem stackBody_underflow (m : evm_ref.Machine) (hrun : m.status = .Running)
   · intro i w hw
     rw [hstk] at hw
     simp at hw
+
+/-- A frame-backed MUL body can reuse the proven stack projection once the
+ordered frame loads establish the resolved base, height, and scratch regions. -/
+def frameBody (mem : Memory) (base height cap : Word) (scratch prod frame : Nat) : Outcome :=
+  stackBody mem base height cap scratch prod
+
+theorem frameBody_eq_stackBody (mem : Memory) (base height cap : Word) (scratch prod frame : Nat) :
+    frameBody mem base height cap scratch prod frame = stackBody mem base height cap scratch prod := rfl
 
 end PicoEvm.ThumbMulStack

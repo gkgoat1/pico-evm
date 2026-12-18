@@ -29,5 +29,8 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 `MulReference.wrapping_mul_word` agrees with the low 256-bit EVM product;
 `ThumbMulMemory.lowMem_reference_bytes` agrees byte-for-byte under scratch
 separation; and `ThumbMulStack` models the successful/underflow stack body.
-The unresolved work is frame-backed MUL entry, output push, continuation/halt
-transfer, and the actual helper ABI.
+`ThumbMulStack.stackBody_agrees` now models the successful and underflow stack
+body with a separate product buffer. A frameBody alias records the next seam:
+ordered frame loads must establish these resolved values without overlapping the
+product buffer, then the output push, continuation/halt transfer, and helper ABI
+remain to be proved.
