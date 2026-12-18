@@ -34,5 +34,6 @@ and the final push height store. A failed pop never reaches multiplication or th
 push projection. `ordered_success` matches the full live stack to Rust and relates
 the resulting height to its frame word. `ThumbMulAbi.layout` puts the product
 buffer 96 bytes below handler entry SP and the deepest call 152 bytes below it.
-The address calculation does not prove native stack accesses or register restores.
-Those helper effects, continuation, and halt remain open.
+`ThumbMulExit` checks the continuation and halt from the ordered body’s final memory.
+The resolved literals and saved words are premises. Native helper stack accesses,
+register effects, and instruction-level handler composition remain open.

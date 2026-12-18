@@ -92,7 +92,7 @@ b1b
 movr0,r3
 EPI' crates/evm-fw/asm/arith.S
 
-# Source anchors for the projected ADD stack body, not ABI proofs.
+# Source anchors for the projected ADD and MUL bodies, not ABI proofs.
 check_block '.macro BINOP fn' '.endm' 'ldrr0,=\fn
 movsr1,#1
 orrsr0,r1
@@ -100,6 +100,7 @@ ldrr1,=evm_binop+1
 bxr1
 .ltorg'
 check_block 'op_add: BINOP evm_u256_add' 'op_mul: BINOP evm_u256_mul' ''
+check_block 'op_mul: BINOP evm_u256_mul' 'op_sub: BINOP evm_u256_sub' ''
 check_block 'evm_binop:' 'evm_unop:' 'push{r0,lr}
 blpop2
 cmpr0,#0
@@ -571,7 +572,7 @@ awk '
     active { active = 0 }
     END {
         if (tables != 1 || n != 256 || entry[0] != ".wordop_stop+1" ||
-            entry[1] != ".wordop_add+1" ||
+            entry[1] != ".wordop_add+1" || entry[2] != ".wordop_mul+1" ||
             entry[87] != ".wordop_jumpi+1" || entry[91] != ".wordop_jumpdest+1" ||
             entry[96] != ".wordop_push+1" ||
             entry[254] != ".wordop_invalid+1") {

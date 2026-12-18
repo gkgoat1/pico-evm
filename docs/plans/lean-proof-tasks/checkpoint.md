@@ -93,7 +93,10 @@ The ordered frame proof checks the scratch reload, capacity and base reads, and 
 under frame/scratch/product separation. On success the ordered result matches the extracted
 step’s live stack and saves the resulting height. Empty-stack underflow writes nothing. Singleton
 underflow copies one word, saves zero height, and matches Rust’s empty stack and unchanged PC.
-The native helper ABI and the final continuation and halt remain open.
+The projected tail takes success to the tagged continuation and returns a nonzero status through
+`evm_halt`, using resolved literals and saved words from the body’s final memory. The layout proof
+places the product 96 bytes below handler entry SP and the deepest call 152 bytes below it.
+Native helper stack accesses, register effects, and instruction-level composition remain open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
