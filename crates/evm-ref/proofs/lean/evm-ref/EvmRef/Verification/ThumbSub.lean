@@ -96,6 +96,15 @@ public theorem u8_hcast_i16_val (a : U8) : (UScalar.hcast .I16 a).val = (a.val :
   have hsmall : (a.val : Int) < 32768 := by omega
   simp [hsmall]
 
+/-- A nonnegative `I16` below 256 narrows to `U8` as its own natural value. This is
+the return leg of the extracted loop's temporary arithmetic. -/
+public theorem i16_to_u8_val (x : I16) (h0 : 0 ≤ x.val) (h1 : x.val < 256) :
+    (IScalar.hcast .U8 x).val = x.val.toNat := by
+  rw [IScalar.hcast_val_eq]
+  have hbits : (2 : Int) ^ UScalarTy.U8.numBits = 256 := by decide
+  rw [hbits]
+  exact congrArg Int.toNat (Int.emod_eq_of_lt h0 (by omega))
+
 /-! ## The 32-byte loop contract
 
 The limb facts above lift to the whole word: visiting byte pairs from least to
