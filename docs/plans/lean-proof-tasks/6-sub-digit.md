@@ -73,11 +73,14 @@ constant: the check fails (exit 1) and passes again when restored.
 
 ## Not proven
 
-- Agreement with the extracted Rust `wrapping_sub` loop. The extracted body
-  (`evm_ref.wrapping_sub_loop.body`) uses an i16 temporary and a different
-  branch shape; that bridge is the next obligation, mirroring
-  `AddReference.extracted_digit_agrees`. The Thumb-side loop contract it will
-  need is now in place.
+- Agreement with the extracted Rust `wrapping_sub` loop body
+  (`evm_ref.wrapping_sub_loop.body`). Two cast lemmas towards it are in place:
+  `u8_hcast_i16_val` (widening a byte to `I16` keeps its value) and
+  `i16_to_u8_val` (a nonnegative `I16` below 256 narrows back to its natural
+  value). The remaining piece is the step lemma linking that signed arithmetic
+  to `digit`, which needs the `(i+1).wrapping_sub 1 = i` iterator fact. The ADD
+  proof sidesteps that by parameterizing on `n` and using `next_val`; the same
+  shape should work here and is the next step.
 - The EVM model bridge (`EvmSpec` SUB) and the `evm_binop` handler composition.
 
 ## Verification
