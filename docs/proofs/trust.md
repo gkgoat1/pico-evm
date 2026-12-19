@@ -69,6 +69,15 @@ GAS encodings, literal pools, and `symbol+1` Thumb tagging are assumed.
 `check-thumb-stop.sh` checks that specific blocks in `evm.S`/`arith.S` match the
 strings the models were written from — a drift check, not an encoding proof.
 
+### 3.3a Hax regeneration
+
+Both `hax.toml` scenarios set `project-files = false`, so a `cargo hax` run does
+not regenerate `lakefile.toml`/`lake-manifest.json`. This keeps the pinned
+`aeneas` and `hax` revisions above. Per hax-types' `LeanOptions` documentation,
+that key disables generation of the Lean package files; without it the pins are
+silently lost on the next extraction. `mpc-ref` lacked the key until commit
+`ad34552`.
+
 ### 3.4 Host callbacks
 
 Keccak, Merkle/storage, precompiles, and ChaCha are outside the proof boundary.
