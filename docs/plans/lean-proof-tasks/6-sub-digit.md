@@ -92,19 +92,32 @@ constant: the check fails (exit 1) and passes again when restored.
   `hcast_pair_inbounds`, `i16_add_val`, `u8_narrow_eq` and `digit_at`, the
   extracted limb's arithmetic is fully characterised.
 
-  **Remaining blocker — assembling these into the body step.** The goal is
-  `evm_ref.wrapping_sub_loop.body a b (reverseTo n) out bw = ok (cont (reverseTo
-  (n.wrapping_sub 1), out.set (n.wrapping_sub 1) d, c))`. Attempts to reduce the
-  extracted do-block with `simp only [..., Bind.bind, Option.bind]` stall at the
-  first bind: the trace still shows `(do let (o, iter1) ← ok (...))` unreduced.
-  `AddReference.loop_correct` avoids this by doing the whole reduction in one
-  `simp [body, hnext, index_usize, getElem?_eq_getElem, hd, hupdate]` with every
-  intermediate equality (`hd` for the digit, `hupdate` for the array write)
-  supplied as a hypothesis. The SUB version needs the same set: `hi5` for the
-  first subtraction, `hdiff` for the second, an `hupdate` for
-  `out.update i d = ok (out.set i d)`, and the `hcast` lift equalities
-  (`lift (UScalar.hcast .I16 x) = ok ...`). Supplying all of those in a single
-  `simp` — rather than stepping with `rw` — is the untried shape.
+  **Remaining blocker — assembling these into the body step.** Confirmed findings,
+  so the next attempt does not repeat them:
+
+  - `hnext := next_sub n (by omega)` must be unfolded with
+    `unfold PicoEvm.AddReference.next at hnext` before it rewrites anything. The
+    body spells the iterator step with full namespace paths, so the plain `next`
+    abbreviation does not match it syntactically. After unfolding, `hnext` *does*
+    rewrite (confirmed).
+  - `set ai := a.val[i.val]'ha` (not `let`) is required; `let` makes the proof
+    term ill-typed later. With `set`, `hi5`/`hdiff` from `i16_sub_val` go through.
+  - Index bounds must be *named* hypotheses (`haLen : a.val.length = 32 :=
+    a.property` then `have ha : … := by omega`). `have h := a.property; omega`
+    inside a term fails.
+  - `hcast_pair_inbounds` and `digit_at` compose cleanly once the above hold.
+
+  The step does **not** reduce after `rw [body]` + `simp only [hnext, Bind.bind,
+  Option.bind]`: the residual `match` on the joined option stays opaque, and
+  `dsimp only` reports "made no progress". `AddReference` never hits this because
+  its body delegates to the helper `evm_ref.add_digit`, so one hypothesis (`hd`)
+  discharges the entire inner computation. SUB's body is **inline**, so the
+  equivalent needs the whole `i1 … i7` chain reduced in place.
+
+  Next thing to try: state the inner chain as its own lemma over the five
+  extracted steps (`index_usize a`, `hcast`, `index_usize b`, `hcast`, `sub`,
+  `sub`), prove `… = ok diff` once, then `rw` that single equation into the body
+  — giving SUB the same single-hypothesis shape ADD gets from its helper.
 
 - The `(i+1).wrapping_sub 1 = i` iterator identity is **not** needed and should
   not be attempted: `AddReference.loop_correct` parameterizes on `n` and uses the
