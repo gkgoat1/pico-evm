@@ -131,14 +131,10 @@ theorem push1_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : 
   have hbyte : s.code.getD s.pc 0 = 96 := by rw [fetched_opcode m s h hpc, hop]; rfl
   have hb : s.code.getD (s.pc + 1) 0 = UInt8.ofNat m.code.val[m.pc.val + 1].val :=
     by rw [h.1, fetched_byte m s h _ hi]
-  have hread : EvmSpec.Bytecode.readPush s.code s.pc 1 =
-      EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val := by
-    simp [EvmSpec.Bytecode.readPush, EvmSpec.Bytecode.readPadded,
-      EvmSpec.Bytecode.bytesToNat, _root_.Array.ofFn_succ, hb]
   refine ⟨?_, ?_⟩
   · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
       EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hfull,
-      hread, pure, Except.pure, Bind.bind, Except.bind]
+      pure, Except.pure, Bind.bind, Except.bind]
     rfl
   · simpa only using ThumbPush.full_stack m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val))
       hi (by simpa only [List.length_map] using hcap)

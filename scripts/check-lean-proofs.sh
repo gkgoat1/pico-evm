@@ -55,6 +55,10 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMulAbi.wrapper_saves_survive PicoEvm.ThumbMulAbi.wrapper_returns \
     PicoEvm.ThumbMulAbi.wrapper_save_bounds PicoEvm.ThumbMulAbi.frames_disjoint \
     PicoEvm.ThumbMulAbi.call_words_survive \
+    PicoEvm.ThumbPushWord.pushWordView_eq_pushFromFrame \
+    PicoEvm.ThumbPushWord.pushWord_reads PicoEvm.ThumbPushWord.pushWord_full \
+    PicoEvm.ThumbPushWord.pushWord_success PicoEvm.ThumbPushWord.pushWord_copies_at \
+    PicoEvm.ThumbPushWord.pushWord_height \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
