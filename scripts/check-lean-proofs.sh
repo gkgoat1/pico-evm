@@ -63,6 +63,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbBinop.popPair_saved PicoEvm.ThumbBinop.operandAddresses_eq \
     PicoEvm.ThumbBinop.route_error PicoEvm.ThumbBinop.route_error_halt \
     PicoEvm.ThumbBinop.route_success PicoEvm.ThumbBinop.route_success_untagged \
+    PicoEvm.ThumbBinop.finish_success PicoEvm.ThumbBinop.finish_error \
+    PicoEvm.ThumbBinop.wrapper_order \
     PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \

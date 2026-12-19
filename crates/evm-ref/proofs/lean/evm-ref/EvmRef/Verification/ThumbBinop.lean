@@ -182,4 +182,65 @@ theorem route_success_untagged (succLiteral slot target : Word) (mem : ThumbRetu
   simp only [Bind.bind, Option.bind, hslot, hentry, htag, Bool.false_eq_true, ite_false]
   rw [ite_eq_left ha]
 
+/-! ## Composing a handler body inside the wrapper
+
+The wrapper's middle is `pop2`, then the arithmetic call, then `push_word`. A
+handler projection supplies the status that sequence leaves in `r0`. The
+following compose that contract with the entry save and the status routing, so a
+handler theorem's `status` field can drive a real continuation or halt.
+
+Nothing here checks that the handler body actually produces that status; the
+body proofs do, and this module consumes their conclusion. -/
+
+/-- A handler body's outcome is the status the wrapper routes on. -/
+structure BodyOutcome where
+  /-- Status left in `r0`, matching `evm_binop`'s `cmp r0, #0`. -/
+  status : Word
+  /-- Byte memory after the body, including its own writes. -/
+  mem : Memory
+
+/-- The wrapper from the saved pair to the routing, given the body's status and
+memory. A zero status consults the continuation literal; nonzero is preserved. -/
+def finish (body : BodyOutcome) (succLiteral haltLiteral : Word)
+    (mem : ThumbReturn.Memory) : Option Routed :=
+  route body.status succLiteral haltLiteral mem
+
+/-- A successful body routes to the tagged continuation. -/
+theorem finish_success (body : BodyOutcome) (succLiteral slot target : Word)
+    (mem : ThumbReturn.Memory) (haltLiteral : Word)
+    (hstatus : body.status = 0) (hslot : mem succLiteral = some slot)
+    (ha : aligned slot) (hentry : mem slot = some target)
+    (htag : target.getLsbD 0 = true) :
+    finish body succLiteral haltLiteral mem = some (.continue (target &&& 0xfffffffe)) := by
+  dsimp only [finish]
+  rw [hstatus]
+  exact route_success succLiteral slot target mem haltLiteral hslot ha hentry htag
+
+/-- A failing body routes the original status to `evm_halt`, never the
+continuation. -/
+theorem finish_error (body : BodyOutcome) (succLiteral haltLiteral target : Word)
+    (mem : ThumbReturn.Memory) (hstatus : body.status ≠ 0)
+    (hentry : mem haltLiteral = some target) (htag : target.getLsbD 0 = true) :
+    finish body succLiteral haltLiteral mem = some (.halt body.status) := by
+  dsimp only [finish]
+  exact route_error_halt body.status target succLiteral haltLiteral mem hstatus hentry htag
+
+/-- The wrapper's own frame words are written before the body runs, so routing
+happens over the word view of the body's byte memory. This restates the
+composition order: save, then body, then route. -/
+theorem wrapper_order (mem : Memory) (readable : Word → Bool)
+    (handlerSp fn lr : Word) (body : BodyOutcome)
+    (succLiteral slot target haltTarget : Word)
+    (hstatus : body.status = 0)
+    (hslot : ThumbMemory.wordView body.mem readable succLiteral = some slot)
+    (ha : aligned slot)
+    (hentry : ThumbMemory.wordView body.mem readable slot = some target)
+    (htag : target.getLsbD 0 = true) :
+    (entrySave mem handlerSp fn lr).2 = handlerSp - 8 ∧
+      finish body succLiteral haltTarget (ThumbMemory.wordView body.mem readable) =
+        some (.continue (target &&& 0xfffffffe)) := by
+  refine ⟨rfl, ?_⟩
+  exact finish_success body succLiteral slot target
+    (ThumbMemory.wordView body.mem readable) haltTarget hstatus hslot ha hentry htag
+
 end PicoEvm.ThumbBinop

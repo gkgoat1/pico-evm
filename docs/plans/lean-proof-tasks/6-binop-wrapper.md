@@ -59,6 +59,9 @@ Two details the model now fixes explicitly:
 | `route_error_halt` | a tagged halt entry routes the status to the halt handler |
 | `route_success` | a zero status follows `evm_succ` to the tagged continuation |
 | `route_success_untagged` | an untagged continuation entry routes nowhere |
+| `finish_success` | a body reporting status 0 routes to the tagged continuation |
+| `finish_error` | a failing body routes its original status to the halt entry |
+| `wrapper_order` | save, then body, then route; routing reads the word view of the body's byte memory |
 
 Also added `ThumbMemory.load_storeWord_outside`, the missing fact that a word
 store does not disturb a load from a disjoint address. `load_store_same` existed
@@ -66,6 +69,10 @@ but its complement did not, which the entry-save proof needed.
 
 ## Fixes made while proving
 
+- `BodyOutcome.mem` is byte memory (`Word → BitVec 8`) while the routing works
+  over word memory (`Word → Option Word`). The composition must lift through
+  `ThumbMemory.wordView body.mem readable`; passing `body.mem` directly is a type
+  error. `wrapper_order` states this explicitly.
 - `aligned` is an `abbrev` for `Prop` (`addr.toNat % 4 = 0`), not a decidable
   predicate, so `simp` cannot rewrite `if aligned slot then ...` from a
   hypothesis. The routing proofs must use `rw [ite_eq_left ha]` explicitly
@@ -82,6 +89,8 @@ but its complement did not, which the entry-save proof needed.
 
 - The `pop2`, arithmetic, and `push_word` calls themselves. Those are separate
   modules; this wrapper composes them by contract.
+- That a handler body actually produces the `status` field it reports. `finish`
+  consumes the body proof's conclusion; it does not establish it.
 - The `blx r3` register effects and the `bx` transfers.
 - Instruction-level decoding of the wrapper body.
 
