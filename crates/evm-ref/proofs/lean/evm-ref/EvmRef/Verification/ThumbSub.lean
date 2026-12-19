@@ -164,6 +164,87 @@ public theorem noBorrow_eq_int (a b : U8) (bw : Nat) (hb : bw ≤ 1) (diff : Int
   have hge : 0 ≤ (a.val : Int) - (b.val : Int) - bw := by omega
   refine ⟨by omega, by omega⟩
 
+/-- Signed addition succeeds whenever the sum fits `I16`. -/
+public theorem i16_add_val (x y : I16) (h : IScalar.inBounds .I16 (x.val + y.val)) :
+    ∃ z : I16, x + y = ok z ∧ z.val = x.val + y.val := by
+  have hs := IScalar.add_equiv x y
+  split at hs
+  · rename_i z hz
+    exact ⟨z, RustM.match.isOk.mp hz, hs.2.1⟩
+  · rename_i e k he
+    exact absurd h hs.2
+  · exact absurd hs (by simp)
+
+/-- The extracted loop narrows its nonnegative `I16` back to a byte. -/
+public theorem u8_narrow_eq (z : I16) (h0 : 0 ≤ z.val) (h1 : z.val < 256) :
+    (IScalar.hcast .U8 z).bv = BitVec.ofNat 8 (z.val.toNat % 256) := by
+  apply BitVec.eq_of_toNat_eq
+  have h := i16_to_u8_val z h0 h1
+  rw [show (IScalar.hcast .U8 z).bv.toNat = (IScalar.hcast .U8 z).val from rfl, h]
+  simp [BitVec.toNat_ofNat]
+  omega
+
+/-- **Borrow-out branch.** When `diff` is negative the extracted code adds 256
+and reports borrow 1; that is exactly `digit`'s byte and borrow. -/
+public theorem limb_borrow (a b : U8) (bw : I16) (hb0 : 0 ≤ bw.val) (hb1 : bw.val ≤ 1)
+    (diff : I16) (hd : diff.val = (a.val : Int) - (b.val : Int) - bw.val)
+    (hneg : diff.val < 0) :
+    ∃ (d : U8) (c : I16),
+      c.val = (digit a.bv b.bv bw.val.toNat).2 ∧
+      d.bv = (digit a.bv b.bv bw.val.toNat).1 := by
+  have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
+  have hbb : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
+  have hlt : (a.val : Nat) < b.val + bw.val.toNat := by
+    have : (a.val : Int) < (b.val : Int) + bw.val := by omega
+    omega
+  have hv256 : (256#i16).val = 256 := by decide
+  have hin : IScalar.inBounds .I16 (diff.val + (256#i16).val) := by
+    rw [hv256, hd]
+    simp only [IScalar.inBounds]
+    have hpow : (2 : Int) ^ (IScalarTy.I16.numBits - 1) = 32768 := by decide
+    rw [hpow]
+    omega
+  obtain ⟨z, hz, hzv⟩ := i16_add_val diff 256#i16 hin
+  have hz0 : 0 ≤ z.val := by rw [hzv, hv256, hd]; omega
+  have hz1 : z.val < 256 := by rw [hzv, hv256, hd]; omega
+  refine ⟨IScalar.hcast .U8 z, 1#i16, ?_, ?_⟩
+  · have h1v : (1#i16).val = 1 := by decide
+    have dp := digit_at a b bw.val.toNat
+    rw [h1v, dp.2, ite_eq_left hlt]
+    norm_num
+  · have dp := digit_at a b bw.val.toNat
+    apply BitVec.eq_of_toNat_eq
+    rw [show (IScalar.hcast .U8 z).bv.toNat = (IScalar.hcast .U8 z).val from rfl,
+        i16_to_u8_val z hz0 hz1, hzv, hv256, hd, dp.1]
+    omega
+
+/-- **Fall-through branch.** When `diff` is nonnegative the byte is `diff`
+itself and the borrow test is false, again matching `digit`. -/
+public theorem limb_noBorrow (a b : U8) (bw : I16) (hb0 : 0 ≤ bw.val) (hb1 : bw.val ≤ 1)
+    (diff : I16) (hd : diff.val = (a.val : Int) - (b.val : Int) - bw.val)
+    (hnn : ¬ diff.val < 0) :
+    ∃ (d : U8) (c : I16),
+      c.val = (digit a.bv b.bv bw.val.toNat).2 ∧
+      d.bv = (digit a.bv b.bv bw.val.toNat).1 := by
+  have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
+  have hbb : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
+  have hge : 0 ≤ diff.val := by omega
+  have hlt256 : diff.val < 256 := by omega
+  have hnb : ¬ ((a.val : Nat) < b.val + bw.val.toNat) := by
+    intro hc
+    have : (a.val : Int) < (b.val : Int) + bw.val := by omega
+    omega
+  refine ⟨IScalar.hcast .U8 diff, 0#i16, ?_, ?_⟩
+  · have h0v : (0#i16).val = 0 := by decide
+    have dp := digit_at a b bw.val.toNat
+    rw [h0v, dp.2, ite_eq_right hnb]
+    norm_num
+  · have dp := digit_at a b bw.val.toNat
+    apply BitVec.eq_of_toNat_eq
+    rw [show (IScalar.hcast .U8 diff).bv.toNat = (IScalar.hcast .U8 diff).val from rfl,
+        i16_to_u8_val diff hge hlt256, dp.1, hd]
+    omega
+
 /-! ## The 32-byte loop contract
 
 The limb facts above lift to the whole word: visiting byte pairs from least to

@@ -75,6 +75,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbSub.i16_sub_val PicoEvm.ThumbSub.hcast_pair_inbounds \
     PicoEvm.ThumbSub.digit_at \
     PicoEvm.ThumbSub.preMask_eq_int PicoEvm.ThumbSub.noBorrow_eq_int \
+    PicoEvm.ThumbSub.i16_add_val PicoEvm.ThumbSub.u8_narrow_eq \
+    PicoEvm.ThumbSub.limb_borrow PicoEvm.ThumbSub.limb_noBorrow \
     PicoEvm.ThumbMulHandler.success_to_continuation \
     PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
