@@ -48,6 +48,11 @@ the mask reduces it mod 256 and the branch condition is the outgoing borrow.
 | --- | --- |
 | `digit_parts` | the stored byte is the masked value; the borrow is the `cmp`/`blo` test |
 | `digit_correct` | `byte + b + borrow = a + 256 * borrow'` — the limb fact a multi-limb induction needs |
+| `digit_borrow_le` | every limb borrow is 0 or 1 |
+| `subDigits_correct` | the whole-word loop: `value out + value zs.snd + c = value zs.fst + 256^n * borrow` |
+
+Checked numerically against hand cases: `0x0100 - 0x0001 = 0x00FF` with final
+borrow 0, and `0x0000 - 0x0001 = 0xFFFF` with borrow 1.
 
 `preMask a b borrow = a + 256 - b - borrow` is the exact `Nat` the branch
 produces, which keeps both proofs definitional rather than case-heavy.
@@ -71,9 +76,9 @@ constant: the check fails (exit 1) and passes again when restored.
 - Agreement with the extracted Rust `wrapping_sub` loop. The extracted body
   (`evm_ref.wrapping_sub_loop.body`) uses an i16 temporary and a different
   branch shape; that bridge is the next obligation, mirroring
-  `AddReference.extracted_digit_agrees`.
+  `AddReference.extracted_digit_agrees`. The Thumb-side loop contract it will
+  need is now in place.
 - The EVM model bridge (`EvmSpec` SUB) and the `evm_binop` handler composition.
-- The multi-limb loop over 32 bytes; only the single-limb contract is here.
 
 ## Verification
 
