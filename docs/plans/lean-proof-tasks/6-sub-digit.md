@@ -86,6 +86,26 @@ constant: the check fails (exit 1) and passes again when restored.
   the branch test. After that: the loop induction over `n`, then the `EvmSpec`
   SUB bridge and the `evm_binop` composition.
 
+  Both branches of that lemma are now proved as `limb_borrow` and
+  `limb_noBorrow` (each returns `∃ d c, c.val = digit.2 ∧ d.bv = digit.1` from a
+  `diff` with `diff.val = a - b - bw`). Together with `i16_sub_val`,
+  `hcast_pair_inbounds`, `i16_add_val`, `u8_narrow_eq` and `digit_at`, the
+  extracted limb's arithmetic is fully characterised.
+
+  **Remaining blocker — assembling these into the body step.** The goal is
+  `evm_ref.wrapping_sub_loop.body a b (reverseTo n) out bw = ok (cont (reverseTo
+  (n.wrapping_sub 1), out.set (n.wrapping_sub 1) d, c))`. Attempts to reduce the
+  extracted do-block with `simp only [..., Bind.bind, Option.bind]` stall at the
+  first bind: the trace still shows `(do let (o, iter1) ← ok (...))` unreduced.
+  `AddReference.loop_correct` avoids this by doing the whole reduction in one
+  `simp [body, hnext, index_usize, getElem?_eq_getElem, hd, hupdate]` with every
+  intermediate equality (`hd` for the digit, `hupdate` for the array write)
+  supplied as a hypothesis. The SUB version needs the same set: `hi5` for the
+  first subtraction, `hdiff` for the second, an `hupdate` for
+  `out.update i d = ok (out.set i d)`, and the `hcast` lift equalities
+  (`lift (UScalar.hcast .I16 x) = ok ...`). Supplying all of those in a single
+  `simp` — rather than stepping with `rw` — is the untried shape.
+
 - The `(i+1).wrapping_sub 1 = i` iterator identity is **not** needed and should
   not be attempted: `AddReference.loop_correct` parameterizes on `n` and uses the
   already-proven `next_val`, which is the shape to copy.
