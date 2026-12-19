@@ -1,6 +1,7 @@
 import EvmSpec.Machine
 import EvmRef.Verification.StopRefinement
 import EvmRef.Verification.JumpScan
+import EvmRef.Verification.ThumbPush
 
 /-! Bridge to the pinned guillotine-mini single-frame model. Gas, storage and
 other fields not represented in `evm_ref.Machine` are not part of the relation.
@@ -110,6 +111,37 @@ theorem truncated_push1_outcomes (m : evm_ref.Machine) (s : EvmSpec.State) (h : 
   simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
     EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, Nat.not_le.mpr hspace,
     hread, pure, Except.pure, Bind.bind, Except.bind]
+
+/-- At the model's stack limit, the model rejects PUSH1 with stack overflow
+while the firmware's `push_word` returns status 4. The reference has no cap,
+so it still appends the word. This is a permanent scope boundary: the
+firmware cap is 128 words and the model's is 1024. -/
+theorem push1_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hi : m.pc.val + 1 < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 96#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (hfull : EvmSpec.stackLimit ≤ s.stack.size)
+    (cap : Nat) (hcap : cap ≤ m.stack.val.length) :
+    EvmSpec.step s = .error .stackOverflow ∧
+    ThumbPush.push1Effect m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val)) =
+      ⟨4, m.pc.val + 2, m.stack.val.map (·.val)⟩ := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hpc : m.pc.val < m.code.val.length := by omega
+  have hbyte : s.code.getD s.pc 0 = 96 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hb : s.code.getD (s.pc + 1) 0 = UInt8.ofNat m.code.val[m.pc.val + 1].val :=
+    by rw [h.1, fetched_byte m s h _ hi]
+  have hread : EvmSpec.Bytecode.readPush s.code s.pc 1 =
+      EvmSpec.Word.ofNat m.code.val[m.pc.val + 1].val := by
+    simp [EvmSpec.Bytecode.readPush, EvmSpec.Bytecode.readPadded,
+      EvmSpec.Bytecode.bytesToNat, _root_.Array.ofFn_succ, hb]
+  refine ⟨?_, ?_⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+      EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hfull,
+      hread, pure, Except.pure, Bind.bind, Except.bind]
+    rfl
+  · simpa only using ThumbPush.full_stack m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val))
+      hi (by simpa only [List.length_map] using hcap)
 
 /-- Successful ADD replaces two operands by their modular sum, preserves
 all lower stack entries, and advances the bytecode PC by one. -/

@@ -88,7 +88,9 @@ big-endian order. The temporary product buffer must be disjoint from the inputs 
 but the destination may alias either input. The projected writeback agrees with the complete extracted Rust
 MUL word operation. The Rust opcode agrees with the EVM model on success with at least five gas and on
 stack underflow even with no gas. With two operands and less than five model gas, only the model rejects
-MUL: the reference does not track gas. The resolved Thumb stack body matches the extracted step.
+MUL: the reference does not track gas. At the model’s 1024-word stack limit, the model rejects PUSH1
+with stack overflow while the firmware’s 128-word `push_word` returns status 4; the reference has no cap.
+The resolved Thumb stack body matches the extracted step.
 The ordered frame proof checks the scratch reload, capacity and base reads, and push height update
 under frame/scratch/product separation. On success the ordered result matches the extracted
 step’s live stack and saves the resulting height. Empty-stack underflow writes nothing. Singleton

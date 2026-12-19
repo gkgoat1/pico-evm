@@ -19,6 +19,11 @@ Phase 6 Thumb handler equivalence. ADD now has projected byte, stack, frame, con
 
 ## Workflow
 
+The shared `push_word` helper is the next seam for both ADD and MUL: the projected
+`pushFromFrame`/`push1Effect` models the slot address, capacity check, copy, and height
+increment. The model’s PUSH1 stack-overflow boundary is recorded in
+`Guillotine.push1_overflow_agreement` (firmware 128 words vs. model 1024).
+
 1. Read the helper and identify its limb state.
 2. Write the arithmetic projection and independent word theorem.
 3. Reuse the ADD body only after the projection has the same byte-memory contract.
