@@ -39,7 +39,10 @@ and the final push height store. A failed pop never reaches multiplication or th
 push projection. `ordered_success` matches the full live stack to Rust and relates
 the resulting height to its frame word. `ThumbMulAbi.layout` puts the product
 buffer 96 bytes below handler entry SP and the deepest call 152 bytes below it.
-`ThumbMulExit` checks the continuation and halt from the ordered body’s final memory.
+`ThumbMulAbi.wrapper_save_bounds` and `frames_disjoint` fix the abutment of the wrapper and
+`evm_binop` frames, and `call_words_survive` shows product writes cannot disturb the two saved
+words read back at `callSp`. `ThumbMulExit` checks the continuation and halt from the ordered
+body’s final memory.
 The resolved literals and saved words are premises. `wrapper_returns` checks the
 wrapper’s saves and restores around the projected arithmetic. Nested helper
 stack effects, `push_word`’s native ABI, and instruction-level composition remain open.

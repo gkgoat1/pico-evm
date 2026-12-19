@@ -72,6 +72,73 @@ def wrapperSave (mem : ThumbByteLoop.Memory) (handlerSp : Word) (saved : ThumbRe
   ThumbMemory.storeWords mem ((productSp handlerSp).toNat + 68)
     [saved.r4, saved.r5, saved.r6, saved.r7, saved.lr]
 
+/-- The wrapper's save area ends exactly where the caller's `evm_binop` save
+area begins, so the two frames are adjacent and do not overlap. -/
+theorem wrapper_save_bounds (handlerSp : Word) (h : 152 ≤ handlerSp.toNat) :
+    (productSp handlerSp).toNat + 68 + 20 = (callSp handlerSp).toNat := by
+  obtain ⟨_, hp, _, _, hshare⟩ := layout handlerSp h
+  have hpad : (productSp handlerSp).toNat + 64 + 4 = (productSp handlerSp).toNat + 68 :=
+    by omega
+  rw [hpad]
+  omega
+
+/-- No modeled save slot of the wrapper or of `evm_binop` aliases an address
+outside the reserved native stack. This is the usable form of the ABI premise:
+an external operand, scratch, output, or live-stack region in either direction
+is disjoint from both frames. -/
+theorem frames_disjoint (handlerSp : Word) (h : 152 ≤ handlerSp.toNat) (addr len : Nat)
+    (hsep : addr + len ≤ (deepestSp handlerSp).toNat ∨ handlerSp.toNat ≤ addr) :
+    (addr + len ≤ (productSp handlerSp).toNat ∨ (callSp handlerSp).toNat ≤ addr) :=
+  by
+  obtain ⟨_, hp, _, hd, _⟩ := layout handlerSp h
+  rw [hd] at hsep
+  rw [hp]
+  omega
+
+/-- Reading the two words that `evm_binop` saved is unaffected by product or
+destination writes: the checks above place the whole frame below the product. -/
+theorem call_words_survive (mem : ThumbByteLoop.Memory) (readable : Word → Bool)
+    (handlerSp frame : Word) (saved : ThumbReturn.Saved) (dst a b : Nat)
+    (h : 152 ≤ handlerSp.toNat)
+    (hd : dst + 32 ≤ (deepestSp handlerSp).toNat ∨ handlerSp.toNat ≤ dst)
+    (hleft : ThumbMemory.wordView (wrapperSave mem handlerSp saved) readable (callSp handlerSp) = some
+      (BitVec.ofNat 32 (frame.toNat + 48)))
+    (hright : ThumbMemory.wordView (wrapperSave mem handlerSp saved) readable (callSp handlerSp + 4) =
+      some (BitVec.ofNat 32 (handlerSp.toNat))) :
+    ThumbMemory.wordView
+        (ThumbMulMemory.lowMem (wrapperSave mem handlerSp saved) (productSp handlerSp).toNat dst a b)
+        readable (callSp handlerSp) = some (BitVec.ofNat 32 (frame.toNat + 48)) ∧
+      ThumbMemory.wordView
+        (ThumbMulMemory.lowMem (wrapperSave mem handlerSp saved) (productSp handlerSp).toNat dst a b)
+        readable (callSp handlerSp + 4) = some (BitVec.ofNat 32 (handlerSp.toNat)) := by
+  obtain ⟨hc, hp, _, hd', hshare⟩ := layout handlerSp h
+  rw [hd'] at hd
+  have hprod : (productSp handlerSp).toNat + 64 ≤ (callSp handlerSp).toNat := by
+    rw [hc, hp]
+    omega
+  have hcall : (callSp handlerSp + 4).toNat = (callSp handlerSp).toNat + 4 := by
+    rw [BitVec.toNat_add]
+    rw [show (4 : Word).toNat = 4 from rfl]
+    exact Nat.mod_eq_of_lt (by rw [hc]; have := handlerSp.isLt; omega)
+  have keepQ (q : Nat) (hq : (callSp handlerSp).toNat ≤ q)
+      (hq' : q ≤ (callSp handlerSp).toNat + 7) :
+      ThumbMulMemory.lowMem (wrapperSave mem handlerSp saved) (productSp handlerSp).toNat dst a b q =
+        wrapperSave mem handlerSp saved q := by
+    apply ThumbMulMemory.lowMem_outside
+    · omega
+    · rcases hd with hd | hd <;> omega
+  refine ⟨?_, ?_⟩
+  · apply (ThumbMemory.wordView_congr (wrapperSave mem handlerSp saved) _ readable
+      (callSp handlerSp) ?_).trans hleft
+    intro i _
+    exact keepQ _ (by omega) (by omega)
+  · apply (ThumbMemory.wordView_congr (wrapperSave mem handlerSp saved) _ readable
+      (callSp handlerSp + 4) ?_).trans hright
+    intro i _
+    show _ = wrapperSave mem handlerSp saved ((callSp handlerSp + 4).toNat + i)
+    rw [hcall]
+    exact keepQ _ (by omega) (by omega)
+
 /-- The active wrapper save area does not interfere with the output or
 product writes. Each saved register remains readable by the wrapper `EPI`.
 The inner call's save traffic below the product is not executed here. -/

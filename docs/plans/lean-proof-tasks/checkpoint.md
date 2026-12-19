@@ -100,6 +100,9 @@ The projected tail takes success to the tagged continuation and returns a nonzer
 places the product 96 bytes below handler entry SP and the deepest call 152 bytes below it.
 The wrapper projection also writes its five saved words, preserves them across the projected
 product and destination writes, and returns to the tagged LR with the call-time SP and r4–r7.
+The ABI layout abutment shows the wrapper save area ends where `evm_binop`’s begins, so an external
+region below the native stack is disjoint from both frames, and product writes cannot disturb the
+two words `evm_binop` reads back.
 Nested helper effects, the native `push_word` ABI, and instruction-level composition remain open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
