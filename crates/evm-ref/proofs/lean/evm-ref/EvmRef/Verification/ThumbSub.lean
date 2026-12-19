@@ -75,6 +75,27 @@ theorem digit_correct (a b : BitVec 8) (borrow : Nat) (hb : borrow ≤ 1) :
 end PicoEvm.ThumbSub
 namespace PicoEvm.ThumbSub
 
+/-! ## The extracted loop's signed casts
+
+The extracted `wrapping_sub_loop.body` widens each byte to `I16` before
+subtracting. This section pins down that cast so the extracted-digit bridge can
+reason in `Int`. -/
+
+open Aeneas.Std RustM
+
+/-- A `U8` widened to `I16` keeps its value: the byte is far below `I16`'s
+half-range, so the balanced-modulo cast is the identity. -/
+public theorem u8_hcast_i16_val (a : U8) : (UScalar.hcast .I16 a).val = (a.val : Int) := by
+  rw [UScalar.hcast_val_eq]
+  show (a.val : Int).bmod 65536 = (a.val : Int)
+  have h256 : a.val < 256 := a.bv.isLt
+  have hlt : (a.val : Int) < 65536 := by omega
+  rw [Int.bmod_def]
+  norm_num only [Nat.cast_ofNat]
+  rw [Int.emod_eq_of_lt (by simp) hlt]
+  have hsmall : (a.val : Int) < 32768 := by omega
+  simp [hsmall]
+
 /-! ## The 32-byte loop contract
 
 The limb facts above lift to the whole word: visiting byte pairs from least to
