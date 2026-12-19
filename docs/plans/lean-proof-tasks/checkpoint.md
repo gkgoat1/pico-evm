@@ -116,6 +116,13 @@ across `pop {r0, r1}` in `r3`, so `evm_halt` receives the original status. Both 
 one frame read at offset 48, so they are exactly 32 bytes apart. The handler projections can now be
 placed inside this frame; the pops, arithmetic, and `push_word` calls are composed by contract, and
 the `blx`/`bx` register effects and instruction decoding remain open.
+The two independent projections of that tail (`ThumbAddExit.tail` and `ThumbBinop.route`) are now
+proved to agree on branch selection and `pc`, so neither can be silently wrong about the firmware.
+For both ADD and MUL, the ordered body proof is now composed with its exit into one theorem
+(`success_to_continuation`): from a running machine and the frame layout, the handler agrees with
+the extracted step on the live stack and resumes at the tagged continuation through the body's
+final memory. The exit premises are stated over the body's outcome because that memory is what the
+tail reads. The underflow side is not composed: `haltFromFrame_short` is already end-to-end.
 Instruction-level composition of the full handler remains open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
