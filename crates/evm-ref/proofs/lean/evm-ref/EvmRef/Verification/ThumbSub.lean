@@ -40,6 +40,8 @@ composition are separate obligations.
 
 namespace PicoEvm.ThumbSub
 
+open PicoEvm.AddReference (WordBytes bytes)
+
 /-- The value `r0` holds after the branch and before the mask. Exact in `Nat`
 because both paths stay nonnegative once `b < 256` and `borrow ≤ 1`. -/
 def preMask (a b : BitVec 8) (borrow : Nat) : Nat := a.toNat + 256 - b.toNat - borrow
@@ -74,6 +76,7 @@ theorem digit_correct (a b : BitVec 8) (borrow : Nat) (hb : borrow ≤ 1) :
 
 end PicoEvm.ThumbSub
 namespace PicoEvm.ThumbSub
+open PicoEvm.AddReference (WordBytes)
 
 
 /-! ## The extracted loop's signed casts
@@ -244,6 +247,25 @@ public theorem limb_noBorrow (a b : U8) (bw : I16) (hb0 : 0 ≤ bw.val) (hb1 : b
     rw [show (IScalar.hcast .U8 diff).bv.toNat = (IScalar.hcast .U8 diff).val from rfl,
         i16_to_u8_val diff hge hlt256, dp.1, hd]
     omega
+
+/-- The extracted loop's inner chain reduces in one step. `wrapping_sub`'s body
+inlines six RustM steps (two array reads, two casts, two subtractions); stating
+them as one equation gives the step lemma the same single-hypothesis shape that
+`AddReference` gets from the `add_digit` helper. -/
+public theorem chain_eq (a b : WordBytes) (i : Usize) (ai bi : U8) (i5 diff : I16) (bw : I16)
+    (ha : a.index_usize i = ok ai) (hb : b.index_usize i = ok bi)
+    (h5 : UScalar.hcast .I16 ai - UScalar.hcast .I16 bi = ok i5)
+    (hd : i5 - bw = ok diff) :
+    (do let i1 ← a.index_usize i
+        let i2 ← lift (UScalar.hcast .I16 i1)
+        let i3 ← b.index_usize i
+        let i4 ← lift (UScalar.hcast .I16 i3)
+        let i5 ← i2 - i4
+        let diff ← i5 - bw
+        ok diff) = ok diff := by
+  have hl1 : (lift (UScalar.hcast .I16 ai) : RustM I16) = ok (UScalar.hcast .I16 ai) := rfl
+  have hl2 : (lift (UScalar.hcast .I16 bi) : RustM I16) = ok (UScalar.hcast .I16 bi) := rfl
+  simp only [ha, hb, bind_ok, hl1, hl2, h5, hd]
 
 /-! ## The 32-byte loop contract
 
