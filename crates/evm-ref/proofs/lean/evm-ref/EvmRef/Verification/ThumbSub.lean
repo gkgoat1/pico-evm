@@ -73,3 +73,46 @@ theorem digit_correct (a b : BitVec 8) (borrow : Nat) (hb : borrow ≤ 1) :
     omega
 
 end PicoEvm.ThumbSub
+namespace PicoEvm.ThumbSub
+
+/-! ## The 32-byte loop contract
+
+The limb facts above lift to the whole word: visiting byte pairs from least to
+most significant, the visited bytes and the final borrow satisfy the same
+reconstruction identity the limb does. This is the shape a multi-limb induction
+needs; the extracted Rust loop and the EVM bridge follow separately.
+-/
+
+/-- The subtraction loop over byte pairs, in visitation order. -/
+def subDigits : List (BitVec 8 × BitVec 8) → Nat → List (BitVec 8) × Nat
+  | [], c => ([], c)
+  | (a, b) :: tail, c =>
+    let d := digit a b c
+    let (bs, borrow) := subDigits tail d.2
+    (d.1 :: bs, borrow)
+
+/-- The outgoing borrow of a limb is always 0 or 1. -/
+public theorem digit_borrow_le (a b : BitVec 8) (c : Nat) : (digit a b c).2 ≤ 1 := by
+  simp only [digit]
+  split <;> simp
+
+/-- Exact reconstruction across any number of limbs. -/
+public theorem subDigits_correct (zs : List (BitVec 8 × BitVec 8)) (c : Nat) (hc : c ≤ 1) :
+    let out := subDigits zs c
+    out.1.length = zs.length ∧ out.2 ≤ 1 ∧
+      PicoEvm.ThumbAdd.value out.1 + PicoEvm.ThumbAdd.value (zs.map Prod.snd) + c =
+        PicoEvm.ThumbAdd.value (zs.map Prod.fst) + 256 ^ zs.length * out.2 := by
+  induction zs generalizing c with
+  | nil => simpa [subDigits, PicoEvm.ThumbAdd.value] using hc
+  | cons z zs ih =>
+    obtain ⟨a, b⟩ := z
+    have hd : (digit a b c).1.toNat + b.toNat + c = a.toNat + 256 * (digit a b c).2 :=
+      digit_correct a b c hc
+    have hc' : (digit a b c).2 ≤ 1 := digit_borrow_le a b c
+    obtain ⟨hl, hco, hf⟩ := ih (digit a b c).2 hc'
+    refine ⟨by simp [subDigits, hl], hco, ?_⟩
+    simp only [subDigits, List.map_cons, PicoEvm.ThumbAdd.value, List.length_cons, Nat.pow_succ]
+    rw [Nat.mul_comm (256 ^ zs.length) 256] at *
+    nlinarith [hd, hf]
+
+end PicoEvm.ThumbSub
