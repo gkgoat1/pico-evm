@@ -140,6 +140,30 @@ public theorem digit_at (a b : U8) (bw : Nat) :
   simp only [digit, preMask, BitVec.toNat_ofNat, ha, hbb]
   exact ⟨trivial, trivial⟩
 
+/-- On the borrow-out branch the extracted code forms `diff + 256`, which is
+exactly `preMask`: the value `r0` holds before the mask. -/
+public theorem preMask_eq_int (a b : U8) (bw : Nat) (hb : bw ≤ 1) (diff : Int)
+    (hdiff : diff = (a.val : Int) - (b.val : Int) - bw) (hneg : diff < 0) :
+    ((diff + 256) % 256).toNat = (a.val + 256 - b.val - bw) := by
+  have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
+  have hb' : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
+  have h1 : diff + 256 = (a.val : Int) + 256 - b.val - bw := by omega
+  have hpos : 0 ≤ diff + 256 := by omega
+  have hlt : diff + 256 < 256 := by omega
+  rw [Int.emod_eq_of_lt hpos hlt, h1]
+  have h2 : 0 ≤ (a.val : Int) + 256 - b.val - bw := by omega
+  omega
+
+/-- On the fall-through branch the byte is `diff` itself, and the borrow test
+that would have taken the other branch is false. -/
+public theorem noBorrow_eq_int (a b : U8) (bw : Nat) (hb : bw ≤ 1) (diff : Int)
+    (hdiff : diff = (a.val : Int) - (b.val : Int) - bw) (hnn : ¬ diff < 0) :
+    diff.toNat = (a.val + 256 - b.val - bw) % 256 ∧ ¬ (a.val < b.val + bw) := by
+  have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
+  have hb' : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
+  have hge : 0 ≤ (a.val : Int) - (b.val : Int) - bw := by omega
+  refine ⟨by omega, by omega⟩
+
 /-! ## The 32-byte loop contract
 
 The limb facts above lift to the whole word: visiting byte pairs from least to
