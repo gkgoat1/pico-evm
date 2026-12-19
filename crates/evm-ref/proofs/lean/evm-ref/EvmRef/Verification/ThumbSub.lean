@@ -75,6 +75,7 @@ theorem digit_correct (a b : BitVec 8) (borrow : Nat) (hb : borrow ≤ 1) :
 end PicoEvm.ThumbSub
 namespace PicoEvm.ThumbSub
 
+
 /-! ## The extracted loop's signed casts
 
 The extracted `wrapping_sub_loop.body` widens each byte to `I16` before
@@ -128,6 +129,16 @@ public theorem hcast_pair_inbounds (a b : U8) :
   have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
   have hb : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
   omega
+
+/-- `digit` stated directly over the extracted `U8` operands, so the extraction
+bridge does not have to transport `.bv`/`.val` facts at every use. -/
+public theorem digit_at (a b : U8) (bw : Nat) :
+    (digit a.bv b.bv bw).1.toNat = (a.val + 256 - b.val - bw) % 256 ∧
+    (digit a.bv b.bv bw).2 = if a.val < b.val + bw then 1 else 0 := by
+  have ha : a.bv.toNat = a.val := rfl
+  have hbb : b.bv.toNat = b.val := rfl
+  simp only [digit, preMask, BitVec.toNat_ofNat, ha, hbb]
+  exact ⟨trivial, trivial⟩
 
 /-! ## The 32-byte loop contract
 
