@@ -15,3 +15,9 @@ project-files = false
 backend = "lean"
 package = "mpc-ref"
 output-dir = "proofs/lean/mpc-ref"
+# Keep the hand-maintained Lake manifest so the pinned `aeneas` and `hax`
+# revisions in lakefile.toml survive regeneration. Per hax-types'
+# LeanOptions docs, `project-files = false` disables generation of the Lean
+# package files; without it hax regenerates lakefile.toml and
+# lake-manifest.json and the pins are lost.
+project-files = false
