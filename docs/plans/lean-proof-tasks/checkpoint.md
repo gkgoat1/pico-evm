@@ -103,7 +103,13 @@ product and destination writes, and returns to the tagged LR with the call-time 
 The ABI layout abutment shows the wrapper save area ends where `evm_binop`’s begins, so an external
 region below the native stack is disjoint from both frames, and product writes cannot disturb the
 two words `evm_binop` reads back.
-Nested helper effects, the native `push_word` ABI, and instruction-level composition remain open.
+The shared `push_word` contract now covers what both handlers call: a full stack returns status 4
+with memory unchanged, and otherwise the helper copies the source word into the slot at
+`base + 32*height` and stores the incremented height. The ordered `wordView` form used by the ADD and
+MUL proofs is definitionally this helper, so one gate serves both. The contract assumes slot/source
+and slot/height disjointness; each handler discharges those from its own frame model. The callee’s
+own saves and the `bx lr` transfer are not modeled.
+Instruction-level composition of the full handler remains open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
