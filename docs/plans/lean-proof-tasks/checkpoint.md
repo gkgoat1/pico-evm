@@ -109,6 +109,13 @@ with memory unchanged, and otherwise the helper copies the source word into the 
 MUL proofs is definitionally this helper, so one gate serves both. The contract assumes slot/source
 and slot/height disjointness; each handler discharges those from its own frame model. The callee’s
 own saves and the `bx lr` transfer are not modeled.
+The `evm_binop` wrapper now has both ends: `push {r0, lr}` saves the arithmetic function pointer
+and return address at the wrapper SP, and the tail routes a zero status through `evm_succ` to the
+tagged continuation or preserves a nonzero status to `evm_halt`. The error branch saves the status
+across `pop {r0, r1}` in `r3`, so `evm_halt` receives the original status. Both operands derive from
+one frame read at offset 48, so they are exactly 32 bytes apart. The handler projections can now be
+placed inside this frame; the pops, arithmetic, and `push_word` calls are composed by contract, and
+the `blx`/`bx` register effects and instruction decoding remain open.
 Instruction-level composition of the full handler remains open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.

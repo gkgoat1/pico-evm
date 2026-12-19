@@ -59,6 +59,11 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbPushWord.pushWord_reads PicoEvm.ThumbPushWord.pushWord_full \
     PicoEvm.ThumbPushWord.pushWord_success PicoEvm.ThumbPushWord.pushWord_copies_at \
     PicoEvm.ThumbPushWord.pushWord_height \
+    PicoEvm.ThumbBinop.entrySave_fn PicoEvm.ThumbBinop.entrySave_lr \
+    PicoEvm.ThumbBinop.popPair_saved PicoEvm.ThumbBinop.operandAddresses_eq \
+    PicoEvm.ThumbBinop.route_error PicoEvm.ThumbBinop.route_error_halt \
+    PicoEvm.ThumbBinop.route_success PicoEvm.ThumbBinop.route_success_untagged \
+    PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
     PicoEvm.ThumbMul.productRow_length PicoEvm.ThumbMul.productRow_value \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \

@@ -71,6 +71,16 @@ theorem wordView_congr (before after : Memory) (readable : Word → Bool) (addr 
   have h0 : after addr.toNat = before addr.toNat := h 0 (by decide)
   simp only [wordView, load, h 3 (by decide), h 2 (by decide), h 1 (by decide), h0]
 
+/-- A word store does not disturb a load from a disjoint aligned address. -/
+theorem load_storeWord_outside (mem : Memory) (addr : Nat) (v : Word) (q : Nat)
+    (h : q + 4 ≤ addr ∨ addr + 4 ≤ q) :
+    load (storeWord mem addr v) q = load mem q := by
+  unfold load
+  rw [storeWord_outside _ _ _ _ (by omega : q + 3 < addr ∨ addr + 4 ≤ q + 3),
+    storeWord_outside _ _ _ _ (by omega : q + 2 < addr ∨ addr + 4 ≤ q + 2),
+    storeWord_outside _ _ _ _ (by omega : q + 1 < addr ∨ addr + 4 ≤ q + 1),
+    storeWord_outside _ _ _ _ (by omega : q < addr ∨ addr + 4 ≤ q)]
+
 /-- A little-endian load recovers the word written at the same address. -/
 theorem load_store_same (mem : Memory) (addr : Nat) (v : Word) :
     load (storeWord mem addr v) addr = v := by
