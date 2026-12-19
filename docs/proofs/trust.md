@@ -58,10 +58,18 @@ ships its own conformance suite.
 
 `EvmRef/Verification/*.lean` models the ARMv6-M fragment the firmware uses
 (mnemonic level, project-owned). It is **not** derived from a verified ISA
-model. Mitigations are the QEMU differential suite and
+model, and nothing differentially compares it against a real ARM implementation:
+`scripts/qemu.sh` runs the *firmware* under QEMU against hardcoded expectations
+(`expect_word`/`expect_status`), and `evm-fw` has no dependency on the Lean
+models. So the suite catches firmware regressions, not errors in the mnemonic
+semantics.
+
+The only check tying the models to the source is
 `scripts/check-thumb-stop.sh`, which anchors modelled instruction sequences to
-the assembler source verbatim. Neither establishes that the mnemonic semantics
-match DDI0432C; that remains a manual review item.
+the assembler text verbatim — a drift check. Neither establishes that the
+mnemonic semantics match DDI0432C, and the Fox HOL4 M0 oracle comparison listed
+in the plan has not been built. Treating the Thumb fragment as correct is
+therefore an **unmitigated assumption**, the largest one in this trust base.
 
 ### 3.3 The assembler and linker
 
