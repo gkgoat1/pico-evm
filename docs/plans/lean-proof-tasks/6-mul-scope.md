@@ -44,5 +44,9 @@ buffer 96 bytes below handler entry SP and the deepest call 152 bytes below it.
 words read back at `callSp`. `ThumbMulExit` checks the continuation and halt from the ordered
 body’s final memory.
 The resolved literals and saved words are premises. `wrapper_returns` checks the
-wrapper’s saves and restores around the projected arithmetic. Nested helper
-stack effects, `push_word`’s native ABI, and instruction-level composition remain open.
+wrapper’s saves and restores around the projected arithmetic. The shared
+`ThumbPushWord` contract covers the final `push_word` call for both ADD and MUL:
+full returns status 4 unchanged, otherwise it copies into `base + 32*height` and
+stores the incremented height, and `pushWordView_eq_pushFromFrame` shows the
+ordered form the handlers use is that same helper. Nested helper stack effects
+and instruction-level composition remain open.
