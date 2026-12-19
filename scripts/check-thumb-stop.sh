@@ -581,3 +581,36 @@ awk '
         }
     }
 ' crates/evm-fw/asm/evm.S
+
+check_block 'FN evm_u256_sub' 'FN evm_u256_lt' 'PRO
+movr4,r0
+movr5,r1
+movr6,r2
+movsr7,#31
+movsr3,#0
+1:
+ldrbr0,[r5,r7]
+ldrbr1,[r6,r7]
+addsr1,r1,r3
+cmpr0,r1
+blo3f
+subsr0,r0,r1
+movsr3,#0
+b4f
+3:
+movsr2,#1
+lslsr2,r2,#8
+addsr0,r0,r2
+subsr0,r0,r1
+movsr3,#1
+4:
+movsr2,#0xff
+andsr0,r2
+strbr0,[r4,r7]
+cmpr7,#0
+beq2f
+subsr7,#1
+b1b
+2:
+movr0,r3
+EPI' crates/evm-fw/asm/arith.S

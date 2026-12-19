@@ -69,6 +69,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbBinopTail.tail_route_isSome PicoEvm.ThumbBinopTail.tail_route_continue \
     PicoEvm.ThumbBinopTail.tail_route_halt \
     PicoEvm.ThumbAddHandler.success_to_continuation \
+    PicoEvm.ThumbSub.digit_parts PicoEvm.ThumbSub.digit_correct \
     PicoEvm.ThumbMulHandler.success_to_continuation \
     PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
