@@ -105,6 +105,30 @@ public theorem i16_to_u8_val (x : I16) (h0 : 0 ≤ x.val) (h1 : x.val < 256) :
   rw [hbits]
   exact congrArg Int.toNat (Int.emod_eq_of_lt h0 (by omega))
 
+/-- Signed subtraction succeeds whenever both operands fit `I16`'s range; the
+extracted Rust loop relies on this for its temporary. -/
+public theorem i16_sub_val (x y : I16) (h : IScalar.inBounds .I16 (x.val - y.val)) :
+    ∃ z : I16, x - y = ok z ∧ z.val = x.val - y.val := by
+  have hs := IScalar.sub_equiv x y
+  split at hs
+  · rename_i z hz
+    exact ⟨z, RustM.match.isOk.mp hz, hs.2.1⟩
+  · rename_i e k he
+    exact absurd h hs.2
+  · exact absurd hs (by simp)
+
+/-- Subtracting one widened byte from another stays inside `I16`, because each
+byte is below 256. -/
+public theorem hcast_pair_inbounds (a b : U8) :
+    IScalar.inBounds .I16 ((UScalar.hcast .I16 a).val - (UScalar.hcast .I16 b).val) := by
+  rw [u8_hcast_i16_val a, u8_hcast_i16_val b]
+  simp only [IScalar.inBounds]
+  have hpow : (2 : Int) ^ (IScalarTy.I16.numBits - 1) = 32768 := by decide
+  rw [hpow]
+  have ha : (a.val : Int) < 256 := by exact_mod_cast a.bv.isLt
+  have hb : (b.val : Int) < 256 := by exact_mod_cast b.bv.isLt
+  omega
+
 /-! ## The 32-byte loop contract
 
 The limb facts above lift to the whole word: visiting byte pairs from least to
