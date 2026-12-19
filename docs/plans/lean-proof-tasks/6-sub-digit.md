@@ -74,14 +74,21 @@ constant: the check fails (exit 1) and passes again when restored.
 ## Not proven
 
 - Agreement with the extracted Rust `wrapping_sub` loop body
-  (`evm_ref.wrapping_sub_loop.body`). Two cast lemmas towards it are in place:
-  `u8_hcast_i16_val` (widening a byte to `I16` keeps its value) and
-  `i16_to_u8_val` (a nonnegative `I16` below 256 narrows back to its natural
-  value). The remaining piece is the step lemma linking that signed arithmetic
-  to `digit`, which needs the `(i+1).wrapping_sub 1 = i` iterator fact. The ADD
-  proof sidesteps that by parameterizing on `n` and using `next_val`; the same
-  shape should work here and is the next step.
-- The EVM model bridge (`EvmSpec` SUB) and the `evm_binop` handler composition.
+  (`evm_ref.wrapping_sub_loop.body`). The arithmetic foundation is now complete
+  and gated: `u8_hcast_i16_val` (byte widening), `i16_to_u8_val` (narrowing),
+  `i16_sub_val` (signed subtraction in bounds), `hcast_pair_inbounds` (two bytes
+  always subtract in `I16`), and `digit_at` (`digit` stated directly over the
+  extracted `U8` operands).
+
+  What remains is the step lemma: given an in-bounds `diff`, the extracted branch
+  (`diff < 0` → add 256 and borrow 1; else borrow 0) produces exactly `digit`'s
+  byte and borrow. `IScalar.lt_equiv` (`x < y ↔ x.val < y.val`) is the bridge for
+  the branch test. After that: the loop induction over `n`, then the `EvmSpec`
+  SUB bridge and the `evm_binop` composition.
+
+- The `(i+1).wrapping_sub 1 = i` iterator identity is **not** needed and should
+  not be attempted: `AddReference.loop_correct` parameterizes on `n` and uses the
+  already-proven `next_val`, which is the shape to copy.
 
 ## Verification
 
