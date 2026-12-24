@@ -1,6 +1,7 @@
 module
 
 public import EvmRef.Verification.AddReference
+public import EvmRef.Verification.MulReference
 
 /-!
 # The SUB arithmetic projection
@@ -307,9 +308,21 @@ public theorem subDigits_correct (zs : List (BitVec 8 × BitVec 8)) (c : Nat) (h
     rw [Nat.mul_comm (256 ^ zs.length) 256] at *
     nlinarith [hd, hf]
 
+/-- The 32 output bytes represent modular 256-bit subtraction. The final borrow
+is discarded exactly as the EVM SUB operation requires. -/
+public theorem subDigits_word (zs : List (BitVec 8 × BitVec 8)) (h : zs.length = 32) :
+    BitVec.ofNat 256 (PicoEvm.ThumbAdd.value (subDigits zs 0).1) =
+      BitVec.ofNat 256 (PicoEvm.ThumbAdd.value (zs.map Prod.fst)) -
+      BitVec.ofNat 256 (PicoEvm.ThumbAdd.value (zs.map Prod.snd)) := by
+  obtain ⟨hl, hc, hs⟩ := subDigits_correct zs 0 (by decide)
+  rw [h, Nat.add_zero] at hs
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.add_mod_mod]
+  omega
+
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
-open PicoEvm.AddReference (ReverseRange next reverseTo next_sub next_val)
+open PicoEvm.AddReference (WordBytes ReverseRange next reverseTo next_sub next_val next_zero bytes pairs pairs_succ updated_suffix decode decode_value)
 
 /-- Generic borrow-out step of the extracted body. Separating the RustM
 reduction from the byte arithmetic keeps the loop induction independent of the
@@ -460,5 +473,79 @@ public theorem body_digit (a b : WordBytes) (n : Usize) (hn0 : n.val ≠ 0) (hn 
     exact body_noBorrow a b (reverseTo n) (reverseTo i) out (out.set i (IScalar.hcast .U8 diff))
       bw i ai bi i5 diff (IScalar.hcast .U8 diff) hnext ha hb hi5 hdiff rfl hu
       (fun h => hneg ((IScalar.lt_equiv diff 0#i16).mp h))
+
+/-- The extracted SUB loop preserves the unvisited output suffix and appends
+exactly the arithmetic `subDigits` bytes for the pairs it visits. -/
+theorem subloop (a b : WordBytes) (n : Usize) (hn : n.val ≤ 32)
+    (out : WordBytes) (bw : I16) (hb0 : 0 ≤ bw.val) (hb1 : bw.val ≤ 1) :
+    ∃ result, evm_ref.wrapping_sub_loop (reverseTo n) a b out bw = ok result ∧
+      (bytes result).reverse = ((bytes out).drop n.val).reverse ++
+        (subDigits (pairs a b n.val) bw.val.toNat).1 := by
+  unfold evm_ref.wrapping_sub_loop
+  rw [Aeneas.Std.loop.eq_1]
+  by_cases hn0 : n.val = 0
+  · have hn' : n = 0#usize := by scalar_tac
+    subst n
+    refine ⟨out, ?_, ?_⟩
+    · simp [evm_ref.wrapping_sub_loop.body, next_zero]
+    · simp [pairs, subDigits]
+  · let i := n.wrapping_sub 1#usize
+    have hi : i.val + 1 = n.val := by
+      have he : i.val = n.val - 1 := next_val n (by omega)
+      omega
+    have hidx : i.val < 32 := by omega
+    have ha : i.val < a.val.length := by rwa [PicoEvm.AddReference.size]
+    have hb : i.val < b.val.length := by rwa [PicoEvm.AddReference.size]
+    have ho : i.val < out.val.length := by rwa [PicoEvm.AddReference.size]
+    set ai := a.val[i.val]'ha with hai
+    set bi := b.val[i.val]'hb with hbi
+    have hreada : a.index_usize i = ok ai := by
+      simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem ha, hai]
+    have hreadb : b.index_usize i = ok bi := by
+      simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem hb, hbi]
+    obtain ⟨d, c, hbody, hcv, hdv⟩ := body_digit a b n hn0 hn out bw hb0 hb1 ai bi hreada hreadb
+    have hcb0 : 0 ≤ c.val := by omega
+    have hcb1 : c.val ≤ 1 := by
+      rw [hcv]
+      exact_mod_cast digit_borrow_le ai.bv bi.bv bw.val.toNat
+    have hcnat : c.val.toNat = (digit ai.bv bi.bv bw.val.toNat).2 := by omega
+    obtain ⟨r, hr, hbytes⟩ := subloop a b i (by omega) (out.set i d) c hcb0 hcb1
+    refine ⟨r, ?_, ?_⟩
+    · simpa [hbody, evm_ref.wrapping_sub_loop] using hr
+    · rw [hbytes, updated_suffix out i hidx d, ← hi, pairs_succ a b i.val hidx]
+      simp only [subDigits, List.append_assoc, List.singleton_append]
+      rw [← hai, ← hbi, hdv, hcnat]
+termination_by n.val
+decreasing_by
+  change i.val < n.val
+  omega
+
+/-- The complete extracted word operation agrees with the arithmetic SUB loop
+on all 32 input byte pairs. -/
+theorem wrapping_sub_agrees (a b : WordBytes) :
+    ∃ result, evm_ref.wrapping_sub a b = ok result ∧
+      (bytes result).reverse = (subDigits (pairs a b 32) 0).1 := by
+  obtain ⟨out, hout⟩ : ∃ out, core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 0#u8 = ok out :=
+    ⟨Aeneas.Std.Array.repeat 32#usize 0#u8, PicoEvm.MulReference.repeat_zero 32#usize⟩
+  obtain ⟨r, hr, hbytes⟩ := subloop a b 32#usize (by simp) out 0#i16 (by decide) (by decide)
+  refine ⟨r, ?_, ?_⟩
+  · unfold evm_ref.wrapping_sub
+    simp [hout, CoreModels.core.iter.traits.iterator.Iterator.rev.default,
+      CoreModels.core.iter.adapters.rev.Rev.new]
+    exact hr
+  · simpa [bytes, PicoEvm.AddReference.size] using hbytes
+
+theorem wrapping_sub_word (a b : WordBytes) :
+    ∃ result, evm_ref.wrapping_sub a b = ok result ∧ decode result = decode a - decode b := by
+  obtain ⟨r, hr, he⟩ := wrapping_sub_agrees a b
+  have hl (w : WordBytes) : (bytes w).length = 32 := by simp [bytes]
+  have hp : pairs a b 32 = (bytes a).reverse.zip (bytes b).reverse := by
+    unfold pairs
+    rw [← hl a, List.take_length, List.take_of_length_le (by rw [hl b, hl a])]
+  have hlen (w : WordBytes) : (bytes w).reverse.length = 32 := by simpa using hl w
+  have h := subDigits_word (pairs a b 32) (by simp [hp, hlen])
+  refine ⟨r, hr, ?_⟩
+  rw [decode_value r, he, h, hp, List.map_fst_zip (by simp [hlen]),
+    List.map_snd_zip (by simp [hlen]), ← decode_value, ← decode_value]
 
 end PicoEvm.ThumbSub

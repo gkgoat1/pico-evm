@@ -80,6 +80,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbSub.chain_eq \
     PicoEvm.ThumbSub.body_borrow PicoEvm.ThumbSub.body_noBorrow \
     PicoEvm.ThumbSub.body_digit \
+    PicoEvm.ThumbSub.subDigits_word PicoEvm.ThumbSub.subloop \
+    PicoEvm.ThumbSub.wrapping_sub_agrees PicoEvm.ThumbSub.wrapping_sub_word \
     PicoEvm.ThumbMulHandler.success_to_continuation \
     PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \

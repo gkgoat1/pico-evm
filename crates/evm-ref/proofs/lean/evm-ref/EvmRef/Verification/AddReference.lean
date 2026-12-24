@@ -43,7 +43,7 @@ def bytes (a : WordBytes) : List (BitVec 8) := a.val.map U8.bv
 def pairs (a b : WordBytes) (n : Nat) : List (BitVec 8 × BitVec 8) :=
   ((bytes a).take n).reverse.zip ((bytes b).take n).reverse
 
-private theorem size (a : WordBytes) : a.val.length = 32 := a.property
+public theorem size (a : WordBytes) : a.val.length = 32 := a.property
 
 public theorem next_val (n : Usize) (h : 0 < n.val) :
     (n.wrapping_sub 1#usize).val = n.val - 1 := by
@@ -54,7 +54,7 @@ public theorem next_val (n : Usize) (h : 0 < n.val) :
   rw [← Usize.wrapping_sub_bv_eq] at he
   exact he
 
-private theorem pairs_succ (a b : WordBytes) (i : Nat) (hi : i < 32) :
+public theorem pairs_succ (a b : WordBytes) (i : Nat) (hi : i < 32) :
     pairs a b (i + 1) = (a.val[i]'(by rw [size]; exact hi) |>.bv,
       b.val[i]'(by rw [size]; exact hi) |>.bv) :: pairs a b i := by
   unfold pairs bytes
@@ -63,7 +63,7 @@ private theorem pairs_succ (a b : WordBytes) (i : Nat) (hi : i < 32) :
   rw [List.take_succ_eq_append_getElem ha, List.take_succ_eq_append_getElem hb]
   simp
 
-private theorem updated_suffix (out : WordBytes) (i : Usize) (hi : i.val < 32) (d : U8) :
+public theorem updated_suffix (out : WordBytes) (i : Usize) (hi : i.val < 32) (d : U8) :
     ((bytes (out.set i d)).drop i.val).reverse =
       ((bytes out).drop (i.val + 1)).reverse ++ [d.bv] := by
   unfold bytes
@@ -147,7 +147,7 @@ theorem fromLEBytes_value (bs : List (BitVec 8)) :
 /-- Big-endian decoding of a reference word, independent of the ADD loop. -/
 def decode (a : WordBytes) : BitVec 256 := (BitVec.fromBEBytes (bytes a)).setWidth 256
 
-private theorem decode_value (a : WordBytes) :
+public theorem decode_value (a : WordBytes) :
     decode a = BitVec.ofNat 256 (ThumbAdd.value (bytes a).reverse) := by
   apply BitVec.eq_of_toNat_eq
   simp only [decode, BitVec.toNat_setWidth, BitVec.fromBEBytes, BitVec.toNat_cast,

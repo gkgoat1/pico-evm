@@ -531,7 +531,7 @@ private theorem repeat_go (len : Usize) (s : Slice U8) (n k : Nat)
     rw [List.replicate_succ']
     rfl
 
-private theorem repeat_zero (len : Usize) :
+public theorem repeat_zero (len : Usize) :
     core.array.repeat len core.U8.Insts.CoreCloneClone 0#u8 =
       ok (Aeneas.Std.Array.repeat len 0#u8) := by
   have hsize : len.val ≤ Usize.max := by scalar_tac
