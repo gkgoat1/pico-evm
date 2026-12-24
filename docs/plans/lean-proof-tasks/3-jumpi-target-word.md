@@ -9,6 +9,7 @@ Phase 3 — discharge the target-decoding premise of the checked JUMPI step.
 - `crates/evm-ref/src/lib.rs` decodes a big-endian target with a 32-bit limit.
 - `StopRefinement.lean` already proves the bytewise nonzero scan.
 - `Guillotine.lean` compares JUMPI against a model with initialized jump destinations.
+- The companion `3-jump-agreement.md` records the completed unconditional-JUMP bridge, which reuses this decoder and the same checked jump table.
 
 ## 3. The workflow
 

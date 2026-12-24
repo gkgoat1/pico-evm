@@ -140,6 +140,9 @@ theorem push1_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : 
   · simpa only using ThumbPush.full_stack m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val))
       hi (by simpa only [List.length_map] using hcap)
 
+-- The explicit `Except.bind` reduction exposes the stack-capacity branch for
+-- the following rewrite; removing it leaves an opaque nested match.
+set_option linter.unusedSimpArgs false in
 /-- SLOAD is the host-callback boundary. The reference returns `Pending`
 unchanged, while the model pops the key, marks its slot warm, and pushes the
 storage value. This theorem records that divergence rather than claiming that
@@ -170,7 +173,7 @@ theorem sload_pending_boundary (m : evm_ref.Machine) (s : EvmSpec.State) (h : Fr
     pure, Except.pure, Bind.bind, Except.bind]
   rw [if_neg (show ¬ s.gas < EvmSpec.sloadGas s.fork (!s.warm.contains (decodeWord key).toNat) from by
     rw [← hcost]; exact Nat.not_lt.mpr hgas)]
-  simp only [Bind.bind, Except.bind]
+  simp only [Except.bind]
   rw [if_neg hcap]
   simp
 
@@ -642,6 +645,117 @@ theorem jumpi_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
         · exact ⟨hn.symm, h.2.1, by simp [hstk]⟩
       · exact (hv (by rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn)])).elim
 
+/-- JUMP underflows before charging gas or looking up a target.
+The destination scan is not reached on this path. -/
+theorem jump_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 86#u8) (hs : m.stack.val = []) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+      evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  refine ⟨?_, StopRefinement.reference_jump_underflow m hrun hpc hop hs⟩
+  have hbyte : s.code.getD s.pc 0 = 86 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hst : s.stack = #[] := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+    pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
+/-- JUMP agrees on every target accepted by the model's jump table, and on the
+invalid-jump outcome. The reference has no gas meter, so the model's mid-gas
+charge is explicit in the post-state. -/
+theorem jump_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 86#u8) (hgas : EvmSpec.Gas.mid ≤ s.gas)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [dest])
+    (hcap : m.code.val.length + 32 ≤ Usize.max)
+    (hsize : s.code.size ≤ 2^32)
+    (htable : s.jumpdests = EvmSpec.Bytecode.jumpdestTable s.code) :
+    if s.jumpdests.getD (decodeWord dest).toNat false = false then
+      EvmSpec.step s = .error .invalidJump ∧
+        ∃ m', evm_ref.step m = ok (.Invalid, m') ∧ m'.status = .Invalid ∧
+          m'.pc = m.pc ∧ m'.code = m.code ∧ m'.stack.val = pre
+    else
+      let s' := {s with
+        pc := (decodeWord dest).toNat
+        gas := s.gas - EvmSpec.Gas.mid
+        stack := (pre.map decodeWord).toArray}
+      EvmSpec.step s = .ok (.running, s') ∧
+        ∃ m', evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  have hbyte : s.code.getD s.pc 0 = 86 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hst : s.stack = (pre.map decodeWord).toArray.push (decodeWord dest) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hcheck : (do
+      let decoded ← evm_ref.dest_index dest
+      match decoded with
+      | .None => ok false
+      | .Some target => evm_ref.is_jumpdest m.code target) =
+      ok (s.jumpdests.getD (decodeWord dest).toNat false) := by
+    rcases target_decode_value dest with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+    · rw [hd, ← hn, htable]
+      exact (Aeneas.Std.bind_ok _ _).trans (JumpScan.lookup_agrees m.code target s.code h.2.1 hcap)
+    · rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn), hd]
+      exact Aeneas.Std.bind_ok _ _
+  rcases target_decode_value dest with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+  · have hcheck' := hcheck
+    rw [hd] at hcheck'
+    have ht : evm_ref.is_jumpdest m.code target =
+        ok (s.jumpdests.getD (decodeWord dest).toNat false) :=
+      (Aeneas.Std.bind_ok (CoreModels.core.option.Option.Some target) _).symm.trans hcheck'
+    by_cases hv : s.jumpdests.getD (decodeWord dest).toNat false = false
+    · dsimp only
+      rw [ite_eq_left hv]
+      obtain ⟨stk, hstk, hstep⟩ :=
+        StopRefinement.reference_jump_invalid_target m hrun hpc hop pre dest target hs hd
+          (ht.trans (congrArg ok hv))
+      refine ⟨?_, {m with stack := stk, status := .Invalid}, ?_, rfl, rfl, rfl, hstk⟩
+      · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+          EvmSpec.State.charge, Nat.not_lt.mpr hgas, hv, pure, Except.pure, Bind.bind, Except.bind]
+        rfl
+      · exact hstep
+    · dsimp only
+      rw [ite_eq_right hv]
+      have hv' := Bool.eq_true_of_not_eq_false hv
+      obtain ⟨stk, hstk, hstep⟩ :=
+        StopRefinement.reference_jump_valid m hrun hpc hop pre dest target hs hd
+          (ht.trans (congrArg ok hv'))
+      refine ⟨?_, {m with stack := stk, pc := target}, hstep, ?_, hrun⟩
+      · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+          EvmSpec.State.charge, Nat.not_lt.mpr hgas, hv', pure, Except.pure, Bind.bind, Except.bind]
+      · exact ⟨hn.symm, h.2.1, by simp [hstk]⟩
+  · dsimp only
+    rw [ite_eq_left (by
+      rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn)])]
+    obtain ⟨stk, hstk, hstep⟩ :=
+      StopRefinement.reference_jump_oversized m hrun hpc hop pre dest hs hd
+    refine ⟨?_, {m with stack := stk, status := .Invalid}, ?_, rfl, rfl, rfl, hstk⟩
+    · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+        EvmSpec.State.charge, Nat.not_lt.mpr hgas,
+        show s.jumpdests.getD (decodeWord dest).toNat false = false by
+          rw [htable, JumpScan.lookup_out_of_bounds _ _ (Nat.le_trans hsize hn)],
+        pure, Except.pure, Bind.bind, Except.bind]
+      rfl
+    · exact hstep
+
+/-- With a destination but too little model gas, only the model rejects JUMP.
+The reference either jumps or reports an invalid target because it has no gas meter. -/
+theorem jump_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 86#u8) (hgas : s.gas < EvmSpec.Gas.mid)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [dest]) :
+    EvmSpec.step s = .error .outOfGas := by
+  have hbyte : s.code.getD s.pc 0 = 86 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hst : s.stack = (pre.map decodeWord).toArray.push (decodeWord dest) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hlt : s.gas < 8 := by simpa [EvmSpec.Gas.mid] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+    EvmSpec.State.charge, EvmSpec.Gas.mid, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 /-- Both independent bytecode interpreters stop at STOP, without a gas or
 stack-size precondition. The reference changes only its run status. -/
 theorem stop_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -904,6 +1018,28 @@ theorem CheckedBlock.prepend_xor {last finish n} (m : evm_ref.Machine) (s : EvmS
       ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ := xor_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a valid JUMP to a checked suffix. The suffix begins at the target,
+so both forward and backward control transfer are covered. -/
+theorem CheckedBlock.prepend_jump {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (hgas : EvmSpec.Gas.mid ≤ s.gas)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [dest])
+    (hcap : m.code.val.length + 32 ≤ Usize.max) (hsize : s.code.size ≤ 2^32)
+    (htable : s.jumpdests = EvmSpec.Bytecode.jumpdestTable s.code)
+    (hvalid : s.jumpdests.getD (decodeWord dest).toNat false = true)
+    (suffix : let s' := {s with
+        pc := (decodeWord dest).toNat
+        stack := (pre.map decodeWord).toArray
+        gas := s.gas - EvmSpec.Gas.mid}
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  have hj := jump_agreement m s h hrun hpc hop hgas pre dest hs hcap hsize htable
+  rw [ite_eq_right (fun hv => Bool.noConfusion (hvalid.symm.trans hv))] at hj
+  obtain ⟨hspec, m', href, hframe, hstat⟩ := hj
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend JUMPDEST to a checked suffix. -/

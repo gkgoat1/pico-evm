@@ -201,7 +201,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   The extracted jump-target scan agrees with the model table. With two operands and sufficient model gas,
   JUMPI agrees for all target words, including oversized ones, when the code fits in the reference's
   32-bit address space. With fewer than two operands, both interpreters report underflow before checking gas.
-  The remaining opcode, host, and sentinel paths are open.
+  JUMP now has the same decoder/table agreement: valid and invalid destinations, oversized words, and empty-stack
+  underflow are proved, and `CheckedBlock.prepend_jump` composes valid forward and backward jumps. Below eight
+  model gas only the model rejects JUMP; the reference has no gas meter. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

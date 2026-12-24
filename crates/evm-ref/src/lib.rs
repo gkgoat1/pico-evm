@@ -183,6 +183,20 @@ pub fn step(m: &mut Machine) -> Status {
         0x54 => {
             m.status = Status::Pending;
         }
+        0x56 => match pop(m) {
+            Ok(dest) => {
+                if let Some(at) = dest_index(&dest) {
+                    if is_jumpdest(&m.code, at) {
+                        m.pc = at;
+                    } else {
+                        m.status = Status::Invalid;
+                    }
+                } else {
+                    m.status = Status::Invalid;
+                }
+            }
+            _ => m.status = Status::Underflow,
+        },
         0x57 => match (pop(m), pop(m)) {
             (Ok(dest), Ok(cond)) => {
                 let nonzero = cond.iter().any(|b| *b != 0);
@@ -376,6 +390,36 @@ mod tests {
         assert!(!is_jumpdest(&code, 34));
         assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
         assert!(is_jumpdest(&[0x5b], 0));
+    }
+
+    #[test]
+    fn jump_takes_a_jumpdest() {
+        let code = vec![0x60, 0x06, 0x56, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let mut m = Machine::new(code);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn jump_rejects_invalid_and_oversized_targets() {
+        for dest in [word_u8(6), {
+            let mut word = word_u8(6);
+            word[27] = 1;
+            word
+        }] {
+            let mut m = Machine::new(vec![0x56, 0x5b]);
+            m.stack.push(dest);
+            assert_eq!(step(&mut m), Status::Invalid);
+            assert_eq!(m.pc, 0);
+            assert!(m.stack.is_empty());
+        }
+    }
+
+    #[test]
+    fn jump_underflows_without_a_target() {
+        let mut m = Machine::new(vec![0x56]);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert_eq!(m.pc, 0);
     }
 
     #[test]

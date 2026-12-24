@@ -27,6 +27,10 @@ The extracted decoder now proves the numeric value of representable targets and 
 The JUMPI step theorem uses that result and the checked jump table: taken branches use the same target rule
 when the code fits in 32 bits, and untaken branches do not decode the target. Both interpreters report
 underflow before checking gas or destination; the extracted Rust step consumes a lone operand.
+Unconditional JUMP now reuses that decoder and checked table: the extracted reference and EVM model agree
+on valid targets, invalid or oversized destinations, and empty-stack underflow. `CheckedBlock.prepend_jump`
+composes valid forward and backward jumps. Below eight model gas only the model rejects JUMP, because the
+reference has no gas meter. These theorems do not prove the firmware's jump-map routing or instruction decoding.
 The projected byte-mode JUMPI now composes the operand copies with the branch decision up to `DONE`.
 Success agrees on the next PC and the remaining stack. Status 6 corresponds to Rust `Invalid`, and status 3
 corresponds to `Underflow` for both short-stack cases. Checked tail rules carry a successful decision to

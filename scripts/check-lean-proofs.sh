@@ -119,6 +119,11 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.truncated_push1_outcomes PicoEvm.StopRefinement.byte_eof_returns \
     PicoEvm.JumpScan.agrees PicoEvm.JumpScan.lookup_agrees PicoEvm.JumpScan.validJumpdest_fetch \
     PicoEvm.StopRefinement.target_decode PicoEvm.Guillotine.target_decode_value \
+    PicoEvm.StopRefinement.reference_jump PicoEvm.StopRefinement.reference_jump_valid \
+    PicoEvm.StopRefinement.reference_jump_invalid_target PicoEvm.StopRefinement.reference_jump_oversized \
+    PicoEvm.StopRefinement.reference_jump_underflow \
+    PicoEvm.Guillotine.jump_agreement PicoEvm.Guillotine.jump_underflow_agreement \
+    PicoEvm.Guillotine.jump_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_jump \
     PicoEvm.Guillotine.jumpi_agreement PicoEvm.Guillotine.jumpi_underflow_agreement \
     PicoEvm.ThumbPush.push1_agrees PicoEvm.ThumbPush.truncated_agrees PicoEvm.ThumbPush.full_stack \
     PicoEvm.ThumbByteLoop.zero_at PicoEvm.ThumbByteLoop.copy_at \

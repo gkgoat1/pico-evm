@@ -462,6 +462,115 @@ theorem reference_jumpi (m : Machine) (hrun : m.status = .Running)
     · exact Aeneas.Std.bind_ok _ _
   · rfl
 
+/-- JUMP removes one destination and either transfers control to a validated
+instruction-start JUMPDEST or returns `Invalid`. -/
+theorem reference_jump (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [dest]) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
+      evm_ref.step m = (do
+        let base := {m with stack := stk}
+        let target ← evm_ref.dest_index dest
+        match target with
+        | .None => ok (.Invalid, {base with status := .Invalid})
+        | .Some p =>
+          let code ← alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref base.code
+          let valid ← evm_ref.is_jumpdest code p
+          if valid then ok (.Running, {base with pc := p})
+          else ok (.Invalid, {base with status := .Invalid})) := by
+  obtain ⟨stk, hstk, hpop⟩ := pop_last m pre dest hs
+  simp only [hrun] at hpop
+  refine ⟨stk, hstk, ?_⟩
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let (r, m1) ← evm_ref.pop m
+    match r with
+    | .Ok d => do
+      let target ← evm_ref.dest_index d
+      match target with
+      | .None => ok (Status.Invalid, {m1 with status := Status.Invalid})
+      | .Some p => do
+        let code ← alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref m1.code
+        let valid ← evm_ref.is_jumpdest code p
+        if valid then ok (m1.status, {m1 with pc := p})
+        else ok (Status.Invalid, {m1 with status := Status.Invalid})
+    | .Err _ => ok (Status.Underflow, {m1 with status := Status.Underflow})) = _
+  simp [hpop, alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref, alloc.vec.Vec.as_slice,
+    rust_primitives.sequence.seq_to_slice]
+  have htotal := target_decode dest
+  split at htotal <;> rename_i hhigh
+  · rw [htotal]
+    simp [bind_ok]
+  · rw [htotal]
+    simp [bind_ok]
+    rfl
+
+/-- JUMP's accepted target yields a concrete running step. -/
+theorem reference_jump_valid (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes) (target : Usize)
+    (hs : m.stack.val = pre ++ [dest])
+    (hd : evm_ref.dest_index dest = ok (.Some target))
+    (ht : evm_ref.is_jumpdest m.code target = ok true) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
+      evm_ref.step m = ok (.Running, {m with stack := stk, pc := target}) := by
+  obtain ⟨stk, hstk, hstep⟩ := reference_jump m hrun hpc hop pre dest hs
+  refine ⟨stk, hstk, hstep.trans ?_⟩
+  rw [hd]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  simp [CoreModels.alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref,
+    CoreModels.alloc.vec.Vec.as_slice, CoreModels.rust_primitives.sequence.seq_to_slice]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  simp [ht]
+
+/-- JUMP's invalid target yields a concrete invalid step. -/
+theorem reference_jump_invalid_target (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes) (target : Usize)
+    (hs : m.stack.val = pre ++ [dest])
+    (hd : evm_ref.dest_index dest = ok (.Some target))
+    (ht : evm_ref.is_jumpdest m.code target = ok false) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
+      evm_ref.step m = ok (.Invalid, {m with stack := stk, status := .Invalid}) := by
+  obtain ⟨stk, hstk, hstep⟩ := reference_jump m hrun hpc hop pre dest hs
+  refine ⟨stk, hstk, hstep.trans ?_⟩
+  rw [hd]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  simp [CoreModels.alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref,
+    CoreModels.alloc.vec.Vec.as_slice, CoreModels.rust_primitives.sequence.seq_to_slice]
+  refine (Aeneas.Std.bind_ok _ _).trans ?_
+  simp [ht]
+
+/-- An oversized JUMP destination is rejected without a jump-table lookup. -/
+theorem reference_jump_oversized (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (pre : List AddReference.WordBytes) (dest : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [dest])
+    (hd : evm_ref.dest_index dest = ok .None) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
+      evm_ref.step m = ok (.Invalid, {m with stack := stk, status := .Invalid}) := by
+  obtain ⟨stk, hstk, hstep⟩ := reference_jump m hrun hpc hop pre dest hs
+  refine ⟨stk, hstk, hstep.trans ?_⟩
+  simp [hd]
+
+/-- With no destination, JUMP underflows before decoding or checking targets. -/
+theorem reference_jump_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
+    (hs : m.stack.val = []) :
+    evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  have hp : evm_ref.pop m = ok (.Err .Underflow, m) := by
+    simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
+      core.option.Option.ok_or]
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+    rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+    code_index _ _ hpc, hop, hp]
+  rfl
+
 private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
     evm_ref.pop m = ok (.Err .Underflow, m) := by
   simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
