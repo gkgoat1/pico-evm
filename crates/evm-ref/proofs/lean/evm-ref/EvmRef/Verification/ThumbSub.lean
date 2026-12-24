@@ -307,4 +307,46 @@ public theorem subDigits_correct (zs : List (BitVec 8 × BitVec 8)) (c : Nat) (h
     rw [Nat.mul_comm (256 ^ zs.length) 256] at *
     nlinarith [hd, hf]
 
+open Aeneas CoreModels
+open Aeneas.Std hiding namespace core alloc
+open PicoEvm.AddReference (ReverseRange next)
+
+/-- Generic borrow-out step of the extracted body. Separating the RustM
+reduction from the byte arithmetic keeps the loop induction independent of the
+iterator and array implementation details. -/
+public theorem body_borrow (a b : WordBytes) (iter iter1 : ReverseRange)
+    (out out1 : WordBytes) (bw : I16) (i : Usize) (ai bi : U8) (i5 diff i6 : I16)
+    (d : U8) (hnext : next iter = ok (.Some i, iter1))
+    (ha : a.index_usize i = ok ai) (hb : b.index_usize i = ok bi)
+    (h5 : UScalar.hcast .I16 ai - UScalar.hcast .I16 bi = ok i5)
+    (hd : i5 - bw = ok diff) (h6 : diff + 256#i16 = ok i6)
+    (h7 : lift (IScalar.hcast .U8 i6) = ok d)
+    (hu : out.update i d = ok out1) (hneg : diff < 0#i16) :
+    evm_ref.wrapping_sub_loop.body a b iter out bw =
+      ok (ControlFlow.cont (iter1, out1, 1#i16)) := by
+  have hl1 : lift (UScalar.hcast .I16 ai) = ok (UScalar.hcast .I16 ai) := rfl
+  have hl2 : lift (UScalar.hcast .I16 bi) = ok (UScalar.hcast .I16 bi) := rfl
+  have hneg' : diff.val < 0 := (IScalar.lt_equiv diff 0#i16).mp hneg
+  simp [evm_ref.wrapping_sub_loop.body, hnext, ha, hb]
+  simp only [hl1, hl2, bind_ok, h5, hd, h6, h7, hu]
+  rw [ite_eq_left hneg']
+
+/-- Generic fall-through step of the extracted body. -/
+public theorem body_noBorrow (a b : WordBytes) (iter iter1 : ReverseRange)
+    (out out1 : WordBytes) (bw : I16) (i : Usize) (ai bi : U8) (i5 diff : I16)
+    (d : U8) (hnext : next iter = ok (.Some i, iter1))
+    (ha : a.index_usize i = ok ai) (hb : b.index_usize i = ok bi)
+    (h5 : UScalar.hcast .I16 ai - UScalar.hcast .I16 bi = ok i5)
+    (hd : i5 - bw = ok diff)
+    (h7 : lift (IScalar.hcast .U8 diff) = ok d)
+    (hu : out.update i d = ok out1) (hnn : ¬ diff < 0#i16) :
+    evm_ref.wrapping_sub_loop.body a b iter out bw =
+      ok (ControlFlow.cont (iter1, out1, 0#i16)) := by
+  have hl1 : lift (UScalar.hcast .I16 ai) = ok (UScalar.hcast .I16 ai) := rfl
+  have hl2 : lift (UScalar.hcast .I16 bi) = ok (UScalar.hcast .I16 bi) := rfl
+  have hnn' : ¬ diff.val < 0 := fun h => hnn ((IScalar.lt_equiv diff 0#i16).mpr h)
+  simp [evm_ref.wrapping_sub_loop.body, hnext, ha, hb]
+  simp only [hl1, hl2, bind_ok, h5, hd, h7, hu]
+  rw [ite_eq_right hnn']
+
 end PicoEvm.ThumbSub
