@@ -133,6 +133,10 @@ loop preserves the unprocessed suffix and produces byte-wise XOR. Its word theor
 and the same gas boundary. `CheckedBlock.prepend_sub` and `CheckedBlock.prepend_xor` include both
 operations in composed traces. These are extracted-Rust/EVM results; their Thumb helper and handler
 composition remain open.
+SLOAD is now an explicit host-callback boundary rather than an unproved opcode: the extracted
+reference returns `Pending` with the machine unchanged, while `EvmSpec.step` pops the key, charges
+its fork/cold-dependent cost, marks the slot warm, and pushes the storage value. The theorem records
+that divergence; it does not claim storage equivalence.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

@@ -9,6 +9,7 @@ This bridge covers selected single-frame opcodes; it does not identify
 capped firmware execution with Ethereum transaction semantics. -/
 
 open Aeneas.Std RustM
+open PicoEvm.StopRefinement
 
 namespace PicoEvm.Guillotine
 
@@ -138,6 +139,40 @@ theorem push1_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : 
     rfl
   · simpa only using ThumbPush.full_stack m.code.val (m.pc.val + 1) cap (m.stack.val.map (·.val))
       hi (by simpa only [List.length_map] using hcap)
+
+/-- SLOAD is the host-callback boundary. The reference returns `Pending`
+unchanged, while the model pops the key, marks its slot warm, and pushes the
+storage value. This theorem records that divergence rather than claiming that
+the extracted machine implements storage. -/
+theorem sload_pending_boundary (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 84#u8)
+    (pre : List AddReference.WordBytes) (key : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [key])
+    (cost : Nat) (hcost : cost = EvmSpec.sloadGas s.fork (!s.warm.contains (decodeWord key).toNat))
+    (hgas : cost ≤ s.gas) (hspace : pre.length < EvmSpec.stackLimit) :
+    let s' := { s with
+      pc := s.pc + 1
+      gas := s.gas - cost
+      warm := s.warm.insert (decodeWord key).toNat
+      stack := (pre.map decodeWord).toArray.push (s.storage.getD (decodeWord key).toNat 0) }
+    EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Pending, { m with status := .Pending }) := by
+  have hst : s.stack = (pre.map decodeWord).toArray.push (decodeWord key) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 84 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ (pre.map decodeWord).toArray.size ≥ EvmSpec.stackLimit := by
+    simpa using Nat.not_le.mpr hspace
+  refine ⟨?_, PicoEvm.StopRefinement.reference_sload_pending m hrun hpc hop⟩
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, hst, EvmSpec.State.pop,
+    EvmSpec.State.charge, EvmSpec.State.push, EvmSpec.State.next, hcost,
+    pure, Except.pure, Bind.bind, Except.bind]
+  rw [if_neg (show ¬ s.gas < EvmSpec.sloadGas s.fork (!s.warm.contains (decodeWord key).toNat) from by
+    rw [← hcost]; exact Nat.not_lt.mpr hgas)]
+  simp only [Bind.bind, Except.bind]
+  rw [if_neg hcap]
+  simp
 
 /-- Successful ADD replaces two operands by their modular sum, preserves
 all lower stack entries, and advances the bytecode PC by one. -/

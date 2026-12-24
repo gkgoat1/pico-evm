@@ -528,6 +528,16 @@ theorem reference_xor_underflow (m : Machine) (hrun : m.status = .Running)
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
   two_pop_underflow m hrun hpc (.inr hop) hs
 
+/-- SLOAD is the host-callback boundary: the extracted reference does not model
+storage, so it returns `Pending` with the machine otherwise unchanged. -/
+theorem reference_sload_pending (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 84#u8) :
+    evm_ref.step m = ok (.Pending, { m with status := .Pending }) := by
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  rfl
+
 /-- An explicit INVALID byte changes only the reference run status. -/
 theorem reference_invalid (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 254#u8) :

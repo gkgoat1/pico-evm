@@ -107,6 +107,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.reference_xor_exact PicoEvm.StopRefinement.reference_xor_underflow \
     PicoEvm.Guillotine.xor_agreement PicoEvm.Guillotine.xor_underflow_agreement \
     PicoEvm.Guillotine.xor_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_xor \
+    PicoEvm.StopRefinement.reference_sload_pending PicoEvm.Guillotine.sload_pending_boundary \
     PicoEvm.Guillotine.push1_overflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
