@@ -19,6 +19,7 @@ import EvmRef.Verification.ThumbBinop
 import EvmRef.Verification.ThumbBinopTail
 import EvmRef.Verification.ThumbAddHandler
 import EvmRef.Verification.ThumbSub
+import EvmRef.Verification.XorReference
 import EvmRef.Verification.ThumbMulHandler
 import EvmRef.Verification.ThumbAddExit
 import EvmRef.Verification.ThumbAddSuccess

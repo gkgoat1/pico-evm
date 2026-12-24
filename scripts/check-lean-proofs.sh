@@ -82,6 +82,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbSub.body_digit \
     PicoEvm.ThumbSub.subDigits_word PicoEvm.ThumbSub.subloop \
     PicoEvm.ThumbSub.wrapping_sub_agrees PicoEvm.ThumbSub.wrapping_sub_word \
+    PicoEvm.XorReference.next32 PicoEvm.XorReference.next_lt PicoEvm.XorReference.next_val \
+    PicoEvm.XorReference.body PicoEvm.XorReference.xor_loop \
+    PicoEvm.XorReference.xor_word_agrees PicoEvm.XorReference.xor_word_word \
     PicoEvm.ThumbMulHandler.success_to_continuation \
     PicoEvm.ThumbMemory.load_storeWord_outside PicoEvm.ThumbMemory.load_store_same \
     PicoEvm.ThumbMulExit.fromFrame_resume PicoEvm.ThumbMulExit.haltFromFrame_returns \
