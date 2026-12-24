@@ -309,7 +309,7 @@ public theorem subDigits_correct (zs : List (BitVec 8 × BitVec 8)) (c : Nat) (h
 
 open Aeneas CoreModels
 open Aeneas.Std hiding namespace core alloc
-open PicoEvm.AddReference (ReverseRange next)
+open PicoEvm.AddReference (ReverseRange next reverseTo next_sub next_val)
 
 /-- Generic borrow-out step of the extracted body. Separating the RustM
 reduction from the byte arithmetic keeps the loop induction independent of the
@@ -348,5 +348,117 @@ public theorem body_noBorrow (a b : WordBytes) (iter iter1 : ReverseRange)
   simp [evm_ref.wrapping_sub_loop.body, hnext, ha, hb]
   simp only [hl1, hl2, bind_ok, h5, hd, h7, hu]
   rw [ite_eq_right hnn']
+
+/-- A concrete extracted body step agrees with the arithmetic `digit` on the
+two bytes it reads. The index/read equations are premises so the loop induction
+can choose its own array-index representation. -/
+public theorem body_digit (a b : WordBytes) (n : Usize) (hn0 : n.val ≠ 0) (hn : n.val ≤ 32)
+    (out : WordBytes) (bw : I16) (hb0 : 0 ≤ bw.val) (hb1 : bw.val ≤ 1)
+    (ai bi : U8) (ha : a.index_usize (n.wrapping_sub 1#usize) = ok ai)
+    (hb : b.index_usize (n.wrapping_sub 1#usize) = ok bi) :
+    ∃ (d : U8) (c : I16), evm_ref.wrapping_sub_loop.body a b (reverseTo n) out bw =
+      ok (ControlFlow.cont (reverseTo (n.wrapping_sub 1#usize),
+        out.set (n.wrapping_sub 1#usize) d, c)) ∧
+      c.val = (digit ai.bv bi.bv bw.val.toNat).2 ∧
+      d.bv = (digit ai.bv bi.bv bw.val.toNat).1 := by
+  let i := n.wrapping_sub 1#usize
+  have hi : i.val = n.val - 1 := next_val n (by omega)
+  have hidx : i.val < 32 := by omega
+  have ho : i.val < out.val.length := by rwa [out.property]
+  have hnext : next (reverseTo n) = ok (.Some i, reverseTo i) := next_sub n (by omega)
+  obtain ⟨i5, hi5, hi5v⟩ := i16_sub_val (UScalar.hcast .I16 ai) (UScalar.hcast .I16 bi)
+    (hcast_pair_inbounds ai bi)
+  obtain ⟨diff, hdiff, hdiffv⟩ := i16_sub_val i5 bw (by
+    rw [hi5v, u8_hcast_i16_val, u8_hcast_i16_val]
+    simp only [IScalar.inBounds]
+    have hpow : (2 : Int) ^ (IScalarTy.I16.numBits - 1) = 32768 := by decide
+    rw [hpow]
+    have ha8 : (ai.val : Int) < 256 := by exact_mod_cast ai.bv.isLt
+    have hb8 : (bi.val : Int) < 256 := by exact_mod_cast bi.bv.isLt
+    omega)
+  have hbw_nat : ((bw.val.toNat : Nat) : Int) = bw.val := by omega
+  have hdiff' : diff.val = (ai.val : Int) - (bi.val : Int) - bw.val := by
+    rw [hdiffv, hi5v, u8_hcast_i16_val, u8_hcast_i16_val]
+  have hdiff_nat : diff.val = (ai.val : Int) - (bi.val : Int) - (bw.val.toNat : Int) := by omega
+  by_cases hneg : diff.val < 0
+  · obtain ⟨d, c, hcv, hdv⟩ := limb_borrow ai bi bw hb0 hb1 diff hdiff' hneg
+    refine ⟨d, c, ?_, hcv, hdv⟩
+    have hv256 : (256#i16).val = 256 := by decide
+    obtain ⟨i6, hi6, hi6v⟩ := i16_add_val diff 256#i16 (by
+      rw [hv256, hdiff']
+      simp only [IScalar.inBounds]
+      have hpow : (2 : Int) ^ (IScalarTy.I16.numBits - 1) = 32768 := by decide
+      rw [hpow]
+      have ha8 : (ai.val : Int) < 256 := by exact_mod_cast ai.bv.isLt
+      have hb8 : (bi.val : Int) < 256 := by exact_mod_cast bi.bv.isLt
+      omega)
+    have hi6sum : i6.val = diff.val + 256 := by rw [hi6v, hv256]
+    have ha8 : (ai.val : Int) < 256 := by exact_mod_cast ai.bv.isLt
+    have hb8 : (bi.val : Int) < 256 := by exact_mod_cast bi.bv.isLt
+    have hi60 : 0 ≤ i6.val := by omega
+    have hi61 : i6.val < 256 := by omega
+    have hd_eq : d = IScalar.hcast .U8 i6 := by
+      apply UScalar.eq_of_val_eq
+      change d.bv.toNat = (IScalar.hcast .U8 i6).bv.toNat
+      rw [hdv, u8_narrow_eq i6 hi60 hi61]
+      change (digit ai.bv bi.bv bw.val.toNat).1.toNat = (BitVec.ofNat 8 (i6.val.toNat % 256)).toNat
+      rw [(digit_at ai bi bw.val.toNat).1, BitVec.toNat_ofNat]
+      have hlt : (ai.val : Nat) < bi.val + bw.val.toNat := by
+        have : (ai.val : Int) < (bi.val : Int) + bw.val := by omega
+        omega
+      have hpm := preMask_eq_int ai bi bw.val.toNat (by omega) diff.val hdiff_nat hneg
+      rw [hi6sum]
+      omega
+    subst d
+    have hcv0 : c = 1#i16 := by
+      apply IScalar.eq_of_val_eq
+      rw [hcv, (digit_at ai bi bw.val.toNat).2]
+      have hlt : (ai.val : Nat) < bi.val + bw.val.toNat := by
+        have : (ai.val : Int) < (bi.val : Int) + bw.val := by omega
+        omega
+      rw [ite_eq_left hlt]
+      decide
+    subst c
+    have hu : out.update i (IScalar.hcast .U8 i6) = ok (out.set i (IScalar.hcast .U8 i6)) := by
+      simp [Aeneas.Std.Array.update, Aeneas.Std.Array.set, List.getElem?_eq_getElem ho]
+    exact body_borrow a b (reverseTo n) (reverseTo i) out (out.set i (IScalar.hcast .U8 i6))
+      bw i ai bi i5 diff i6 (IScalar.hcast .U8 i6) hnext ha hb hi5 hdiff hi6 rfl hu
+      ((IScalar.lt_equiv diff 0#i16).mpr hneg)
+  · obtain ⟨d, c, hcv, hdv⟩ := limb_noBorrow ai bi bw hb0 hb1 diff hdiff' hneg
+    have ha8 : (ai.val : Int) < 256 := by exact_mod_cast ai.bv.isLt
+    have hb8 : (bi.val : Int) < 256 := by exact_mod_cast bi.bv.isLt
+    have hdiff0 : 0 ≤ diff.val := by omega
+    have hdiff256 : diff.val < 256 := by omega
+    refine ⟨d, c, ?_, hcv, hdv⟩
+    have hd_eq : d = IScalar.hcast .U8 diff := by
+      apply UScalar.eq_of_val_eq
+      change d.bv.toNat = (IScalar.hcast .U8 diff).bv.toNat
+      rw [hdv, u8_narrow_eq diff hdiff0 hdiff256]
+      change (digit ai.bv bi.bv bw.val.toNat).1.toNat = (BitVec.ofNat 8 (diff.val.toNat % 256)).toNat
+      rw [(digit_at ai bi bw.val.toNat).1, BitVec.toNat_ofNat]
+      have hnb : ¬ (ai.val < bi.val + bw.val.toNat) := by
+        intro hc
+        have : (ai.val : Int) < (bi.val : Int) + bw.val := by omega
+        omega
+      have ha8 : (ai.val : Int) < 256 := by exact_mod_cast ai.bv.isLt
+      have hb8 : (bi.val : Int) < 256 := by exact_mod_cast bi.bv.isLt
+      have hpm := noBorrow_eq_int ai bi bw.val.toNat (by omega) diff.val hdiff_nat hneg
+      omega
+    subst d
+    have hcv0 : c = 0#i16 := by
+      apply IScalar.eq_of_val_eq
+      rw [hcv, (digit_at ai bi bw.val.toNat).2]
+      have hnb : ¬ (ai.val < bi.val + bw.val.toNat) := by
+        intro hc
+        have : (ai.val : Int) < (bi.val : Int) + bw.val := by omega
+        omega
+      rw [ite_eq_right hnb]
+      decide
+    subst c
+    have hu : out.update i (IScalar.hcast .U8 diff) = ok (out.set i (IScalar.hcast .U8 diff)) := by
+      simp [Aeneas.Std.Array.update, Aeneas.Std.Array.set, List.getElem?_eq_getElem ho]
+    exact body_noBorrow a b (reverseTo n) (reverseTo i) out (out.set i (IScalar.hcast .U8 diff))
+      bw i ai bi i5 diff (IScalar.hcast .U8 diff) hnext ha hb hi5 hdiff rfl hu
+      (fun h => hneg ((IScalar.lt_equiv diff 0#i16).mp h))
 
 end PicoEvm.ThumbSub
