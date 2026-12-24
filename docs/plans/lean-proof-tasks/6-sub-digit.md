@@ -71,67 +71,44 @@ constant: the check fails (exit 1) and passes again when restored.
 - `check_block` takes the source file as its fourth argument, defaulting to
   `evm.S`; the SUB anchor is in `arith.S` and needed that argument explicitly.
 
-## Not proven
+## Extraction and model bridges (completed)
 
-- Agreement with the extracted Rust `wrapping_sub` loop body
-  (`evm_ref.wrapping_sub_loop.body`). The arithmetic foundation is now complete
-  and gated: `u8_hcast_i16_val` (byte widening), `i16_to_u8_val` (narrowing),
-  `i16_sub_val` (signed subtraction in bounds), `hcast_pair_inbounds` (two bytes
-  always subtract in `I16`), and `digit_at` (`digit` stated directly over the
-  extracted `U8` operands).
+The previously open extraction obligations are now proved and axiom-gated:
 
-  What remains is the step lemma: given an in-bounds `diff`, the extracted branch
-  (`diff < 0` → add 256 and borrow 1; else borrow 0) produces exactly `digit`'s
-  byte and borrow. `IScalar.lt_equiv` (`x < y ↔ x.val < y.val`) is the bridge for
-  the branch test. After that: the loop induction over `n`, then the `EvmSpec`
-  SUB bridge and the `evm_binop` composition.
+| Theorem | Content |
+| --- | --- |
+| `body_borrow`, `body_noBorrow` | generic RustM reduction of either extracted body branch |
+| `body_digit` | a concrete body step produces exactly `digit` on the bytes read |
+| `subloop` | induction over the reverse iterator: visited output bytes equal `subDigits` |
+| `subDigits_word` | 32 output bytes represent modular 256-bit subtraction |
+| `wrapping_sub_agrees` | complete extracted operation agrees with the arithmetic loop |
+| `wrapping_sub_word` | `decode result = decode a - decode b` for `wrapping_sub a b` |
+| `reference_sub_exact` | `evm_ref.step` replaces `[second, top]` by `top - second` and advances the PC |
+| `reference_sub_underflow` | short extracted stack produces `Underflow` |
+| `sub_agreement` | successful `evm_ref.step` agrees with `EvmSpec.step`, including gas and PC |
+| `sub_underflow_agreement` | both interpreters reject a short stack |
+| `sub_out_of_gas` | with two operands and gas below 3, only the model rejects; the reference executes |
 
-  Both branches of that lemma are now proved as `limb_borrow` and
-  `limb_noBorrow` (each returns `∃ d c, c.val = digit.2 ∧ d.bv = digit.1` from a
-  `diff` with `diff.val = a - b - bw`). Together with `i16_sub_val`,
-  `hcast_pair_inbounds`, `i16_add_val`, `u8_narrow_eq` and `digit_at`, the
-  extracted limb's arithmetic is fully characterised.
+The reference calls `wrapping_sub top second`: SUB is noncommutative, and both
+the Rust reference and EVM model use the first popped operand as the minuend.
+This is intentional and already covered by the Rust `sub_uses_top_as_minuend`
+test, not an implementation divergence.
 
-  **Remaining blocker — assembling these into the body step.** Confirmed findings,
-  so the next attempt does not repeat them:
+The useful RustM proof recipe was to use full `simp` for the outer iterator
+`let` and reads, then `simp only` for the cast/arithmetic/update equations.
+The branch condition reduces to `diff.val < 0`, which is discharged by
+`ite_eq_left`/`ite_eq_right` after applying `IScalar.lt_equiv`.
 
-  - `hnext := next_sub n (by omega)` must be unfolded with
-    `unfold PicoEvm.AddReference.next at hnext` before it rewrites anything. The
-    body spells the iterator step with full namespace paths, so the plain `next`
-    abbreviation does not match it syntactically. After unfolding, `hnext` *does*
-    rewrite (confirmed).
-  - `set ai := a.val[i.val]'ha` (not `let`) is required; `let` makes the proof
-    term ill-typed later. With `set`, `hi5`/`hdiff` from `i16_sub_val` go through.
-  - Index bounds must be *named* hypotheses (`haLen : a.val.length = 32 :=
-    a.property` then `have ha : … := by omega`). `have h := a.property; omega`
-    inside a term fails.
-  - `hcast_pair_inbounds` and `digit_at` compose cleanly once the above hold.
-  - `chain_eq` (the inner six-step chain) is proved and axiom-gated.
+`MulReference.repeat_zero` is now public and supplies the extracted zero-array
+initializer. Shared array/iterator/decode helpers in `AddReference` are public
+for the SUB induction rather than duplicated.
 
-  The step does **not** reduce after `rw [body]` + `simp only [hnext, Bind.bind,
-  Option.bind]`: the residual `match` on the joined option stays opaque, and
-  `dsimp only` reports "made no progress". `AddReference` never hits this because
-  its body delegates to the helper `evm_ref.add_digit`, so one hypothesis (`hd`)
-  discharges the entire inner computation. SUB's body is **inline**, so the
-  equivalent needs the whole `i1 … i7` chain reduced in place.
+## Still outside this task
 
-  Next thing to try: state the inner chain as its own lemma over the five
-  extracted steps (`index_usize a`, `hcast`, `index_usize b`, `hcast`, `sub`,
-  `sub`), prove `… = ok diff` once, then `rw` that single equation into the body
-  — giving SUB the same single-hypothesis shape ADD gets from its helper.
-
-  **Update:** `chain_eq` is now proved, but the `simp only [chain_eq ...]` still
-  fails with "made no progress" because the goal's `iter1` is
-  `reverseTo (n.wrapping_sub 1#usize)` and the chain lemma's `i` is a free
-  variable that `simp` cannot unify with that compound term. The fix is to
-  instantiate the lemma explicitly with `i := n.wrapping_sub 1#usize` (or to use
-  `rw [chain_eq ...]` with the full argument list), not to rely on `simp`'s
-  higher-order unification. The subsequent `rw [ite_eq_left hneg]` and
-  `simp only [bind_ok]` then need the goal to be in the exact branch form.
-
-- The `(i+1).wrapping_sub 1 = i` iterator identity is **not** needed and should
-  not be attempted: `AddReference.loop_correct` parameterizes on `n` and uses the
-  already-proven `next_val`, which is the shape to copy.
+- Thumb `evm_u256_sub` body ↔ extracted `wrapping_sub_loop` equivalence.
+- `evm_binop` SUB handler composition with that Thumb memory/ABI proof.
+- These are firmware handler tasks, not remaining extracted-Rust or EVM-model
+  gaps.
 
 ## Verification
 

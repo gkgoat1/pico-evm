@@ -98,6 +98,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.add_agreement PicoEvm.Guillotine.add_underflow_agreement \
     PicoEvm.StopRefinement.reference_mul_exact PicoEvm.StopRefinement.reference_mul_underflow \
     PicoEvm.Guillotine.mul_agreement PicoEvm.Guillotine.mul_underflow_agreement PicoEvm.Guillotine.mul_out_of_gas \
+    PicoEvm.StopRefinement.reference_sub_exact PicoEvm.StopRefinement.reference_sub_underflow \
+    PicoEvm.Guillotine.sub_agreement PicoEvm.Guillotine.sub_underflow_agreement \
+    PicoEvm.Guillotine.sub_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_sub \
     PicoEvm.Guillotine.push1_overflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \
     PicoEvm.Guillotine.CheckedBlock.runs PicoEvm.Guillotine.CheckedBlock.prepend_push1 \
