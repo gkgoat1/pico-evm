@@ -106,6 +106,7 @@ constant: the check fails (exit 1) and passes again when restored.
     a.property` then `have ha : … := by omega`). `have h := a.property; omega`
     inside a term fails.
   - `hcast_pair_inbounds` and `digit_at` compose cleanly once the above hold.
+  - `chain_eq` (the inner six-step chain) is proved and axiom-gated.
 
   The step does **not** reduce after `rw [body]` + `simp only [hnext, Bind.bind,
   Option.bind]`: the residual `match` on the joined option stays opaque, and
@@ -118,6 +119,15 @@ constant: the check fails (exit 1) and passes again when restored.
   extracted steps (`index_usize a`, `hcast`, `index_usize b`, `hcast`, `sub`,
   `sub`), prove `… = ok diff` once, then `rw` that single equation into the body
   — giving SUB the same single-hypothesis shape ADD gets from its helper.
+
+  **Update:** `chain_eq` is now proved, but the `simp only [chain_eq ...]` still
+  fails with "made no progress" because the goal's `iter1` is
+  `reverseTo (n.wrapping_sub 1#usize)` and the chain lemma's `i` is a free
+  variable that `simp` cannot unify with that compound term. The fix is to
+  instantiate the lemma explicitly with `i := n.wrapping_sub 1#usize` (or to use
+  `rw [chain_eq ...]` with the full argument list), not to rely on `simp`'s
+  higher-order unification. The subsequent `rw [ite_eq_left hneg]` and
+  `simp only [bind_ok]` then need the goal to be in the exact branch form.
 
 - The `(i+1).wrapping_sub 1 = i` iterator identity is **not** needed and should
   not be attempted: `AddReference.loop_correct` parameterizes on `n` and uses the
