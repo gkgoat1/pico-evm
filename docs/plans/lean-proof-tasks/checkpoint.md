@@ -9,10 +9,10 @@ Window: 2026-12-13 to 2026-12-17. Baseline: the first proof checkpoint at `0a7a1
 | Phase | Checked result | Evidence |
 | --- | --- | --- |
 | 0–2: Toolchains and extraction | Rust 1.100.1 and both Lean packages build | `rust-toolchain.toml`, `hax.toml` |
-| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, MUL, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
+| 3: EVM model | STOP, INVALID, EOF, JUMPDEST, ADD, MUL, SUB, XOR, PUSH1, and JUMPI, including underflow | `Guillotine.lean` |
 | 4: RV32 model | Sail I/M export, signed comparison, XOR decode, and XOR register refinement | `SailCompare.lean`, `SailXor.lean` |
 | 5–6: Thumb and handlers | Byte STOP and EOF returns; JUMPDEST dispatch; PUSH1 effects; ADD stack body | `StopRefinement.lean`, `ThumbDispatch.lean`, `ThumbAddMemory.lean` |
-| 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, MUL, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
+| 7: Loop composition | Both bytecode runners follow checked PUSH1, ADD, MUL, SUB, XOR, JUMPDEST, and JUMPI paths through STOP | `Guillotine.CheckedBlock.runs` |
 | 8a: Ideal MPC | Extracted RV32 XOR step; public schedules reconstruct and simulate authorized output openings | `Rv32Xor.lean`, `IdealDealer.lean`, `ScheduledCircuit.lean` |
 
 ## 2. What it means
@@ -124,6 +124,15 @@ the extracted step on the live stack and resumes at the tagged continuation thro
 final memory. The exit premises are stated over the body's outcome because that memory is what the
 tail reads. The underflow side is not composed: `haltFromFrame_short` is already end-to-end.
 Instruction-level composition of the full handler remains open.
+The extracted SUB loop agrees with the arithmetic digit model and decodes to modular 256-bit
+subtraction. The reference and EVM model both use the first popped word as the minuend, so a stack
+`[second, top]` produces `top - second`. Successful SUB agrees with the model at gas at least three;
+with less gas only the model rejects, and a short stack underflows in both. The extracted forward XOR
+loop preserves the unprocessed suffix and produces byte-wise XOR. Its word theorem proves
+`decode result = decode a ^^^ decode b`, and the reference/model step agrees on success, underflow,
+and the same gas boundary. `CheckedBlock.prepend_sub` and `CheckedBlock.prepend_xor` include both
+operations in composed traces. These are extracted-Rust/EVM results; their Thumb helper and handler
+composition remain open.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

@@ -172,6 +172,40 @@ theorem add_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     · change (base.push _).toList = stk.val.map decodeWord
       simp [base, hstk, hw']
 
+/-- Successful XOR replaces two operands by their bitwise XOR, preserves
+all lower stack entries, and advances the bytecode PC by one. -/
+theorem xor_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 24#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (decodeWord second ^^^ decodeWord top) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  obtain ⟨p, stk, w, hp, hstk, hw, _, hstep⟩ :=
+    StopRefinement.reference_xor_exact m hrun hpc hop pre second top hs
+  have hw' : decodeWord w = decodeWord second ^^^ decodeWord top := hw
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = (base.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 24 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.xor, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind, BitVec.xor_comm (decodeWord top)]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw']
+
 /-- Successful SUB replaces the top two operands by `top - second`, preserves
 all lower stack entries, and advances the bytecode PC by one. -/
 theorem sub_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -282,24 +316,47 @@ theorem sub_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch
     EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
   rfl
 
+/-- Gas is outside `FrameMatch`: with two operands but too little model gas,
+only the model rejects XOR. The extracted reference still executes the opcode. -/
+theorem xor_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 24#u8) (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  obtain ⟨p, stk, _, _, _, _, _, hstep⟩ :=
+    StopRefinement.reference_xor_exact m hrun hpc hop pre second top hs
+  have hst : s.stack = ((pre.map decodeWord).toArray.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 24 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{ code := m.code, pc := p, stack := stk, status := m.status }, hstep⟩⟩
+  have hlt : s.gas < 3 := by simpa [EvmSpec.Gas.veryLow] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+    EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
+    EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
-    (hop : ((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
-      m.code.val[m.pc.val] = 2#u8) ∨ m.code.val[m.pc.val] = 3#u8)
+    (hop : (((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
+      m.code.val[m.pc.val] = 2#u8) ∨ m.code.val[m.pc.val] = 3#u8) ∨ m.code.val[m.pc.val] = 24#u8)
     (hs : m.stack.val.length < 2) :
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
-  have href := hop.elim (fun ho => ho.elim
+  have href := hop.elim (fun ho => ho.elim (fun ho => ho.elim
       (fun ho => StopRefinement.reference_two_pop_underflow m hrun hpc ho hs)
       (fun ho => StopRefinement.reference_mul_underflow m hrun hpc ho hs))
-    (fun ho => StopRefinement.reference_sub_underflow m hrun hpc ho hs)
+      (fun ho => StopRefinement.reference_sub_underflow m hrun hpc ho hs))
+    (fun ho => StopRefinement.reference_xor_underflow m hrun hpc ho hs)
   obtain ⟨stk, hstk, hstep⟩ := href
   refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
-  have hbyte : ((s.code.getD s.pc 0 = 1 ∨ s.code.getD s.pc 0 = 87) ∨ s.code.getD s.pc 0 = 2) ∨
-      s.code.getD s.pc 0 = 3 := by
-    rcases hop with ((hop | hop) | hop) | hop
-    · exact Or.inl (Or.inl (Or.inl (by rw [fetched_opcode m s h hpc, hop]; rfl)))
+  have hbyte : (((s.code.getD s.pc 0 = 1 ∨ s.code.getD s.pc 0 = 87) ∨ s.code.getD s.pc 0 = 2) ∨
+      s.code.getD s.pc 0 = 3) ∨ s.code.getD s.pc 0 = 24 := by
+    rcases hop with (((hop | hop) | hop) | hop) | hop
+    · exact Or.inl (Or.inl (Or.inl (Or.inl (by rw [fetched_opcode m s h hpc, hop]; rfl))))
+    · exact Or.inl (Or.inl (Or.inl (Or.inr (by rw [fetched_opcode m s h hpc, hop]; rfl))))
     · exact Or.inl (Or.inl (Or.inr (by rw [fetched_opcode m s h hpc, hop]; rfl)))
     · exact Or.inl (Or.inr (by rw [fetched_opcode m s h hpc, hop]; rfl))
     · exact Or.inr (by rw [fetched_opcode m s h hpc, hop]; rfl)
@@ -308,7 +365,7 @@ private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h :
     have hst : s.stack = #[] := by
       apply _root_.Array.toList_inj.mp
       simp [h.2.2, he]
-    rcases hbyte with ((hbyte | hbyte) | hbyte) | hbyte <;>
+    rcases hbyte with (((hbyte | hbyte) | hbyte) | hbyte) | hbyte <;>
       (simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
         Bind.bind, Except.bind]; rfl)
   | cons top rest =>
@@ -317,7 +374,7 @@ private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h :
     have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
       apply _root_.Array.toList_inj.mp
       simp [h.2.2, he, hr]
-    rcases hbyte with ((hbyte | hbyte) | hbyte) | hbyte <;>
+    rcases hbyte with (((hbyte | hbyte) | hbyte) | hbyte) | hbyte <;>
       (simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
         EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]; rfl)
 
@@ -329,7 +386,7 @@ theorem add_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : F
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
-  two_pop_underflow m s h hrun hpc (.inl (.inl (.inl hop))) hs
+  two_pop_underflow m s h hrun hpc (.inl (.inl (.inl (.inl hop)))) hs
 
 /-- MUL reports stack underflow even with no gas. Only the reference
 returns an exceptional machine snapshot, in which a lone operand is consumed. -/
@@ -339,13 +396,23 @@ theorem mul_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : F
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
-  two_pop_underflow m s h hrun hpc (.inl (.inr hop)) hs
+  two_pop_underflow m s h hrun hpc (.inl (.inl (.inr hop))) hs
 
 /-- SUB reports stack underflow even with no gas. The reference consumes a lone
 operand in its exceptional machine snapshot. -/
 theorem sub_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
     (hop : m.code.val[m.pc.val] = 3#u8) (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
+  two_pop_underflow m s h hrun hpc (.inl (.inr hop)) hs
+
+/-- XOR reports stack underflow even with no gas. The reference consumes a lone
+operand in its exceptional machine snapshot. -/
+theorem xor_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 24#u8) (hs : m.stack.val.length < 2) :
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
@@ -359,7 +426,7 @@ theorem jumpi_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h :
     EvmSpec.step s = .error .stackUnderflow ∧
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
-  two_pop_underflow m s h hrun hpc (.inl (.inl (.inr hop))) hs
+  two_pop_underflow m s h hrun hpc (.inl (.inl (.inl (.inr hop)))) hs
 
 private theorem value_zero (bs : List (BitVec 8)) :
     ThumbAdd.value bs = 0 ↔ ∀ b ∈ bs, b = 0 := by
@@ -786,6 +853,22 @@ theorem CheckedBlock.prepend_sub {last finish n} (m : evm_ref.Machine) (s : EvmS
       ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ := sub_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful XOR to a checked suffix. -/
+theorem CheckedBlock.prepend_xor {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 24#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push (decodeWord second ^^^ decodeWord top) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := xor_agreement m s h hrun hpc hop hgas pre second top hs hspace
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend JUMPDEST to a checked suffix. -/
