@@ -129,6 +129,14 @@ pub fn xor_word(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
     out
 }
 
+#[rustfmt::skip]
+const ONES: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+
 fn pop(m: &mut Machine) -> Result<[u8; 32], Status> {
     m.stack.pop().ok_or(Status::Underflow)
 }
@@ -176,6 +184,13 @@ pub fn step(m: &mut Machine) -> Status {
         0x18 => match (pop(m), pop(m)) {
             (Ok(top), Ok(second)) => {
                 push(m, xor_word(second, top));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x19 => match pop(m) {
+            Ok(a) => {
+                push(m, xor_word(a, ONES));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -390,6 +405,19 @@ mod tests {
         assert!(!is_jumpdest(&code, 34));
         assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
         assert!(is_jumpdest(&[0x5b], 0));
+    }
+
+    #[test]
+    fn not_complements_a_word_and_underflows() {
+        let mut m = Machine::new(vec![0x19, 0x00]);
+        m.stack.push(word_u8(0x0f));
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack[0][31], 0xf0);
+        assert!(m.stack[0][..31].iter().all(|b| *b == 0xff));
+        assert_eq!(step(&mut m), Status::Stop);
+
+        let mut m = Machine::new(vec![0x19]);
+        assert_eq!(step(&mut m), Status::Underflow);
     }
 
     #[test]

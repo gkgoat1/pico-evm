@@ -276,6 +276,26 @@ theorem reference_sub_exact (m : Machine) (hrun : m.status = .Running)
   obtain ⟨p, stk, hp, hstk, hstep⟩ := binary_success m hrun hpc _ hbody pre second top w hs hw
   exact ⟨p, stk, w, hp, hstk, hv, hw, hstep⟩
 
+/-- The extracted all-ones constant evaluates to a concrete byte array.
+This is the complement mask used by the NOT opcode. -/
+theorem ones_value : evm_ref.ONES = ok (Aeneas.Std.Array.repeat 32#usize 255#u8) := by
+  unfold evm_ref.ONES
+  exact MulReference.repeat_byte 32#usize 255#u8
+
+/-- The extracted all-ones word decodes to `BitVec.allOnes 256`. -/
+theorem ones_decode :
+    AddReference.decode (Aeneas.Std.Array.repeat 32#usize 255#u8) = BitVec.allOnes 256 := by
+  rw [AddReference.decode_value]
+  simp [AddReference.bytes, Aeneas.Std.Array.repeat, ThumbAdd.value, BitVec.allOnes]
+
+/-- XOR with the all-ones word is bitwise complement. -/
+theorem xor_allOnes (a : BitVec 256) : a ^^^ BitVec.allOnes 256 = ~~~a := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_xor, BitVec.getLsbD_allOnes, BitVec.getLsbD_not]
+  rw [decide_eq_true hi]
+  cases a.getLsbD i <;> rfl
+
 /-- XOR with two operands replaces the stack suffix and advances one byte. -/
 theorem reference_xor_exact (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 24#u8)
@@ -294,6 +314,66 @@ theorem reference_xor_exact (m : Machine) (hrun : m.status = .Running)
   obtain ⟨w, hw, hv⟩ := XorReference.xor_word_word second top
   obtain ⟨p, stk, hp, hstk, hstep⟩ := binary_success m hrun hpc _ hbody pre second top w hs hw
   exact ⟨p, stk, w, hp, hstk, hv, hw, hstep⟩
+
+private def unaryBody (op : AddReference.WordBytes → RustM AddReference.WordBytes)
+    (m : Machine) : RustM (Status × Machine) := do
+  let (r, m₁) ← evm_ref.pop m
+  match r with
+  | .Ok a => do
+    let w ← op a
+    let t ← evm_ref.push m₁ w
+    let p ← t.pc + 1#usize
+    ok (t.status, {t with pc := p})
+  | .Err _ => ok (.Underflow, {m₁ with status := .Underflow})
+
+private theorem unary_success (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : AddReference.WordBytes → RustM AddReference.WordBytes)
+    (hbody : evm_ref.step m = unaryBody op m)
+    (pre : List AddReference.WordBytes) (a w : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) (hw : op a = ok w) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      evm_ref.step m = ok (.Running, {m with pc := p, stack := stk}) := by
+  obtain ⟨st₁, hst₁, hpop⟩ := pop_last m pre a hs
+  have hlim := m.code.property
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hcap : pre.length + 1 ≤ Usize.max := by
+    have hm := m.stack.property
+    simp [hs] at hm
+    omega
+  let stk : alloc.vec.Vec AddReference.WordBytes := Slice.from (pre ++ [w]) (by simpa using hcap)
+  have hpush : evm_ref.push {m with stack := st₁} w = ok {m with stack := stk} := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₁, hcap, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨p, stk, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  simp only [hrun] at hpop hpush
+  rw [hbody]
+  simp [unaryBody, hpop, hw, hpush, hp, hrun]
+
+/-- NOT replaces its operand by its 256-bit bitwise complement. -/
+theorem reference_not_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 25#u8)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w = ~~~AddReference.decode a ∧
+      evm_ref.step m = ok (.Running, {m with pc := p, stack := stk}) := by
+  have hbody : evm_ref.step m = unaryBody
+      (fun a => do let ones ← evm_ref.ONES; evm_ref.xor_word a ones) m := by
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+      Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+      rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+      code_index _ _ hpc, hop, unaryBody]
+    rfl
+  let ones : AddReference.WordBytes := Aeneas.Std.Array.repeat 32#usize 255#u8
+  obtain ⟨w, hw, hv⟩ := XorReference.xor_word_word a ones
+  have hop' : (do let o ← evm_ref.ONES; evm_ref.xor_word a o) = ok w := by
+    rw [ones_value]
+    exact (Aeneas.Std.bind_ok ones _).trans hw
+  obtain ⟨p, stk, hp, hstk, hstep⟩ := unary_success m hrun hpc _ hbody pre a w hs hop'
+  exact ⟨p, stk, w, hp, hstk, hv.trans (by rw [ones_decode, xor_allOnes]), hstep⟩
 
 theorem reference_add (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 1#u8)
@@ -556,6 +636,20 @@ theorem reference_jump_oversized (m : Machine) (hrun : m.status = .Running)
   obtain ⟨stk, hstk, hstep⟩ := reference_jump m hrun hpc hop pre dest hs
   refine ⟨stk, hstk, hstep.trans ?_⟩
   simp [hd]
+
+/-- An empty NOT stack underflows without computing a complement. -/
+theorem reference_not_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 25#u8)
+    (hs : m.stack.val = []) :
+    evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  have hp : evm_ref.pop m = ok (.Err .Underflow, m) := by
+    simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
+      core.option.Option.ok_or]
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+    rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+    code_index _ _ hpc, hop, hp]
+  rfl
 
 /-- With no destination, JUMP underflows before decoding or checking targets. -/
 theorem reference_jump_underflow (m : Machine) (hrun : m.status = .Running)

@@ -92,7 +92,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbMul.productRows_value PicoEvm.ThumbMul.product_length PicoEvm.ThumbMul.product_exact \
     PicoEvm.ThumbMul.value_take PicoEvm.ThumbMul.lowProductBE_length PicoEvm.ThumbMul.lowProductBE_correct \
     PicoEvm.MulReference.digit_correct PicoEvm.MulReference.inner_body \
-    PicoEvm.MulReference.carry_arithmetic PicoEvm.MulReference.carry_body_zero \
+    PicoEvm.MulReference.repeat_byte PicoEvm.MulReference.carry_arithmetic PicoEvm.MulReference.carry_body_zero \
     PicoEvm.MulReference.carry_body PicoEvm.MulReference.carry_loop \
     PicoEvm.MulReference.inner_loop_total PicoEvm.MulReference.inner_loop_value \
     PicoEvm.MulReference.outer_loop_value PicoEvm.MulReference.lowBytes_value \
@@ -107,6 +107,11 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.reference_xor_exact PicoEvm.StopRefinement.reference_xor_underflow \
     PicoEvm.Guillotine.xor_agreement PicoEvm.Guillotine.xor_underflow_agreement \
     PicoEvm.Guillotine.xor_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_xor \
+    PicoEvm.StopRefinement.ones_value PicoEvm.StopRefinement.ones_decode \
+    PicoEvm.StopRefinement.xor_allOnes PicoEvm.StopRefinement.reference_not_exact \
+    PicoEvm.StopRefinement.reference_not_underflow \
+    PicoEvm.Guillotine.not_agreement PicoEvm.Guillotine.not_underflow_agreement \
+    PicoEvm.Guillotine.not_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_not \
     PicoEvm.StopRefinement.reference_sload_pending PicoEvm.Guillotine.sload_pending_boundary \
     PicoEvm.Guillotine.push1_overflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \

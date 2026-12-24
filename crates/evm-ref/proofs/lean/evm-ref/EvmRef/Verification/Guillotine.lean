@@ -244,6 +244,40 @@ theorem xor_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     · change (base.push _).toList = stk.val.map decodeWord
       simp [base, hstk, hw']
 
+/-- Successful NOT replaces its operand by the 256-bit bitwise complement,
+preserves the lower stack, and advances the bytecode PC by one. -/
+theorem not_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 25#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := {s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (~~~decodeWord a)}
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ :=
+    StopRefinement.reference_not_exact m hrun hpc hop pre a hs
+  have hw' : decodeWord w = ~~~decodeWord a := hw
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = base.push (decodeWord a) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 25 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{m with pc := p, stack := stk}, ?_, hstep, ?_, hrun⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.not, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw']
+
 /-- Successful SUB replaces the top two operands by `top - second`, preserves
 all lower stack entries, and advances the bytecode PC by one. -/
 theorem sub_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -373,6 +407,40 @@ theorem xor_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch
   simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
     EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
     EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
+/-- With an operand but too little model gas, only the model rejects NOT. -/
+theorem not_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 25#u8) (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  obtain ⟨p, stk, _, _, _, _, hstep⟩ := StopRefinement.reference_not_exact m hrun hpc hop pre a hs
+  have hst : s.stack = (pre.map decodeWord).toArray.push (decodeWord a) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 25 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hlt : s.gas < 3 := by simpa [EvmSpec.Gas.veryLow] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+    EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
+    EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
+/-- Empty-stack NOT underflows before charging gas. -/
+theorem not_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 25#u8) (hs : m.stack.val = []) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+      evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  refine ⟨?_, StopRefinement.reference_not_underflow m hrun hpc hop hs⟩
+  have hbyte : s.code.getD s.pc 0 = 25 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hst : s.stack = #[] := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
+    EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
   rfl
 
 private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -986,6 +1054,22 @@ theorem CheckedBlock.prepend_mul {last finish n} (m : evm_ref.Machine) (s : EvmS
       ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ := mul_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful NOT to a checked suffix. -/
+theorem CheckedBlock.prepend_not {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 25#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := {s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push (~~~decodeWord a)}
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := not_agreement m s h hrun hpc hop hgas pre a hs hspace
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend a successful SUB to a checked suffix. -/

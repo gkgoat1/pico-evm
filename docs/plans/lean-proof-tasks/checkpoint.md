@@ -141,6 +141,10 @@ SLOAD is now an explicit host-callback boundary rather than an unproved opcode: 
 reference returns `Pending` with the machine unchanged, while `EvmSpec.step` pops the key, charges
 its fork/cold-dependent cost, marks the slot warm, and pushes the storage value. The theorem records
 that divergence; it does not claim storage equivalence.
+NOT is implemented as XOR with the extracted all-`0xff` word. A generalized byte-repeat theorem gives that word
+a concrete value, and its decoding is `BitVec.allOnes 256`. The extracted step and model agree on complement,
+empty-stack underflow, and successful checked-trace composition. Below three gas only the model rejects NOT.
+The firmware's `evm_u256_not` loop and unary handler are not yet covered by this reference/model bridge.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

@@ -503,10 +503,10 @@ private theorem clone_bytes (l : List U8) :
 private abbrev RepeatInst (len : Usize) :=
   core.array.repeat.closure.Insts.CoreOpsFunctionFnMutTupleUsizeT len core.U8.Insts.CoreCloneClone
 
-private theorem repeat_go (len : Usize) (s : Slice U8) (n k : Nat)
-    (hs : s.val = List.replicate (n + k) (0#u8)) :
-    ∃ rest : Slice U8, rest.val = List.replicate k (0#u8) ∧
-      rust_primitives.slice.array_from_fn_go (RepeatInst len) s n = ok (List.replicate n (0#u8), rest) := by
+private theorem repeat_go (len : Usize) (b : U8) (s : Slice U8) (n k : Nat)
+    (hs : s.val = List.replicate (n + k) b) :
+    ∃ rest : Slice U8, rest.val = List.replicate k b ∧
+      rust_primitives.slice.array_from_fn_go (RepeatInst len) s n = ok (List.replicate n b, rest) := by
   induction n generalizing k with
   | zero => exact ⟨s, by simpa only [Nat.zero_add] using hs, rfl⟩
   | succ n ih =>
@@ -515,8 +515,8 @@ private theorem repeat_go (len : Usize) (s : Slice U8) (n k : Nat)
       have hf := tail.property
       rw [htail, List.length_replicate] at hf
       omega
-    let rest := Slice.from (List.replicate k (0#u8)) (by simpa using hk)
-    have hpop (i : Usize) : (RepeatInst len).call_mut tail i = ok (0#u8, rest) := by
+    let rest := Slice.from (List.replicate k b) (by simpa using hk)
+    have hpop (i : Usize) : (RepeatInst len).call_mut tail i = ok (b, rest) := by
       simp [core.array.repeat.closure.Insts.CoreOpsFunctionFnMutTupleUsizeT.call_mut,
         rust_primitives.sequence.seq_remove, htail, List.replicate_succ, rest]
       rfl
@@ -525,18 +525,18 @@ private theorem repeat_go (len : Usize) (s : Slice U8) (n k : Nat)
     refine (bind_ok _ _).trans ?_
     change (do
       let q ← (RepeatInst len).call_mut tail ⟨BitVec.ofNat _ n⟩
-      ok (List.replicate n (0#u8) ++ [q.1], q.2)) = _
+      ok (List.replicate n b ++ [q.1], q.2)) = _
     rw [hpop]
     refine (bind_ok _ _).trans ?_
     rw [List.replicate_succ']
     rfl
 
-public theorem repeat_zero (len : Usize) :
-    core.array.repeat len core.U8.Insts.CoreCloneClone 0#u8 =
-      ok (Aeneas.Std.Array.repeat len 0#u8) := by
+public theorem repeat_byte (len : Usize) (b : U8) :
+    core.array.repeat len core.U8.Insts.CoreCloneClone b =
+      ok (Aeneas.Std.Array.repeat len b) := by
   have hsize : len.val ≤ Usize.max := by scalar_tac
-  let s := Slice.from (List.replicate len.val (0#u8)) (by simpa using hsize)
-  have hcreate : rust_primitives.sequence.seq_create core.U8.Insts.CoreCloneClone 0#u8 len = ok s := by
+  let s := Slice.from (List.replicate len.val b) (by simpa using hsize)
+  have hcreate : rust_primitives.sequence.seq_create core.U8.Insts.CoreCloneClone b len = ok s := by
     by_cases hz : len.val = 0
     · simp only [rust_primitives.sequence.seq_create, hz, ite_true]
       apply congrArg (fun x : Slice U8 => ok x)
@@ -548,13 +548,18 @@ public theorem repeat_zero (len : Usize) :
       apply congrArg (fun x : Slice U8 => ok x)
       apply Slice.ext
       simp only [Slice.from_val, ← List.replicate_succ', hs]
-  obtain ⟨rest, _, hgo⟩ := repeat_go len s len.val 0 (Slice.from_val _ _)
+  obtain ⟨rest, _, hgo⟩ := repeat_go len b s len.val 0 (Slice.from_val _ _)
   rw [core.array.repeat, hcreate]
   refine (bind_ok _ _).trans ?_
   unfold rust_primitives.slice.array_from_fn
   rw [hgo]
   refine (bind_ok _ _).trans ?_
   simp [Aeneas.Std.Array.repeat]
+
+public theorem repeat_zero (len : Usize) :
+    core.array.repeat len core.U8.Insts.CoreCloneClone 0#u8 =
+      ok (Aeneas.Std.Array.repeat len 0#u8) :=
+  repeat_byte len 0#u8
 
 private abbrev lowSliceIndex :=
   core.Slice.Insts.CoreOpsIndexIndex
