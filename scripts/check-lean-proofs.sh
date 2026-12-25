@@ -134,6 +134,11 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.pop_underflow_agreement \
     PicoEvm.Guillotine.pop_out_of_gas \
     PicoEvm.Guillotine.CheckedBlock.prepend_pop \
+    PicoEvm.StopRefinement.reference_push0 \
+    PicoEvm.Guillotine.push0_agreement \
+    PicoEvm.Guillotine.push0_before_shanghai \
+    PicoEvm.Guillotine.push0_overflow_agreement \
+    PicoEvm.Guillotine.CheckedBlock.prepend_push0 \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \

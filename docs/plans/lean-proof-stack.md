@@ -217,7 +217,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   same coverage. SIGNEXTEND scans the high 31 index bytes, then fills the leading value bytes
   with the sign replicate; the byte-level specification is related to `Word.signextend` through a
   big-endian value lemma, with the same success, underflow, out-of-gas, and trace coverage. POP discards
-  the top word with the same success, underflow, out-of-gas, and trace coverage. The remaining opcode, host, and sentinel paths are open.
+  the top word with the same success, underflow, out-of-gas, and trace coverage. PUSH0 (`0x5f`) was missing from the reference while the firmware and model both executed it; the
+  reference now pushes zero, and success, pre-SHANGHAI rejection, stack-limit behaviour, and trace
+  composition are checked. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

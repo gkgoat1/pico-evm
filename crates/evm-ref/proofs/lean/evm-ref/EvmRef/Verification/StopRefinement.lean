@@ -118,6 +118,34 @@ theorem reference_push1 (m : Machine) (hrun : m.status = .Running)
       ok (t.status, { t with pc := p })) = _
   simp [hinc, UScalar.le_equiv, Nat.not_le.mpr hib, hidx, hbyte, hw, hpush, hadd, hrun]
 
+/-- PUSH0 with storage for one more stack word. -/
+theorem reference_push0 (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 95#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max) :
+    ∃ (w : Array U8 32#usize) (p : Usize) (stk : Slice (Array U8 32#usize)),
+      word_u8 0#u8 = ok w ∧ p.val = m.pc.val + 1 ∧
+      stk.val = m.stack.val ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  obtain ⟨w, hw⟩ : ∃ w, word_u8 0#u8 = ok w := by
+    unfold word_u8
+    exact ⟨_, rfl⟩
+  let stk := Slice.from (m.stack.val ++ [w]) (by simpa using hspace)
+  have hpush : evm_ref.push m w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hspace, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨w, p, stk, hw, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let a ← word_u8 0#u8
+    let m1 ← evm_ref.push m a
+    let i1 ← m1.pc + 1#usize
+    ok (m1.status, {m1 with pc := i1})) = _
+  simp [hw, hpush, hp, hrun]
+
 /-- A PUSH1 on the last byte rejects rather than padding the immediate. -/
 theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)

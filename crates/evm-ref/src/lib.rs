@@ -388,6 +388,10 @@ pub fn step(m: &mut Machine) -> Status {
         0x5b => {
             m.pc += 1;
         }
+        0x5f => {
+            push(m, word_u8(0));
+            m.pc += 1;
+        }
         0x60 => {
             if m.pc + 1 >= m.code.len() {
                 m.status = Status::Invalid;
@@ -622,6 +626,14 @@ mod tests {
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
+    }
+
+    #[test]
+    fn push0_pushes_zero() {
+        let mut m = Machine::new(vec![0x5f, 0x00]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        assert_eq!(m.stack, vec![word_u8(0)]);
     }
 
     #[test]

@@ -170,6 +170,9 @@ steps, model bridges, underflow, out-of-gas and checked-trace composition are ga
 POP discards the top word and advances the bytecode PC; the reference steps and the model bridges for
 success, underflow, out-of-gas, and checked-trace composition are gated. The firmware `op_pop` handler
 remains a separate Thumb obligation.
+PUSH0 (`0x5f`) was missing from the Rust reference (the firmware maps `0x5f` to `op_push` with width
+zero and the model supports it from SHANGHAI); the reference now pushes zero, and the success,
+pre-SHANGHAI rejection, stack-limit boundary, and checked-trace composition are gated.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

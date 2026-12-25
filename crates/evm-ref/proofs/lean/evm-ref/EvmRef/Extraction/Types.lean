@@ -46,7 +46,7 @@ structure Machine where
   status : Status
 
 /-- [evm_ref::dest_index::{closure}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 405:29-405:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 409:29-409:40 -/
 @[reducible]
 def dest_index.closure := Unit
 

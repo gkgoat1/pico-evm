@@ -89,6 +89,89 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
       simp [decode_word_u8 _ _ hw]
 
+/-- Complete PUSH0 charges the model's `Gas.base`, pushes zero, and advances the
+bytecode PC by one. The model requires SHANGHAI; the reference has no fork. -/
+theorem push0_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 95#u8) (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hfork : ¬ s.fork.isBefore .SHANGHAI) (hspace : s.stack.size < EvmSpec.stackLimit) :
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.base,
+                       stack := s.stack.push 0 }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    scalar_tac
+  obtain ⟨w, p, stk, hw, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_push0 m hrun hpc hop hbound
+  have hbyte : s.code.getD s.pc 0 = 95 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · have hnot : ¬ s.gas ≤ 1 := by
+      have hb : EvmSpec.Gas.base = 2 := rfl
+      omega
+    have hsize : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, hfork, EvmSpec.State.charge,
+      EvmSpec.State.push, EvmSpec.State.next, EvmSpec.Gas.base, hnot, hsize,
+      pure, Except.pure, Bind.bind, Except.bind]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (s.stack.push _).toList = stk.val.map decodeWord
+      rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
+      simp only [List.map_singleton, List.append_assoc, List.singleton_append]
+      rw [decode_word_u8 0#u8 w hw]
+      rfl
+
+/-- Before SHANGHAI the model rejects PUSH0 while the reference executes it. -/
+theorem push0_before_shanghai (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 95#u8) (hfork : s.fork.isBefore .SHANGHAI)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    EvmSpec.step s = .error .invalidOpcode ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    scalar_tac
+  obtain ⟨w, p, stk, hw, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_push0 m hrun hpc hop hbound
+  have hbyte : s.code.getD s.pc 0 = 95 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hfor : s.fork.isBefore .SHANGHAI = true := hfork
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, hfor, pure, Except.pure,
+    Bind.bind, Except.bind]
+  rfl
+
+/-- At the model's stack limit, the model rejects PUSH0 with stack overflow
+while the reference still appends the word. -/
+theorem push0_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 95#u8) (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hfork : ¬ s.fork.isBefore .SHANGHAI) (hfull : s.stack.size ≥ EvmSpec.stackLimit)
+    (hbound : s.stack.size + 1 ≤ Usize.max) :
+    EvmSpec.step s = .error .stackOverflow ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound' : m.stack.val.length + 1 ≤ Usize.max := by rw [hlen]; exact hbound
+  obtain ⟨w, p, stk, hw, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_push0 m hrun hpc hop hbound'
+  have hbyte : s.code.getD s.pc 0 = 95 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hnot : ¬ s.gas ≤ 1 := by
+    have hb : EvmSpec.Gas.base = 2 := rfl
+    omega
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, hfork, EvmSpec.State.charge,
+    EvmSpec.State.push, EvmSpec.State.next, EvmSpec.Gas.base, hnot, hfull,
+    pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 /-- Truncated PUSH1 is an intentional mismatch: Pico rejects the missing
 immediate, while the EVM model pads it with zero. -/
 theorem truncated_push1_outcomes (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -1924,6 +2007,22 @@ theorem CheckedBlock.runs {last finish n m s}
     · rw [StopRefinement.reference_loop_continue _ _ href iter next tick hnext]
       exact hr
     · rwa [EvmSpec.run, ite_eq_right (Nat.not_le.mpr (model_pc_valid _ _ h hpc)), hspec]
+
+/-- Prepend a successful PUSH0 (SHANGHAI and later) to a checked suffix. -/
+theorem CheckedBlock.prepend_push0 {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 95#u8)
+    (hgas : EvmSpec.Gas.base ≤ s.gas) (hfork : ¬ s.fork.isBefore .SHANGHAI)
+    (hspace : s.stack.size < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.base
+        stack := s.stack.push 0 }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ :=
+    push0_agreement m s h hrun hpc hop hgas hfork hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend a successful PUSH1 to any checked suffix for the resulting frame. -/
 theorem CheckedBlock.prepend_push1 {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
