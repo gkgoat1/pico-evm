@@ -214,7 +214,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   out-of-gas, and checked-trace coverage. LT and GT compare the big-endian byte lists through a
   single forward scan (`words_lt`), with the same success, underflow, out-of-gas, and checked-trace
   coverage. SLT and SGT branch on the top sign bit (`words_slt`) and otherwise reuse that scan, with the
-  same coverage. The remaining opcode, host, and sentinel paths are open.
+  same coverage. SIGNEXTEND scans the high 31 index bytes, then fills the leading value bytes
+  with the sign replicate; the byte-level specification is related to `Word.signextend` through a
+  big-endian value lemma, with the same success, underflow, out-of-gas, and trace coverage. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

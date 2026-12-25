@@ -163,6 +163,10 @@ SLT and SGT branch on the sign bit of byte 0 (`words_slt`) and otherwise reuse `
 lemma `msb_decode` and the signed-order lemma `toInt_lt_iff` connect them to `Word.slt`/`Word.sgt`, and the
 reference steps, model bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's
 `evm_u256_slt` and `evm_u256_sgt` helpers remain separate Thumb obligations.
+SIGNEXTEND scans the high 31 index bytes, then fills the leading value bytes with the sign replicate;
+`SignExtendModel.decode_signextSpec` relates the byte-level result to `Word.signextend`, and the reference
+steps, model bridges, underflow, out-of-gas and checked-trace composition are gated. The firmware's
+`evm_u256_signextend` helper remains a separate Thumb obligation.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
