@@ -213,7 +213,8 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   and OR share a generalized byte-wise loop lemma (`BitwiseReference`), with the same success, underflow,
   out-of-gas, and checked-trace coverage. LT and GT compare the big-endian byte lists through a
   single forward scan (`words_lt`), with the same success, underflow, out-of-gas, and checked-trace
-  coverage. The remaining opcode, host, and sentinel paths are open.
+  coverage. SLT and SGT branch on the top sign bit (`words_slt`) and otherwise reuse that scan, with the
+  same coverage. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

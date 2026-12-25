@@ -581,6 +581,46 @@ theorem gt_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
   rfl
 
+/-- With operands but too little model gas, only the model rejects SLT. -/
+theorem slt_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 18#u8) (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  obtain ⟨p, stk, _, _, _, _, hstep⟩ :=
+    StopRefinement.reference_slt_exact m hrun hpc hop pre second top hs
+  have hst : s.stack = ((pre.map decodeWord).toArray.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 18 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hlt : s.gas < 3 := by simpa [EvmSpec.Gas.veryLow] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+    EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
+    EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
+/-- With operands but too little model gas, only the model rejects SGT. -/
+theorem sgt_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 19#u8) (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  obtain ⟨p, stk, _, _, _, _, hstep⟩ :=
+    StopRefinement.reference_sgt_exact m hrun hpc hop pre second top hs
+  have hst : s.stack = ((pre.map decodeWord).toArray.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 19 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hlt : s.gas < 3 := by simpa [EvmSpec.Gas.veryLow] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+    EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
+    EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
     (hop : (((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
@@ -672,6 +712,62 @@ theorem eq_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : Fr
   obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_eq_underflow m hrun hpc hop hs
   refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
   have hbyte : s.code.getD s.pc 0 = 20 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  cases he : m.stack.val with
+  | nil =>
+    have hst : s.stack = #[] := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+      Bind.bind, Except.bind]
+    rfl
+  | cons top rest =>
+    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
+    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
+    have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he, hr]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
+      EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
+    rfl
+
+/-- With fewer than two operands, SLT underflows before charging gas. -/
+theorem slt_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 18#u8) (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_slt_underflow m hrun hpc hop hs
+  refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
+  have hbyte : s.code.getD s.pc 0 = 18 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  cases he : m.stack.val with
+  | nil =>
+    have hst : s.stack = #[] := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+      Bind.bind, Except.bind]
+    rfl
+  | cons top rest =>
+    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
+    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
+    have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he, hr]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
+      EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
+    rfl
+
+/-- With fewer than two operands, SGT underflows before charging gas. -/
+theorem sgt_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 19#u8) (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_sgt_underflow m hrun hpc hop hs
+  refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
+  have hbyte : s.code.getD s.pc 0 = 19 := by rw [fetched_opcode m s h hpc, hop]; rfl
   cases he : m.stack.val with
   | nil =>
     have hst : s.stack = #[] := by
@@ -1029,6 +1125,92 @@ theorem byte_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch
     · change (base.push _).toList = stk.val.map decodeWord
       simp [base, hstk, hw']
 
+
+/-- Successful SLT pushes 1 iff the top word is signed-less than the second. -/
+theorem slt_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 18#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (EvmSpec.Word.slt (decodeWord top) (decodeWord second)) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ :=
+    StopRefinement.reference_slt_exact m hrun hpc hop pre second top hs
+  have hw' : decodeWord w = EvmSpec.Word.slt (decodeWord top) (decodeWord second) := by
+    change AddReference.decode w =
+      EvmSpec.Word.slt (AddReference.decode top) (AddReference.decode second)
+    rw [hw]
+    simp only [EvmSpec.Word.slt, EvmSpec.Word.ofBool]
+    change (if EvmSpec.Word.toInt (AddReference.decode top) <
+        EvmSpec.Word.toInt (AddReference.decode second) then (1 : BitVec 256) else 0) = _
+    by_cases hq : EvmSpec.Word.toInt (AddReference.decode top) <
+        EvmSpec.Word.toInt (AddReference.decode second)
+    · simp [hq]
+    · simp [hq]
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = (base.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 18 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.slt, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw', EvmSpec.Word.slt]
+
+/-- Successful SGT pushes 1 iff the top word is signed-greater than the second. -/
+theorem sgt_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 19#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (EvmSpec.Word.sgt (decodeWord top) (decodeWord second)) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ :=
+    StopRefinement.reference_sgt_exact m hrun hpc hop pre second top hs
+  have hw' : decodeWord w = EvmSpec.Word.sgt (decodeWord top) (decodeWord second) := by
+    change AddReference.decode w =
+      EvmSpec.Word.sgt (AddReference.decode top) (AddReference.decode second)
+    rw [hw]
+    simp only [EvmSpec.Word.sgt, EvmSpec.Word.ofBool]
+    change (if EvmSpec.Word.toInt (AddReference.decode top) >
+        EvmSpec.Word.toInt (AddReference.decode second) then (1 : BitVec 256) else 0) = _
+    by_cases hq : EvmSpec.Word.toInt (AddReference.decode top) >
+        EvmSpec.Word.toInt (AddReference.decode second)
+    · simp [hq]
+    · simp [hq]
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = (base.push (decodeWord second)).push (decodeWord top) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 19 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.sgt, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw', EvmSpec.Word.sgt]
 
 /-- Successful LT pushes 1 iff the top word is unsigned-less than the second. -/
 theorem lt_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -1706,6 +1888,40 @@ theorem CheckedBlock.prepend_byte {last finish n} (m : evm_ref.Machine) (s : Evm
       ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ := byte_agreement m s h hrun hpc hop hgas pre a index hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful SLT to a checked suffix. -/
+theorem CheckedBlock.prepend_slt {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 18#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push
+          (EvmSpec.Word.slt (decodeWord top) (decodeWord second)) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := slt_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful SGT to a checked suffix. -/
+theorem CheckedBlock.prepend_sgt {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 19#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push
+          (EvmSpec.Word.sgt (decodeWord top) (decodeWord second)) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := sgt_agreement m s h hrun hpc hop hgas pre second top hs hspace
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend a successful LT to a checked suffix. -/

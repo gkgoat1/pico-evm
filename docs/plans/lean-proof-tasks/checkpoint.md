@@ -159,6 +159,10 @@ bridges, underflow, out-of-gas, and checked-trace composition are gated. The fir
 LT and GT compare the big-endian byte lists through one forward scan (`words_lt`); their reference steps,
 model bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's `evm_u256_lt`
 and `evm_u256_gt` loops remain separate Thumb obligations.
+SLT and SGT branch on the sign bit of byte 0 (`words_slt`) and otherwise reuse `words_lt`; the sign-bit decode
+lemma `msb_decode` and the signed-order lemma `toInt_lt_iff` connect them to `Word.slt`/`Word.sgt`, and the
+reference steps, model bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's
+`evm_u256_slt` and `evm_u256_sgt` helpers remain separate Thumb obligations.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

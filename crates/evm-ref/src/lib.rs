@@ -158,6 +158,17 @@ pub fn words_lt(a: [u8; 32], b: [u8; 32]) -> bool {
     false
 }
 
+/// Signed less-than: compare sign bits first, otherwise unsigned.
+pub fn words_slt(a: [u8; 32], b: [u8; 32]) -> bool {
+    let sa = a[0] >> 7;
+    let sb = b[0] >> 7;
+    if sa != sb {
+        sa != 0
+    } else {
+        words_lt(a, b)
+    }
+}
+
 /// Compare two words byte-wise, most significant first.
 pub fn words_equal(a: [u8; 32], b: [u8; 32]) -> bool {
     for i in 0..32 {
@@ -240,6 +251,20 @@ pub fn step(m: &mut Machine) -> Status {
         0x11 => match (pop(m), pop(m)) {
             (Ok(a), Ok(b)) => {
                 push(m, word_u8(if words_lt(b, a) { 1 } else { 0 }));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x12 => match (pop(m), pop(m)) {
+            (Ok(a), Ok(b)) => {
+                push(m, word_u8(if words_slt(a, b) { 1 } else { 0 }));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x13 => match (pop(m), pop(m)) {
+            (Ok(a), Ok(b)) => {
+                push(m, word_u8(if words_slt(b, a) { 1 } else { 0 }));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -561,6 +586,42 @@ mod tests {
         for op in [0x10u8, 0x11u8] {
             let mut m = Machine::new(vec![op]);
             m.stack.push(a);
+            assert_eq!(step(&mut m), Status::Underflow);
+            assert!(m.stack.is_empty());
+        }
+    }
+
+    #[test]
+    fn slt_sgt_compare_signed_words_and_underflow() {
+        let mut small = word_u8(0);
+        small[31] = 1;
+        let mut neg = word_u8(0);
+        neg[0] = 0x80;
+        let mut pos = word_u8(0);
+        pos[0] = 0x01;
+        let mut pos2 = word_u8(0);
+        pos2[0] = 0x02;
+        for (op, top, second, expected) in [
+            (0x12u8, small, pos, word_u8(1)),
+            (0x12u8, pos, small, word_u8(0)),
+            (0x12u8, neg, pos, word_u8(1)),
+            (0x12u8, pos, neg, word_u8(0)),
+            (0x12u8, neg, neg, word_u8(0)),
+            (0x12u8, pos, pos2, word_u8(1)),
+            (0x13u8, pos, small, word_u8(1)),
+            (0x13u8, pos, neg, word_u8(1)),
+            (0x13u8, neg, pos, word_u8(0)),
+            (0x13u8, pos, pos2, word_u8(0)),
+        ] {
+            let mut m = Machine::new(vec![op]);
+            m.stack.push(second);
+            m.stack.push(top);
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![expected]);
+        }
+        for op in [0x12u8, 0x13u8] {
+            let mut m = Machine::new(vec![op]);
+            m.stack.push(small);
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
