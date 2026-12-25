@@ -1992,6 +1992,37 @@ theorem reference_signextend_underflow (m : Machine) (hrun : m.status = .Running
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
   two_pop_underflow m hrun hpc (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (hop)))))))))))))) hs
 
+/-- POP discards the top word and advances the reference PC. -/
+theorem reference_pop_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 80#u8)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ∧
+      evm_ref.step m = ok (.Running, {m with pc := p, stack := stk}) := by
+  obtain ⟨stk, hstk, hpop⟩ := pop_last m pre a hs
+  have hlim := m.code.property
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  refine ⟨p, stk, by simpa using hpv, hstk, ?_⟩
+  simp only [hrun] at hpop
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+    rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+    code_index _ _ hpc, hop, hpop, hp]
+  rfl
+
+/-- An empty POP stack underflows without changing the PC. -/
+theorem reference_pop_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 80#u8)
+    (hs : m.stack.val = []) :
+    evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  have hp := pop_empty m hs
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+    rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+    code_index _ _ hpc, hop, hp]
+  rfl
+
 /-- SLOAD is the host-callback boundary: the extracted reference does not model
 storage, so it returns `Pending` with the machine otherwise unchanged. -/
 theorem reference_sload_pending (m : Machine) (hrun : m.status = .Running)

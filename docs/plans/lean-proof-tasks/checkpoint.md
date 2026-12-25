@@ -167,6 +167,9 @@ SIGNEXTEND scans the high 31 index bytes, then fills the leading value bytes wit
 `SignExtendModel.decode_signextSpec` relates the byte-level result to `Word.signextend`, and the reference
 steps, model bridges, underflow, out-of-gas and checked-trace composition are gated. The firmware's
 `evm_u256_signextend` helper remains a separate Thumb obligation.
+POP discards the top word and advances the bytecode PC; the reference steps and the model bridges for
+success, underflow, out-of-gas, and checked-trace composition are gated. The firmware `op_pop` handler
+remains a separate Thumb obligation.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

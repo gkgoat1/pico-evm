@@ -128,6 +128,12 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.signextend_underflow_agreement \
     PicoEvm.Guillotine.signextend_out_of_gas \
     PicoEvm.Guillotine.CheckedBlock.prepend_signextend \
+    PicoEvm.StopRefinement.reference_pop_exact \
+    PicoEvm.StopRefinement.reference_pop_underflow \
+    PicoEvm.Guillotine.pop_agreement \
+    PicoEvm.Guillotine.pop_underflow_agreement \
+    PicoEvm.Guillotine.pop_out_of_gas \
+    PicoEvm.Guillotine.CheckedBlock.prepend_pop \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \

@@ -345,6 +345,12 @@ pub fn step(m: &mut Machine) -> Status {
             }
             _ => m.status = Status::Underflow,
         },
+        0x50 => match pop(m) {
+            Ok(_) => {
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
         0x54 => {
             m.status = Status::Pending;
         }
@@ -616,6 +622,24 @@ mod tests {
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
+    }
+
+    #[test]
+    fn pop_discards_top_and_underflows() {
+        let mut a = word_u8(0);
+        a[31] = 7;
+        let mut b = word_u8(0);
+        b[31] = 9;
+        let mut m = Machine::new(vec![0x50, 0x00]);
+        m.stack.push(a);
+        m.stack.push(b);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        assert_eq!(m.stack, vec![a]);
+        let mut m = Machine::new(vec![0x50]);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert_eq!(m.pc, 0);
+        assert!(m.stack.is_empty());
     }
 
     #[test]
