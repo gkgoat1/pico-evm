@@ -398,6 +398,12 @@ pub fn step(m: &mut Machine) -> Status {
         0x5b => {
             m.pc += 1;
         }
+        0x80..=0x8f => {
+            dup(m, op);
+        }
+        0x90..=0x9f => {
+            swap(m, op);
+        }
         0x58 => {
             push(m, word_u32(m.pc as u32));
             m.pc += 1;
@@ -417,6 +423,34 @@ pub fn step(m: &mut Machine) -> Status {
         _ => m.status = Status::Invalid,
     }
     m.status
+}
+
+/// DUP1..DUP16: duplicate the n-th stack word, n = op - 0x7f.
+fn dup(m: &mut Machine, op: u8) {
+    let n = (op - 0x7f) as usize;
+    let len = m.stack.len();
+    if len < n {
+        m.status = Status::Underflow;
+    } else {
+        let w = m.stack[len - n];
+        push(m, w);
+        m.pc += 1;
+    }
+}
+
+/// SWAP1..SWAP16: exchange the top with the (n+1)-th word, n = op - 0x8f.
+fn swap(m: &mut Machine, op: u8) {
+    let n = (op - 0x8f) as usize;
+    let len = m.stack.len();
+    if len < n + 1 {
+        m.status = Status::Underflow;
+    } else {
+        let top = m.stack[len - 1];
+        let other = m.stack[len - 1 - n];
+        m.stack[len - 1] = other;
+        m.stack[len - 1 - n] = top;
+        m.pc += 1;
+    }
 }
 
 fn dest_index(word: &[u8; 32]) -> Option<usize> {
@@ -640,6 +674,45 @@ mod tests {
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
+    }
+
+    #[test]
+    fn dup_and_swap_stack_ops() {
+        let a = word_u8(1);
+        let b = word_u8(2);
+        let c = word_u8(3);
+        // DUP2 duplicates the second-from-top word
+        let mut m = Machine::new(vec![0x81]);
+        m.stack.push(a);
+        m.stack.push(b);
+        m.stack.push(c);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        assert_eq!(m.stack, vec![a, b, c, b]);
+        // DUP2 underflows on a one-word stack
+        let mut m = Machine::new(vec![0x81]);
+        m.stack.push(a);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert_eq!(m.pc, 0);
+        // SWAP1 exchanges top with the second
+        let mut m = Machine::new(vec![0x90]);
+        m.stack.push(a);
+        m.stack.push(b);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        assert_eq!(m.stack, vec![b, a]);
+        // SWAP2 exchanges top with the third
+        let mut m = Machine::new(vec![0x91]);
+        m.stack.push(a);
+        m.stack.push(b);
+        m.stack.push(c);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![c, b, a]);
+        // SWAP1 underflows on a one-word stack
+        let mut m = Machine::new(vec![0x90]);
+        m.stack.push(a);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert_eq!(m.pc, 0);
     }
 
     #[test]

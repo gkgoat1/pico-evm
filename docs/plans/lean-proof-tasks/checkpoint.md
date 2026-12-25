@@ -176,6 +176,8 @@ pre-SHANGHAI rejection, stack-limit boundary, and checked-trace composition are 
 PC (`0x58`) was missing from the reference too; it now pushes the low 32 bits of its PC as a big-endian
 word (matching the firmware's `evm_push_u32`), and the model agreement holds for PCs below 2^32.
 Checked-trace composition is gated.
+DUP1..16 and SWAP1..16 are implemented in the reference, matching the firmware's `op_dup`/`op_swap`
+index arithmetic and the model's `0x80..0x8f`/`0x90..0x9f` branches; the Lean proofs are pending.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
