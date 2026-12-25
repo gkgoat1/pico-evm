@@ -2008,6 +2008,68 @@ theorem CheckedBlock.runs {last finish n m s}
       exact hr
     · rwa [EvmSpec.run, ite_eq_right (Nat.not_le.mpr (model_pc_valid _ _ h hpc)), hspec]
 
+/-- Complete PC charges the model's `Gas.base`, pushes the program counter, and
+advances the bytecode PC by one. The reference truncates the counter to 32 bits,
+so the theorem requires the model PC to fit. -/
+theorem pc_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 88#u8) (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) (hfit : m.pc.val < 2^32) :
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.base,
+                       stack := s.stack.push (EvmSpec.Word.ofNat m.pc.val) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    scalar_tac
+  obtain ⟨w, p, stk, hw, hdec, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_pc_exact m hrun hpc hop hbound
+  have hbyte : s.code.getD s.pc 0 = 88 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · have hnot : ¬ s.gas ≤ 1 := by
+      have hb : EvmSpec.Gas.base = 2 := rfl
+      omega
+    have hsize : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+      EvmSpec.State.push, EvmSpec.State.next, EvmSpec.Gas.base, hnot, hsize,
+      pure, Except.pure, Bind.bind, Except.bind]
+    rw [h.1]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (s.stack.push _).toList = stk.val.map decodeWord
+      rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
+      simp only [List.map_singleton]
+      have hm : m.pc.val % 2^32 = m.pc.val := Nat.mod_eq_of_lt hfit
+      have hpcw : EvmSpec.Word.ofNat m.pc.val = EvmSpec.Word.ofNat (m.pc.val % 2^32) := by
+        rw [hm]
+      rw [hpcw]
+      have : decodeWord w = BitVec.ofNat 256 (m.pc.val % 2^32) := by
+        change AddReference.decode w = _
+        exact hdec
+      rw [this]
+      rfl
+
+/-- Prepend a successful PC to a checked suffix. -/
+theorem CheckedBlock.prepend_pc {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 88#u8)
+    (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) (hfit : m.pc.val < 2^32)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.base
+        stack := s.stack.push (EvmSpec.Word.ofNat m.pc.val) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ :=
+    pc_agreement m s h hrun hpc hop hgas hspace hfit
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
 /-- Prepend a successful PUSH0 (SHANGHAI and later) to a checked suffix. -/
 theorem CheckedBlock.prepend_push0 {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
     (h : FrameMatch m s) (hrun : m.status = .Running)

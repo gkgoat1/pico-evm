@@ -63,6 +63,16 @@ pub fn word_u8(b: u8) -> [u8; 32] {
     word
 }
 
+/// Big-endian 32-bit word. Matches the firmware's `evm_push_u32`.
+pub fn word_u32(v: u32) -> [u8; 32] {
+    let mut out = word_u8(0);
+    out[28] = (v >> 24) as u8;
+    out[29] = (v >> 16) as u8;
+    out[30] = (v >> 8) as u8;
+    out[31] = v as u8;
+    out
+}
+
 /// One ADD limb. The caller supplies the carry from the preceding limb.
 fn add_digit(a: u8, b: u8, carry: u16) -> (u8, u16) {
     let sum = a as u16 + b as u16 + carry;
@@ -388,6 +398,10 @@ pub fn step(m: &mut Machine) -> Status {
         0x5b => {
             m.pc += 1;
         }
+        0x58 => {
+            push(m, word_u32(m.pc as u32));
+            m.pc += 1;
+        }
         0x5f => {
             push(m, word_u8(0));
             m.pc += 1;
@@ -626,6 +640,22 @@ mod tests {
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
+    }
+
+    #[test]
+    fn pc_pushes_program_counter() {
+        let mut m = Machine::new(vec![0x58, 0x00]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        assert_eq!(m.stack, vec![word_u8(0)]);
+        // second instruction sees the advanced counter
+        let mut m = Machine::new(vec![0x5b, 0x58, 0x00]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 2);
+        let mut expected = word_u8(0);
+        expected[31] = 1;
+        assert_eq!(m.stack, vec![expected]);
     }
 
     #[test]

@@ -219,7 +219,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   big-endian value lemma, with the same success, underflow, out-of-gas, and trace coverage. POP discards
   the top word with the same success, underflow, out-of-gas, and trace coverage. PUSH0 (`0x5f`) was missing from the reference while the firmware and model both executed it; the
   reference now pushes zero, and success, pre-SHANGHAI rejection, stack-limit behaviour, and trace
-  composition are checked. The remaining opcode, host, and sentinel paths are open.
+  composition are checked. PC (`0x58`) was also missing from the reference and is now implemented as the firmware's 32-bit
+  `evm_push_u32` word; success and trace composition are checked, with the model agreement restricted to
+  PCs below 2^32. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

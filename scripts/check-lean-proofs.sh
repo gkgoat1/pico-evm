@@ -139,6 +139,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.push0_before_shanghai \
     PicoEvm.Guillotine.push0_overflow_agreement \
     PicoEvm.Guillotine.CheckedBlock.prepend_push0 \
+    PicoEvm.StopRefinement.reference_pc_exact \
+    PicoEvm.Guillotine.pc_agreement \
+    PicoEvm.Guillotine.CheckedBlock.prepend_pc \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \

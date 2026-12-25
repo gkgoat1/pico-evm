@@ -173,6 +173,9 @@ remains a separate Thumb obligation.
 PUSH0 (`0x5f`) was missing from the Rust reference (the firmware maps `0x5f` to `op_push` with width
 zero and the model supports it from SHANGHAI); the reference now pushes zero, and the success,
 pre-SHANGHAI rejection, stack-limit boundary, and checked-trace composition are gated.
+PC (`0x58`) was missing from the reference too; it now pushes the low 32 bits of its PC as a big-endian
+word (matching the firmware's `evm_push_u32`), and the model agreement holds for PCs below 2^32.
+Checked-trace composition is gated.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

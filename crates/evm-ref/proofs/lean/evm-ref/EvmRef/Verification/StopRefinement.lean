@@ -146,6 +146,168 @@ theorem reference_push0 (m : Machine) (hrun : m.status = .Running)
     ok (m1.status, {m1 with pc := i1})) = _
   simp [hw, hpush, hp, hrun]
 
+/-- The four `U32` bytes reconstruct the value. -/
+private theorem bytes_u32 (n : Nat) (hn : n < 2^32) :
+    (n % 256 + 256 * ((n / 256) % 256 + 256 * ((n / 65536) % 256
+      + 256 * ((n / 16777216) % 256 + 256 * 0)))) = n := by
+  have h1 : 256 * (n / 256) + n % 256 = n := Nat.div_add_mod n 256
+  have h2 : 256 * ((n / 256) / 256) + (n / 256) % 256 = n / 256 :=
+    Nat.div_add_mod (n / 256) 256
+  have h3 : 256 * (((n / 256) / 256) / 256) + ((n / 256) / 256) % 256 =
+      (n / 256) / 256 := Nat.div_add_mod ((n / 256) / 256) 256
+  have h4 : 256 * ((((n / 256) / 256) / 256) / 256) +
+      (((n / 256) / 256) / 256) % 256 = (((n / 256) / 256) / 256) :=
+    Nat.div_add_mod (((n / 256) / 256) / 256) 256
+  have d2 : n / 65536 = (n / 256) / 256 := by omega
+  have d3 : n / 16777216 = ((n / 256) / 256) / 256 := by omega
+  rw [d2, d3]
+  have hmod : (((n / 256) / 256) / 256) % 256 = ((n / 256) / 256) / 256 := by
+    have : (((n / 256) / 256) / 256) < 256 := by omega
+    exact Nat.mod_eq_of_lt this
+  rw [hmod]
+  omega
+
+/-- The shifted byte values of a `U32`. -/
+private theorem u32_bytes_eq (v : U32) :
+    (v.bv.toNat % 256 + 256 * ((v.bv >>> 8).toNat % 256 + 256 *
+      ((v.bv >>> 16).toNat % 256 + 256 * ((v.bv >>> 24).toNat % 256 + 256 * 0)))) =
+      v.bv.toNat := by
+  have hlt : v.bv.toNat < 2^32 := by
+    have h := v.bv.isLt
+    change v.bv.toNat < 2^UScalarTy.U32.numBits at h
+    exact h
+  have h8 : (v.bv >>> 8).toNat = v.bv.toNat / 256 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have h16 : (v.bv >>> 16).toNat = v.bv.toNat / 65536 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have h24 : (v.bv >>> 24).toNat = v.bv.toNat / 16777216 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [h8, h16, h24]
+  exact bytes_u32 v.bv.toNat hlt
+
+/-- Consecutive single-byte writes at the four trailing indices. -/
+private theorem word_u32_val (v : U32) :
+    ∃ w : AddReference.WordBytes, evm_ref.word_u32 v = ok w ∧
+      AddReference.decode w = BitVec.ofNat 256 v.val := by
+  let b24 : U8 := UScalar.cast .U8 (UScalar.mk (ty := .U32) (v.bv >>> 24))
+  let b16 : U8 := UScalar.cast .U8 (UScalar.mk (ty := .U32) (v.bv >>> 16))
+  let b8 : U8 := UScalar.cast .U8 (UScalar.mk (ty := .U32) (v.bv >>> 8))
+  let b0 : U8 := UScalar.cast .U8 v
+  let a0 : AddReference.WordBytes := Aeneas.Std.Array.make 32#usize
+    [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+     0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+     0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]
+  let a1 := a0.set 28#usize b24
+  let a2 := a1.set 29#usize b16
+  let a3 := a2.set 30#usize b8
+  let a4 := a3.set 31#usize b0
+  have h24 : v >>> (24#i32) = ok (UScalar.mk (ty := .U32) (v.bv >>> 24)) := by
+    change UScalar.shiftRight_IScalar v (24#i32) = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight]
+  have h16 : v >>> (16#i32) = ok (UScalar.mk (ty := .U32) (v.bv >>> 16)) := by
+    change UScalar.shiftRight_IScalar v (16#i32) = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight]
+  have h8 : v >>> (8#i32) = ok (UScalar.mk (ty := .U32) (v.bv >>> 8)) := by
+    change UScalar.shiftRight_IScalar v (8#i32) = _
+    simp [UScalar.shiftRight_IScalar, UScalar.shiftRight]
+  have h8w : evm_ref.word_u8 0#u8 = ok a0 := by
+    unfold evm_ref.word_u8
+    rfl
+  have hupd : ∀ (out : AddReference.WordBytes) (i : Usize) (hi : i.val < 32) (d : U8),
+      out.update i d = ok (out.set i d) := by
+    intro out i hi d
+    have ho : i.val < out.val.length := by rw [AddReference.size]; exact hi
+    simp [Aeneas.Std.Array.update, Aeneas.Std.Array.set, List.getElem?_eq_getElem ho]
+  refine ⟨a4, ?_, ?_⟩
+  · unfold evm_ref.word_u32
+    rw [h8w]
+    simp only [Aeneas.Std.bind_ok]
+    rw [h24]
+    simp only [Aeneas.Std.bind_ok, Aeneas.Std.lift]
+    rw [hupd a0 28#usize (by decide) b24]
+    simp only [Aeneas.Std.bind_ok]
+    rw [h16]
+    simp only [Aeneas.Std.bind_ok, Aeneas.Std.lift]
+    rw [hupd a1 29#usize (by decide) b16]
+    simp only [Aeneas.Std.bind_ok]
+    rw [h8]
+    simp only [Aeneas.Std.bind_ok, Aeneas.Std.lift]
+    rw [hupd a2 30#usize (by decide) b8]
+    simp only [Aeneas.Std.bind_ok]
+    rw [hupd a3 31#usize (by decide) b0]
+  · have hval : a4.val =
+        [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+         0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+         0#u8,0#u8,0#u8,0#u8, b24, b16, b8, b0] := by
+      simp only [a4, a3, a2, a1, a0, Aeneas.Std.Array.set_val_eq,
+        Aeneas.Std.Array.make_val]
+      have h28 : (28#usize).val = 28 := by decide
+      have h29 : (29#usize).val = 29 := by decide
+      have h30 : (30#usize).val = 30 := by decide
+      have h31 : (31#usize).val = 31 := by decide
+      simp only [List.set, h28, h29, h30, h31]
+    rw [AddReference.decode_value, AddReference.bytes, hval]
+    have hsplit : (List.map U8.bv
+        [0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+         0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,
+         0#u8,0#u8,0#u8,0#u8, b24, b16, b8, b0]).reverse =
+        [b0.bv, b8.bv, b16.bv, b24.bv] ++ List.replicate 28 (0#8) := by
+      simp [List.replicate_succ]
+    rw [hsplit]
+    have hvals : ThumbAdd.value ([b0.bv, b8.bv, b16.bv, b24.bv] ++ List.replicate 28 (0#8))
+        = b0.bv.toNat + 256 * (b8.bv.toNat + 256 * (b16.bv.toNat + 256 *
+            (b24.bv.toNat + 256 * ThumbAdd.value (List.replicate 28 (0#8))))) := rfl
+    rw [hvals]
+    have hzeros : ThumbAdd.value (List.replicate 28 (0#8)) = 0 := by
+      simp [ThumbAdd.value]
+    rw [hzeros, Nat.mul_zero]
+    have hb0 : b0.bv.toNat = v.bv.toNat % 256 := by
+      have h := UScalar.cast_val_eq .U8 v
+      simpa [b0, UScalar.bv_toNat] using h
+    have hb8 : b8.bv.toNat = (v.bv >>> 8).toNat % 256 := by
+      have h := UScalar.cast_val_eq .U8 (UScalar.mk (ty := .U32) (v.bv >>> 8))
+      simpa [b8, UScalar.bv_toNat] using h
+    have hb16 : b16.bv.toNat = (v.bv >>> 16).toNat % 256 := by
+      have h := UScalar.cast_val_eq .U8 (UScalar.mk (ty := .U32) (v.bv >>> 16))
+      simpa [b16, UScalar.bv_toNat] using h
+    have hb24 : b24.bv.toNat = (v.bv >>> 24).toNat % 256 := by
+      have h := UScalar.cast_val_eq .U8 (UScalar.mk (ty := .U32) (v.bv >>> 24))
+      simpa [b24, UScalar.bv_toNat] using h
+    rw [hb0, hb8, hb16, hb24, u32_bytes_eq]
+    rfl
+
+/-- PC pushes the reference's own program counter (truncated to 32 bits by the
+firmware's `evm_push_u32`) and advances by one. -/
+theorem reference_pc_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 88#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max) :
+    ∃ (w : AddReference.WordBytes) (p : Usize) (stk : Slice (Array U8 32#usize)),
+      evm_ref.word_u32 (UScalar.cast .U32 m.pc) = ok w ∧
+      AddReference.decode w = BitVec.ofNat 256 (m.pc.val % 2^32) ∧
+      p.val = m.pc.val + 1 ∧ stk.val = m.stack.val ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  obtain ⟨w, hw, hdec⟩ := word_u32_val (UScalar.cast .U32 m.pc)
+  have hcast : (UScalar.cast .U32 m.pc).val = m.pc.val % 2^32 := by
+    rw [UScalar.cast_val_eq]
+    rfl
+  let stk := Slice.from (m.stack.val ++ [w]) (by simpa using hspace)
+  have hpush : evm_ref.push m w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hspace, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨w, p, stk, hw, by rw [hdec, hcast], by simpa using hpv, Slice.from_val _ _, ?_⟩
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let i1 ← lift (UScalar.cast .U32 m.pc)
+    let a ← evm_ref.word_u32 i1
+    let m1 ← evm_ref.push m a
+    let i2 ← m1.pc + 1#usize
+    ok (m1.status, {m1 with pc := i2})) = _
+  simp [Aeneas.Std.lift, hw, hpush, hp, hrun]
+
 /-- A PUSH1 on the last byte rejects rather than padding the immediate. -/
 theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)
