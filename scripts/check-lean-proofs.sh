@@ -115,6 +115,15 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.decode_byte_value PicoEvm.StopRefinement.reference_byte_exact \
     PicoEvm.Guillotine.byte_agreement PicoEvm.Guillotine.byte_underflow_agreement \
     PicoEvm.Guillotine.byte_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_byte \
+    PicoEvm.StopRefinement.decode_inj PicoEvm.StopRefinement.decode_zero_iff \
+    PicoEvm.StopRefinement.word_iszero_agrees PicoEvm.StopRefinement.words_equal_agrees \
+    PicoEvm.StopRefinement.reference_eq_exact PicoEvm.StopRefinement.reference_iszero_exact \
+    PicoEvm.StopRefinement.reference_eq_underflow \
+    PicoEvm.StopRefinement.reference_iszero_underflow \
+    PicoEvm.Guillotine.eq_agreement PicoEvm.Guillotine.iszero_agreement \
+    PicoEvm.Guillotine.eq_underflow_agreement PicoEvm.Guillotine.iszero_underflow_agreement \
+    PicoEvm.Guillotine.eq_out_of_gas PicoEvm.Guillotine.iszero_out_of_gas \
+    PicoEvm.Guillotine.CheckedBlock.prepend_eq PicoEvm.Guillotine.CheckedBlock.prepend_iszero \
     PicoEvm.StopRefinement.reference_sload_pending PicoEvm.Guillotine.sload_pending_boundary \
     PicoEvm.Guillotine.push1_overflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \

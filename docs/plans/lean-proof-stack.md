@@ -207,7 +207,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   all-ones word: its extracted step agrees with the model on success and empty-stack underflow, and composes into
   checked traces. Below three model gas only the model rejects NOT. BYTE selects a big-endian byte through the
   proved 32-bit decoder: the model's shift-and-mask form equals the reference's direct array read, indices ≥ 32
-  or oversized yield zero on both sides, and underflow and trace composition are checked. The remaining opcode, host, and sentinel paths are open.
+  or oversized yield zero on both sides, and underflow and trace composition are checked. EQ and ISZERO scan 32
+  big-endian bytes: their extracted loops decide decoded equality and decoded zero, the reference steps push the
+  Boolean word, and the model bridges cover success, underflow, out-of-gas, and checked-trace composition. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

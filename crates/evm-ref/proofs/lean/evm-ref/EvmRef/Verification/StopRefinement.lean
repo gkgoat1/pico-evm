@@ -326,8 +326,7 @@ private theorem value_byte (bs : List (BitVec 8)) (i : Nat) (hi : i < bs.length)
   rw [Nat.add_mul_div_left _ _ hp, hsmall, Nat.zero_add, hmod]
 
 /-- The model's shift-and-mask operation selects the same big-endian byte as
-the extracted reference's direct array index. -/
-theorem decode_byte_value (a : AddReference.WordBytes) (i : Nat) (hi : i < 32) :
+the extracted reference's direct array index. -/theorem decode_byte_value (a : AddReference.WordBytes) (i : Nat) (hi : i < 32) :
     (AddReference.decode a).toNat >>> (8 * (31 - i)) % 256 =
       a.val[i]'(by rw [AddReference.size]; exact hi) := by
   have hlen : (AddReference.bytes a).reverse.length = 32 := by simp [AddReference.bytes]
@@ -347,6 +346,471 @@ theorem decode_byte_value (a : AddReference.WordBytes) (i : Nat) (hi : i < 32) :
     omega
   simp only [hidx]
   simp [AddReference.bytes]
+
+private theorem value_zero_iff (bs : List (BitVec 8)) :
+    ThumbAdd.value bs = 0 ↔ ∀ b ∈ bs, b = 0 := by
+  induction bs with
+  | nil => simp [ThumbAdd.value]
+  | cons b bs ih =>
+    have he : ThumbAdd.value (b :: bs) = 0 ↔ b.toNat = 0 ∧ ThumbAdd.value bs = 0 := by
+      simp only [ThumbAdd.value]
+      omega
+    rw [he, ih]
+    simp only [List.forall_mem_cons]
+    constructor
+    · rintro ⟨hb, ht⟩
+      exact ⟨BitVec.eq_of_toNat_eq hb, ht⟩
+    · rintro ⟨rfl, ht⟩
+      exact ⟨rfl, ht⟩
+
+/-- The little-endian byte value is injective on fixed-length lists. -/
+private theorem value_inj {xs ys : List (BitVec 8)} (hl : xs.length = ys.length)
+    (h : ThumbAdd.value xs = ThumbAdd.value ys) : xs = ys := by
+  apply List.ext_getElem hl
+  intro i hi1 hi2
+  apply BitVec.eq_of_toNat_eq
+  rw [← value_byte xs i hi1, ← value_byte ys i hi2, h]
+
+/-- Two words with equal decodings have equal byte lists. -/
+theorem decode_inj {a b : AddReference.WordBytes}
+    (h : AddReference.decode a = AddReference.decode b) :
+    AddReference.bytes a = AddReference.bytes b := by
+  have hla : (AddReference.bytes a).reverse.length = 32 := by simp [AddReference.bytes]
+  have hlb : (AddReference.bytes b).reverse.length = 32 := by simp [AddReference.bytes]
+  have hta := ThumbMul.value_lt (AddReference.bytes a).reverse
+  rw [hla] at hta
+  have htb := ThumbMul.value_lt (AddReference.bytes b).reverse
+  rw [hlb] at htb
+  have hpow : (256:Nat)^32 = 2^256 := by norm_num
+  rw [hpow] at hta htb
+  have hv : ThumbAdd.value (AddReference.bytes a).reverse =
+      ThumbAdd.value (AddReference.bytes b).reverse := by
+    have hto := congrArg BitVec.toNat h
+    rw [AddReference.decode_value, AddReference.decode_value] at hto
+    simp only [BitVec.toNat_ofNat] at hto
+    rw [Nat.mod_eq_of_lt hta, Nat.mod_eq_of_lt htb] at hto
+    exact hto
+  have hrev := value_inj (by simp [AddReference.bytes]) hv
+  exact List.reverse_inj.mp hrev
+
+/-- A word decodes to zero iff its little-endian byte value is zero. -/
+theorem decode_zero_iff (a : AddReference.WordBytes) :
+    AddReference.decode a = 0 ↔ ThumbAdd.value (AddReference.bytes a) = 0 := by
+  have hlen : (AddReference.bytes a).reverse.length = 32 := by simp [AddReference.bytes]
+  have hlt := ThumbMul.value_lt (AddReference.bytes a).reverse
+  rw [hlen] at hlt
+  have hpow : (256:Nat)^32 = 2^256 := by norm_num
+  rw [hpow] at hlt
+  constructor
+  · intro h
+    have hv0 : ThumbAdd.value (AddReference.bytes a).reverse = 0 := by
+      have hto := congrArg BitVec.toNat h
+      rw [AddReference.decode_value] at hto
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at hto
+      simpa using hto
+    have hz := (value_zero_iff _).mp hv0
+    exact (value_zero_iff _).mpr (fun b hb => hz b (List.mem_reverse.mpr hb))
+  · intro h
+    have hz := (value_zero_iff _).mp h
+    have hv0 : ThumbAdd.value (AddReference.bytes a).reverse = 0 :=
+      (value_zero_iff _).mpr (fun b hb => hz b (List.mem_reverse.mp hb))
+    rw [AddReference.decode_value, hv0]
+    simp
+
+/-- Dropping one byte of the big-endian list splits off the indexed byte. -/
+private theorem bytes_drop_succ (a : AddReference.WordBytes) (n : Usize)
+    (ha : n.val < a.val.length) :
+    (AddReference.bytes a).drop n.val =
+      U8.bv (a.val[n.val]) :: (AddReference.bytes a).drop (n.val + 1) := by
+  have hsize := AddReference.size a
+  have ha' : n.val < (AddReference.bytes a).length := by
+    simp [AddReference.bytes]
+    omega
+  rw [List.drop_eq_getElem_cons ha']
+  simp [AddReference.bytes, List.getElem_map]
+
+/-- The forward zero-scan returns whether the remaining little-endian value is zero. -/
+private theorem iszero_loop (a : AddReference.WordBytes) (n : Usize) (hn : n.val ≤ 32) :
+    ∃ r, evm_ref.word_iszero_loop (XorReference.rangeFrom n) a = ok r ∧
+      r = decide (ThumbAdd.value ((AddReference.bytes a).drop n.val) = 0) := by
+  unfold evm_ref.word_iszero_loop
+  rw [Aeneas.Std.loop.eq_1]
+  by_cases h32 : n.val = 32
+  · have hn' : n = 32#usize := by scalar_tac
+    subst n
+    refine ⟨true, ?_, ?_⟩
+    · simp [evm_ref.word_iszero_loop.body, XorReference.next32]
+    · have hl : (AddReference.bytes a).length = 32 := by simp [AddReference.bytes]
+      have hd : (AddReference.bytes a).drop (32#usize).val = [] := by
+        rw [show (32#usize).val = 32 by decide, ← hl, List.drop_length]
+      rw [hd]
+      simp [ThumbAdd.value]
+  · have hlt : n.val < 32 := by omega
+    have hn1 : (n.wrapping_add 1#usize).val = n.val + 1 := XorReference.next_val n hlt
+    have ha : n.val < a.val.length := by rwa [AddReference.size]
+    have hread : a.index_usize n = ok a.val[n.val] := by
+      simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem ha]
+    have hnext : XorReference.next (XorReference.rangeFrom n) =
+        ok (.some n, XorReference.rangeFrom (n.wrapping_add 1#usize)) := XorReference.next_lt n hlt
+    have hdrop := bytes_drop_succ a n ha
+    by_cases hz : a.val[n.val].val = 0
+    · have hz0 : a.val[n.val] = 0#u8 := UScalar.eq_of_val_eq (by rw [hz]; simp)
+      have hbody : evm_ref.word_iszero_loop.body a (XorReference.rangeFrom n) =
+          ok (ControlFlow.cont (XorReference.rangeFrom (n.wrapping_add 1#usize))) := by
+        simp [evm_ref.word_iszero_loop.body, hnext, hread, hz0]
+      obtain ⟨r, hr, hres⟩ := iszero_loop a (n.wrapping_add 1#usize) (by omega)
+      refine ⟨r, ?_, ?_⟩
+      · simpa [hbody, evm_ref.word_iszero_loop] using hr
+      · rw [hres, hn1, hdrop]
+        simp [ThumbAdd.value, hz]
+    · have hne : a.val[n.val] ≠ 0#u8 := by
+        intro hc
+        rw [hc] at hz
+        exact hz (by simp)
+      have hbody : evm_ref.word_iszero_loop.body a (XorReference.rangeFrom n) =
+          ok (ControlFlow.done false) := by
+        simp [evm_ref.word_iszero_loop.body, hnext, hread]
+        exact hz
+      refine ⟨false, ?_, ?_⟩
+      · simp [hbody]
+      · rw [hn1] at *
+        rw [hdrop]
+        have hne' : ThumbAdd.value
+            (U8.bv (a.val[n.val]) :: (AddReference.bytes a).drop (n.val + 1)) ≠ 0 := by
+          intro hc
+          simp only [ThumbAdd.value, U8.bv_toNat] at hc
+          omega
+        exact decide_eq_false hne' |>.symm
+termination_by 32 - n.val
+decreasing_by
+  show 32 - (n.wrapping_add 1#usize).val < 32 - n.val
+  omega
+
+/-- The forward equality scan returns whether the remaining values agree. -/
+private theorem weq_loop (a b : AddReference.WordBytes) (n : Usize) (hn : n.val ≤ 32) :
+    ∃ r, evm_ref.words_equal_loop (XorReference.rangeFrom n) a b = ok r ∧
+      r = decide (ThumbAdd.value ((AddReference.bytes a).drop n.val) =
+        ThumbAdd.value ((AddReference.bytes b).drop n.val)) := by
+  unfold evm_ref.words_equal_loop
+  rw [Aeneas.Std.loop.eq_1]
+  by_cases h32 : n.val = 32
+  · have hn' : n = 32#usize := by scalar_tac
+    subst n
+    refine ⟨true, ?_, ?_⟩
+    · simp [evm_ref.words_equal_loop.body, XorReference.next32]
+    · have hla : (AddReference.bytes a).length = 32 := by simp [AddReference.bytes]
+      have hlb : (AddReference.bytes b).length = 32 := by simp [AddReference.bytes]
+      have hda : (AddReference.bytes a).drop (32#usize).val = [] := by
+        rw [show (32#usize).val = 32 by decide, ← hla, List.drop_length]
+      have hdb : (AddReference.bytes b).drop (32#usize).val = [] := by
+        rw [show (32#usize).val = 32 by decide, ← hlb, List.drop_length]
+      rw [hda, hdb]
+      simp [ThumbAdd.value]
+  · have hlt : n.val < 32 := by omega
+    have hn1 : (n.wrapping_add 1#usize).val = n.val + 1 := XorReference.next_val n hlt
+    have ha : n.val < a.val.length := by rwa [AddReference.size]
+    have hb : n.val < b.val.length := by rwa [AddReference.size]
+    have hreada : a.index_usize n = ok a.val[n.val] := by
+      simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem ha]
+    have hreadb : b.index_usize n = ok b.val[n.val] := by
+      simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem hb]
+    have hnext : XorReference.next (XorReference.rangeFrom n) =
+        ok (.some n, XorReference.rangeFrom (n.wrapping_add 1#usize)) := XorReference.next_lt n hlt
+    have hdropa := bytes_drop_succ a n ha
+    have hdropb := bytes_drop_succ b n hb
+    by_cases hv : a.val[n.val] = b.val[n.val]
+    · have hbody : evm_ref.words_equal_loop.body a b (XorReference.rangeFrom n) =
+          ok (ControlFlow.cont (XorReference.rangeFrom (n.wrapping_add 1#usize))) := by
+        simp [evm_ref.words_equal_loop.body, hnext, hreada, hreadb, hv]
+      obtain ⟨r, hr, hres⟩ := weq_loop a b (n.wrapping_add 1#usize) (by omega)
+      refine ⟨r, ?_, ?_⟩
+      · simpa [hbody, evm_ref.words_equal_loop] using hr
+      · rw [hres, hn1, hdropa, hdropb, hv]
+        simp [ThumbAdd.value]
+    · have hbody : evm_ref.words_equal_loop.body a b (XorReference.rangeFrom n) =
+          ok (ControlFlow.done false) := by
+        simp [evm_ref.words_equal_loop.body, hnext, hreada, hreadb]
+        intro hc
+        exact hv (UScalar.eq_of_val_eq hc)
+      refine ⟨false, ?_, ?_⟩
+      · simp [hbody]
+      · rw [hdropa, hdropb]
+        have hne' : ThumbAdd.value
+            (U8.bv (a.val[n.val]) :: (AddReference.bytes a).drop (n.val + 1)) ≠
+          ThumbAdd.value
+            (U8.bv (b.val[n.val]) :: (AddReference.bytes b).drop (n.val + 1)) := by
+          intro hc
+          simp only [ThumbAdd.value, U8.bv_toNat] at hc
+          have hla : ((AddReference.bytes a).drop (n.val + 1)).length = 32 - n.val - 1 := by
+            simp [AddReference.bytes]; omega
+          have hlb : ((AddReference.bytes b).drop (n.val + 1)).length = 32 - n.val - 1 := by
+            simp [AddReference.bytes]; omega
+          have hlt_a := ThumbMul.value_lt ((AddReference.bytes a).drop (n.val + 1))
+          rw [hla] at hlt_a
+          have hlt_b := ThumbMul.value_lt ((AddReference.bytes b).drop (n.val + 1))
+          rw [hlb] at hlt_b
+          have h1 : a.val[n.val].val < 256 := by
+            have := a.val[n.val].bv.isLt
+            simpa using this
+          have h2 : b.val[n.val].val < 256 := by
+            have := b.val[n.val].bv.isLt
+            simpa using this
+          have hhead : a.val[n.val].val = b.val[n.val].val := by omega
+          exact hv (UScalar.eq_of_val_eq hhead)
+        exact decide_eq_false hne' |>.symm
+termination_by 32 - n.val
+decreasing_by
+  show 32 - (n.wrapping_add 1#usize).val < 32 - n.val
+  omega
+
+/-- The extracted zero-scan decides whether the decoded word is zero. -/
+theorem word_iszero_agrees (a : AddReference.WordBytes) :
+    evm_ref.word_iszero a = ok (decide (AddReference.decode a = 0)) := by
+  obtain ⟨r, hr, hres⟩ := iszero_loop a 0#usize (by simp)
+  unfold evm_ref.word_iszero
+  refine Eq.trans hr ?_
+  rw [hres]
+  simp only [show (↑0#usize : Nat) = 0 by decide, List.drop_zero]
+  congr 1
+  exact decide_eq_decide.mpr (decode_zero_iff a).symm
+
+/-- The extracted byte comparison decides decoded equality. -/
+theorem words_equal_agrees (a b : AddReference.WordBytes) :
+    evm_ref.words_equal a b = ok (decide (AddReference.decode a = AddReference.decode b)) := by
+  obtain ⟨r, hr, hres⟩ := weq_loop a b 0#usize (by simp)
+  have hiff : (ThumbAdd.value (AddReference.bytes a) = ThumbAdd.value (AddReference.bytes b)) ↔
+      (AddReference.decode a = AddReference.decode b) := by
+    constructor
+    · intro h
+      have hba : AddReference.bytes a = AddReference.bytes b :=
+        value_inj (by simp [AddReference.bytes]) h
+      unfold AddReference.decode
+      rw [hba]
+    · intro h
+      exact congrArg ThumbAdd.value (decode_inj h)
+  unfold evm_ref.words_equal
+  refine Eq.trans hr ?_
+  rw [hres]
+  simp only [show (↑0#usize : Nat) = 0 by decide, List.drop_zero]
+  congr 1
+  exact decide_eq_decide.mpr hiff
+
+private theorem decode_word_u8_val (b : U8) (w : AddReference.WordBytes)
+    (hw : evm_ref.word_u8 b = ok w) :
+    AddReference.decode w = BitVec.ofNat 256 b.val := by
+  unfold evm_ref.word_u8 at hw
+  have he := RustM.ok_injective hw
+  subst w
+  apply BitVec.eq_of_toNat_eq
+  simp only [AddReference.decode, BitVec.toNat_setWidth, BitVec.fromBEBytes, BitVec.toNat_cast]
+  change (BitVec.fromLEBytes (U8.bv b :: List.replicate 31 (0:BitVec 8))).toNat % 2^256 =
+    b.val % 2^256
+  rw [BitVec.fromLEBytes.eq_2,
+    show BitVec.fromLEBytes (List.replicate 31 (0:BitVec 8)) = 0 by decide]
+  simp [BitVec.toNat_setWidth]
+
+/-- Shared shape for two-operand opcodes that choose their result word inside
+each branch of a Boolean condition. -/
+private def condPushBody
+    (cond : AddReference.WordBytes → AddReference.WordBytes → RustM Bool)
+    (yes no : RustM AddReference.WordBytes)
+    (m : Machine) : RustM (Status × Machine) := do
+  let (r, m₁) ← evm_ref.pop m
+  let (r', m₂) ← evm_ref.pop m₁
+  match r with
+  | .Ok a =>
+    match r' with
+    | .Ok b => do
+      let c ← cond b a
+      if c then do
+        let w ← yes
+        let t ← evm_ref.push m₂ w
+        let p ← t.pc + 1#usize
+        ok (t.status, { t with pc := p })
+      else do
+        let w ← no
+        let t ← evm_ref.push m₂ w
+        let p ← t.pc + 1#usize
+        ok (t.status, { t with pc := p })
+    | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})
+  | .Err _ => ok (.Underflow, {m₂ with status := .Underflow})
+
+/-- Shared shape for one-operand opcodes that choose their result word inside
+each branch of a Boolean condition. -/
+private def unaryCondBody
+    (cond : AddReference.WordBytes → RustM Bool)
+    (yes no : RustM AddReference.WordBytes)
+    (m : Machine) : RustM (Status × Machine) := do
+  let (r, m₁) ← evm_ref.pop m
+  match r with
+  | .Ok a => do
+    let c ← cond a
+    if c then do
+      let w ← yes
+      let t ← evm_ref.push m₁ w
+      let p ← t.pc + 1#usize
+      ok (t.status, { t with pc := p })
+    else do
+      let w ← no
+      let t ← evm_ref.push m₁ w
+      let p ← t.pc + 1#usize
+      ok (t.status, { t with pc := p })
+  | .Err _ => ok (.Underflow, {m₁ with status := .Underflow})
+
+private theorem cond_two_success (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (cond : AddReference.WordBytes → AddReference.WordBytes → RustM Bool)
+    (yes no : RustM AddReference.WordBytes)
+    (hbody : evm_ref.step m = condPushBody cond yes no m)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top])
+    (c : Bool) (hc : cond second top = ok c)
+    (w : AddReference.WordBytes) (hw : (if c then yes else no) = ok w) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨st₁, hst₁, hpop₁⟩ := pop_last m (pre ++ [second]) top hs
+  obtain ⟨st₂, hst₂, hpop₂⟩ := pop_last {m with stack := st₁} pre second hst₁
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hcap : pre.length + 1 ≤ Usize.max := by
+    have hm := m.stack.property
+    simp [hs] at hm
+    omega
+  let stk : alloc.vec.Vec AddReference.WordBytes := Slice.from (pre ++ [w]) (by simpa using hcap)
+  have hpush : evm_ref.push {m with stack := st₂} w = ok {m with stack := stk} := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₂, hcap, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨p, stk, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  simp only [hrun] at hpop₁ hpop₂ hpush
+  rw [hbody]
+  cases c
+  · have hw' : no = ok w := by simpa using hw
+    simp [condPushBody, hpop₁, hpop₂, hc, hw', hpush, hp, hrun]
+  · have hw' : yes = ok w := by simpa using hw
+    simp [condPushBody, hpop₁, hpop₂, hc, hw', hpush, hp, hrun]
+
+private theorem cond_one_success (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (cond : AddReference.WordBytes → RustM Bool)
+    (yes no : RustM AddReference.WordBytes)
+    (hbody : evm_ref.step m = unaryCondBody cond yes no m)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a])
+    (c : Bool) (hc : cond a = ok c)
+    (w : AddReference.WordBytes) (hw : (if c then yes else no) = ok w) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨st₁, hst₁, hpop₁⟩ := pop_last m pre a hs
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  have hcap : pre.length + 1 ≤ Usize.max := by
+    have hm := m.stack.property
+    simp [hs] at hm
+    omega
+  let stk : alloc.vec.Vec AddReference.WordBytes := Slice.from (pre ++ [w]) (by simpa using hcap)
+  have hpush : evm_ref.push {m with stack := st₁} w = ok {m with stack := stk} := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hst₁, hcap, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨p, stk, by simpa using hpv, Slice.from_val _ _, ?_⟩
+  simp only [hrun] at hpop₁ hpush
+  rw [hbody]
+  cases c
+  · have hw' : no = ok w := by simpa using hw
+    simp [unaryCondBody, hpop₁, hc, hw', hpush, hp, hrun]
+  · have hw' : yes = ok w := by simpa using hw
+    simp [unaryCondBody, hpop₁, hc, hw', hpush, hp, hrun]
+
+/-- EQ: compare two words and push the Boolean result as a word. -/
+theorem reference_eq_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 20#u8)
+    (pre : List AddReference.WordBytes) (second top : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [second]) ++ [top]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w =
+        (if AddReference.decode second = AddReference.decode top then (1 : BitVec 256) else 0) ∧
+      evm_ref.step m = ok (.Running, {m with pc := p, stack := stk}) := by
+  let cond : AddReference.WordBytes → AddReference.WordBytes → RustM Bool :=
+    fun second top => evm_ref.words_equal second top
+  let yes : RustM AddReference.WordBytes := evm_ref.word_u8 1#u8
+  let no : RustM AddReference.WordBytes := evm_ref.word_u8 0#u8
+  have hbody : evm_ref.step m = condPushBody cond yes no m := by
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+      Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+      rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+      code_index _ _ hpc, hop, condPushBody, cond, yes, no]
+    rfl
+  have hwe := words_equal_agrees second top
+  by_cases hq : AddReference.decode second = AddReference.decode top
+  · have hc : cond second top = ok true := by
+      simp only [cond]
+      rw [hwe]
+      simp [hq]
+    obtain ⟨w, hw⟩ : ∃ w, evm_ref.word_u8 1#u8 = ok w := ⟨_, rfl⟩
+    have hbr : (if true then yes else no) = ok w := by simpa [yes] using hw
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      cond_two_success m hrun hpc cond yes no hbody pre second top hs true hc w hbr
+    refine ⟨p, stk, w, hp, hstk, ?_, hstep⟩
+    rw [decode_word_u8_val 1#u8 w hw]
+    simp [hq]
+  · have hc : cond second top = ok false := by
+      simp only [cond]
+      rw [hwe]
+      simp [hq]
+    obtain ⟨w, hw⟩ : ∃ w, evm_ref.word_u8 0#u8 = ok w := ⟨_, rfl⟩
+    have hbr : (if false then yes else no) = ok w := by simpa [no] using hw
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      cond_two_success m hrun hpc cond yes no hbody pre second top hs false hc w hbr
+    refine ⟨p, stk, w, hp, hstk, ?_, hstep⟩
+    rw [decode_word_u8_val 0#u8 w hw]
+    simp [hq]
+
+/-- ISZERO: replace a word by one iff it is zero. -/
+theorem reference_iszero_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 21#u8)
+    (pre : List AddReference.WordBytes) (a : AddReference.WordBytes)
+    (hs : m.stack.val = pre ++ [a]) :
+    ∃ p : Usize, ∃ stk : alloc.vec.Vec AddReference.WordBytes, ∃ w : AddReference.WordBytes,
+      p.val = m.pc.val + 1 ∧ stk.val = pre ++ [w] ∧
+      AddReference.decode w =
+        (if AddReference.decode a = 0 then (1 : BitVec 256) else 0) ∧
+      evm_ref.step m = ok (.Running, {m with pc := p, stack := stk}) := by
+  let cond : AddReference.WordBytes → RustM Bool := fun a => evm_ref.word_iszero a
+  let yes : RustM AddReference.WordBytes := evm_ref.word_u8 1#u8
+  let no : RustM AddReference.WordBytes := evm_ref.word_u8 0#u8
+  have hbody : evm_ref.step m = unaryCondBody cond yes no m := by
+    simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+      Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+      rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+      code_index _ _ hpc, hop, unaryCondBody, cond, yes, no]
+    rfl
+  have hwi := word_iszero_agrees a
+  by_cases hq : AddReference.decode a = 0
+  · have hc : cond a = ok true := by
+      simp only [cond]
+      rw [hwi]
+      simp [hq]
+    obtain ⟨w, hw⟩ : ∃ w, evm_ref.word_u8 1#u8 = ok w := ⟨_, rfl⟩
+    have hbr : (if true then yes else no) = ok w := by simpa [yes] using hw
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      cond_one_success m hrun hpc cond yes no hbody pre a hs true hc w hbr
+    refine ⟨p, stk, w, hp, hstk, ?_, hstep⟩
+    rw [decode_word_u8_val 1#u8 w hw]
+    simp [hq]
+  · have hc : cond a = ok false := by
+      simp only [cond]
+      rw [hwi]
+      simp only [hq, decide_false]
+    obtain ⟨w, hw⟩ : ∃ w, evm_ref.word_u8 0#u8 = ok w := ⟨_, rfl⟩
+    have hbr : (if false then yes else no) = ok w := by simpa [no] using hw
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      cond_one_success m hrun hpc cond yes no hbody pre a hs false hc w hbr
+    refine ⟨p, stk, w, hp, hstk, ?_, hstep⟩
+    rw [decode_word_u8_val 0#u8 w hw]
+    have h0 : (0#u8).val = 0 := by decide
+    rw [h0]
+    rw [ite_eq_right hq]
+    decide
 
 /-- XOR with two operands replaces the stack suffix and advances one byte. -/
 theorem reference_xor_exact (m : Machine) (hrun : m.status = .Running)
@@ -754,6 +1218,20 @@ theorem reference_not_underflow (m : Machine) (hrun : m.status = .Running)
     code_index _ _ hpc, hop, hp]
   rfl
 
+/-- An empty ISZERO stack underflows without computing a predicate. -/
+theorem reference_iszero_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 21#u8)
+    (hs : m.stack.val = []) :
+    evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  have hp : evm_ref.pop m = ok (.Err .Underflow, m) := by
+    simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
+      core.option.Option.ok_or]
+  simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default,
+    Status.Insts.CoreCmpPartialEqStatus.eq, alloc.vec.Vec.len,
+    rust_primitives.sequence.seq_len, UScalar.le_equiv, Nat.not_le.mpr hpc,
+    code_index _ _ hpc, hop, hp]
+  rfl
+
 /-- With no destination, JUMP underflows before decoding or checking targets. -/
 theorem reference_jump_underflow (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 86#u8)
@@ -775,9 +1253,10 @@ private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
 
 private theorem two_pop_underflow (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length)
-    (hop : (((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
+    (hop : ((((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
       m.code.val[m.pc.val] = 2#u8) ∨ m.code.val[m.pc.val] = 3#u8) ∨
-      (m.code.val[m.pc.val] = 24#u8 ∨ m.code.val[m.pc.val] = 26#u8))
+      (m.code.val[m.pc.val] = 24#u8 ∨ m.code.val[m.pc.val] = 26#u8)) ∨
+      m.code.val[m.pc.val] = 20#u8)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) := by
@@ -785,7 +1264,7 @@ private theorem two_pop_underflow (m : Machine) (hrun : m.status = .Running)
   | nil =>
     refine ⟨m.stack, he, ?_⟩
     have hp := pop_empty m he
-    rcases hop with (((hop | hop) | hop) | hop) | hop | hop <;>
+    rcases hop with ((((hop | hop) | hop) | hop) | hop | hop) | hop <;>
       (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
         alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
         Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp]; rfl)
@@ -797,7 +1276,7 @@ private theorem two_pop_underflow (m : Machine) (hrun : m.status = .Running)
     have hp₂ := pop_empty {m with stack := stk} hstk
     simp only [hrun] at hp₂
     refine ⟨stk, hstk, ?_⟩
-    rcases hop with (((hop | hop) | hop) | hop) | hop | hop <;>
+    rcases hop with ((((hop | hop) | hop) | hop) | hop | hop) | hop <;>
       (simp [evm_ref.step, hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
         alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
         Nat.not_le.mpr hpc, code_index _ _ hpc, hop, hp, hp₂]; rfl)
@@ -809,7 +1288,7 @@ theorem reference_two_pop_underflow (m : Machine) (hrun : m.status = .Running)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
-  two_pop_underflow m hrun hpc (.inl (.inl (.inl hop))) hs
+  two_pop_underflow m hrun hpc (.inl (.inl (.inl (.inl hop)))) hs
 
 /-- MUL underflow leaves the reference PC unchanged and consumes a lone operand. -/
 theorem reference_mul_underflow (m : Machine) (hrun : m.status = .Running)
@@ -817,7 +1296,7 @@ theorem reference_mul_underflow (m : Machine) (hrun : m.status = .Running)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
-  two_pop_underflow m hrun hpc (.inl (.inl (.inr hop))) hs
+  two_pop_underflow m hrun hpc (.inl (.inl (.inl (.inr hop)))) hs
 
 /-- SUB underflow leaves the reference PC unchanged and consumes a lone operand. -/
 theorem reference_sub_underflow (m : Machine) (hrun : m.status = .Running)
@@ -825,7 +1304,7 @@ theorem reference_sub_underflow (m : Machine) (hrun : m.status = .Running)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
-  two_pop_underflow m hrun hpc (.inl (.inr hop)) hs
+  two_pop_underflow m hrun hpc (.inl (.inl (.inr hop))) hs
 
 /-- XOR underflow leaves the reference PC unchanged and consumes a lone operand. -/
 theorem reference_xor_underflow (m : Machine) (hrun : m.status = .Running)
@@ -833,7 +1312,7 @@ theorem reference_xor_underflow (m : Machine) (hrun : m.status = .Running)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
-  two_pop_underflow m hrun hpc (.inr (.inl hop)) hs
+  two_pop_underflow m hrun hpc (.inl (.inr (.inl hop))) hs
 
 /-- BYTE underflow leaves the reference PC unchanged and consumes a lone operand. -/
 theorem reference_byte_underflow (m : Machine) (hrun : m.status = .Running)
@@ -841,7 +1320,15 @@ theorem reference_byte_underflow (m : Machine) (hrun : m.status = .Running)
     (hs : m.stack.val.length < 2) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
       evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
-  two_pop_underflow m hrun hpc (.inr (.inr hop)) hs
+  two_pop_underflow m hrun hpc (.inl (.inr (.inr hop))) hs
+
+/-- EQ underflow leaves the reference PC unchanged and consumes a lone operand. -/
+theorem reference_eq_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 20#u8)
+    (hs : m.stack.val.length < 2) :
+    ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = [] ∧
+      evm_ref.step m = ok (.Underflow, {m with stack := stk, status := .Underflow}) :=
+  two_pop_underflow m hrun hpc (.inr hop) hs
 
 /-- SLOAD is the host-callback boundary: the extracted reference does not model
 storage, so it returns `Pending` with the machine otherwise unchanged. -/

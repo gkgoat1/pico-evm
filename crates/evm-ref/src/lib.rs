@@ -129,6 +129,26 @@ pub fn xor_word(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
     out
 }
 
+/// Compare two words byte-wise, most significant first.
+pub fn words_equal(a: [u8; 32], b: [u8; 32]) -> bool {
+    for i in 0..32 {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// ISZERO: one when all bytes are zero.
+pub fn word_iszero(a: [u8; 32]) -> bool {
+    for i in 0..32 {
+        if a[i] != 0 {
+            return false;
+        }
+    }
+    true
+}
+
 #[rustfmt::skip]
 const ONES: [u8; 32] = [
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -198,6 +218,20 @@ pub fn step(m: &mut Machine) -> Status {
         0x1a => match (pop(m), pop(m)) {
             (Ok(index), Ok(word)) => {
                 push(m, byte_word(index, word));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x14 => match (pop(m), pop(m)) {
+            (Ok(a), Ok(b)) => {
+                push(m, word_u8(if words_equal(b, a) { 1 } else { 0 }));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x15 => match pop(m) {
+            Ok(a) => {
+                push(m, word_u8(if word_iszero(a) { 1 } else { 0 }));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -420,6 +454,34 @@ mod tests {
         assert!(!is_jumpdest(&code, 34));
         assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
         assert!(is_jumpdest(&[0x5b], 0));
+    }
+
+    #[test]
+    fn eq_iszero_compare_bytes_and_underflow() {
+        for (a, b, expected) in [
+            (word_u8(7), word_u8(7), 1u8),
+            (word_u8(7), word_u8(8), 0u8),
+            (word_u8(0), word_u8(0), 1u8),
+        ] {
+            let mut m = Machine::new(vec![0x14]);
+            m.stack.push(b);
+            m.stack.push(a);
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![word_u8(expected)]);
+        }
+        let mut m = Machine::new(vec![0x14]);
+        m.stack.push(word_u8(1));
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert!(m.stack.is_empty());
+
+        for (a, expected) in [(word_u8(0), 1u8), (word_u8(9), 0u8)] {
+            let mut m = Machine::new(vec![0x15]);
+            m.stack.push(a);
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![word_u8(expected)]);
+        }
+        let mut m = Machine::new(vec![0x15]);
+        assert_eq!(step(&mut m), Status::Underflow);
     }
 
     #[test]
