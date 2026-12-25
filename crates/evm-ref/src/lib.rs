@@ -145,6 +145,19 @@ pub fn or_word(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
     out
 }
 
+/// Unsigned less-than on two words, big-endian byte comparison.
+pub fn words_lt(a: [u8; 32], b: [u8; 32]) -> bool {
+    for i in 0..32 {
+        if a[i] < b[i] {
+            return true;
+        }
+        if a[i] > b[i] {
+            return false;
+        }
+    }
+    false
+}
+
 /// Compare two words byte-wise, most significant first.
 pub fn words_equal(a: [u8; 32], b: [u8; 32]) -> bool {
     for i in 0..32 {
@@ -213,6 +226,20 @@ pub fn step(m: &mut Machine) -> Status {
         0x03 => match (pop(m), pop(m)) {
             (Ok(top), Ok(second)) => {
                 push(m, wrapping_sub(top, second));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x10 => match (pop(m), pop(m)) {
+            (Ok(a), Ok(b)) => {
+                push(m, word_u8(if words_lt(a, b) { 1 } else { 0 }));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x11 => match (pop(m), pop(m)) {
+            (Ok(a), Ok(b)) => {
+                push(m, word_u8(if words_lt(b, a) { 1 } else { 0 }));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -513,6 +540,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lt_gt_compare_big_endian_words_and_underflow() {
+        let mut a = word_u8(0);
+        let mut b = word_u8(0);
+        a[0] = 1;
+        b[0] = 2;
+        for (op, top, second, expected) in [
+            (0x10u8, a, b, word_u8(1)),
+            (0x10u8, b, a, word_u8(0)),
+            (0x11u8, a, b, word_u8(0)),
+            (0x11u8, b, a, word_u8(1)),
+        ] {
+            let mut m = Machine::new(vec![op]);
+            m.stack.push(second);
+            m.stack.push(top);
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![expected]);
+        }
+        for op in [0x10u8, 0x11u8] {
+            let mut m = Machine::new(vec![op]);
+            m.stack.push(a);
+            assert_eq!(step(&mut m), Status::Underflow);
+            assert!(m.stack.is_empty());
+        }
+    }
+
+    #[test]
     fn eq_iszero_compare_bytes_and_underflow() {
         for (a, b, expected) in [
             (word_u8(7), word_u8(7), 1u8),

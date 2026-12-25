@@ -156,6 +156,9 @@ The firmware's `evm_u256_eqw` and `evm_u256_iszerow` loops remain separate Thumb
 AND and OR reuse a generalized byte-wise forward-loop lemma (`BitwiseReference`); their reference steps, model
 bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's `evm_u256_and` and
 `evm_u256_or` loops remain separate Thumb obligations.
+LT and GT compare the big-endian byte lists through one forward scan (`words_lt`); their reference steps,
+model bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's `evm_u256_lt`
+and `evm_u256_gt` loops remain separate Thumb obligations.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
