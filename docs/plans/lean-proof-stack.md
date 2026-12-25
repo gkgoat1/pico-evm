@@ -209,7 +209,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   proved 32-bit decoder: the model's shift-and-mask form equals the reference's direct array read, indices ≥ 32
   or oversized yield zero on both sides, and underflow and trace composition are checked. EQ and ISZERO scan 32
   big-endian bytes: their extracted loops decide decoded equality and decoded zero, the reference steps push the
-  Boolean word, and the model bridges cover success, underflow, out-of-gas, and checked-trace composition. The remaining opcode, host, and sentinel paths are open.
+  Boolean word, and the model bridges cover success, underflow, out-of-gas, and checked-trace composition. AND
+  and OR share a generalized byte-wise loop lemma (`BitwiseReference`), with the same success, underflow,
+  out-of-gas, and checked-trace coverage. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

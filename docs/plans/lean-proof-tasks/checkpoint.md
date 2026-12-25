@@ -153,6 +153,9 @@ EQ and ISZERO scan the big-endian word bytes; the extracted loops decide decoded
 and `decode_inj`/`decode_zero_iff` carry those results to `Word.eq`/`Word.iszero`. The reference steps,
 the model bridges, both underflow shapes, the out-of-gas boundary, and checked-trace composition are gated.
 The firmware's `evm_u256_eqw` and `evm_u256_iszerow` loops remain separate Thumb obligations.
+AND and OR reuse a generalized byte-wise forward-loop lemma (`BitwiseReference`); their reference steps, model
+bridges, underflow, out-of-gas, and checked-trace composition are gated. The firmware's `evm_u256_and` and
+`evm_u256_or` loops remain separate Thumb obligations.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file
