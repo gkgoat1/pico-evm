@@ -112,6 +112,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.reference_not_underflow \
     PicoEvm.Guillotine.not_agreement PicoEvm.Guillotine.not_underflow_agreement \
     PicoEvm.Guillotine.not_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_not \
+    PicoEvm.StopRefinement.decode_byte_value PicoEvm.StopRefinement.reference_byte_exact \
+    PicoEvm.Guillotine.byte_agreement PicoEvm.Guillotine.byte_underflow_agreement \
+    PicoEvm.Guillotine.byte_out_of_gas PicoEvm.Guillotine.CheckedBlock.prepend_byte \
     PicoEvm.StopRefinement.reference_sload_pending PicoEvm.Guillotine.sload_pending_boundary \
     PicoEvm.Guillotine.push1_overflow_agreement \
     PicoEvm.ThumbDispatch.threadedTail_correct PicoEvm.ThumbDispatch.nonpagedNext_eq \

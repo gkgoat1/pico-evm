@@ -205,7 +205,9 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   underflow are proved, and `CheckedBlock.prepend_jump` composes valid forward and backward jumps. Below eight
   model gas only the model rejects JUMP; the reference has no gas meter. NOT is implemented as XOR with a proved
   all-ones word: its extracted step agrees with the model on success and empty-stack underflow, and composes into
-  checked traces. Below three model gas only the model rejects NOT. The remaining opcode, host, and sentinel paths are open.
+  checked traces. Below three model gas only the model rejects NOT. BYTE selects a big-endian byte through the
+  proved 32-bit decoder: the model's shift-and-mask form equals the reference's direct array read, indices ≥ 32
+  or oversized yield zero on both sides, and underflow and trace composition are checked. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register

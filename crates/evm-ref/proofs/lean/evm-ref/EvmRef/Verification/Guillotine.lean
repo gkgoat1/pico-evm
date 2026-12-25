@@ -278,8 +278,6 @@ theorem not_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
     · change (base.push _).toList = stk.val.map decodeWord
       simp [base, hstk, hw']
 
-/-- Successful SUB replaces the top two operands by `top - second`, preserves
-all lower stack entries, and advances the bytecode PC by one. -/
 theorem sub_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
     (hop : m.code.val[m.pc.val] = 3#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
@@ -443,6 +441,26 @@ theorem not_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : F
     EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
   rfl
 
+/-- With operands but too little model gas, only the model rejects BYTE. -/
+theorem byte_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 26#u8) (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (pre : List AddReference.WordBytes) (a index : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [a]) ++ [index]) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  obtain ⟨p, stk, _, _, _, _, hstep⟩ :=
+    StopRefinement.reference_byte_exact m hrun hpc hop pre a index hs
+  have hst : s.stack = ((pre.map decodeWord).toArray.push (decodeWord a)).push (decodeWord index) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs]
+  have hbyte : s.code.getD s.pc 0 = 26 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  refine ⟨?_, ⟨{m with pc := p, stack := stk}, hstep⟩⟩
+  have hlt : s.gas < 3 := by simpa [EvmSpec.Gas.veryLow] using hgas
+  simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+    EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas,
+    EvmSpec.Gas.veryLow, hlt, pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 private theorem two_pop_underflow (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
     (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
     (hop : (((m.code.val[m.pc.val] = 1#u8 ∨ m.code.val[m.pc.val] = 87#u8) ∨
@@ -533,6 +551,35 @@ theorem jumpi_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h :
     ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
       m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow :=
   two_pop_underflow m s h hrun hpc (.inl (.inl (.inl (.inr hop)))) hs
+
+/-- With fewer than two operands, BYTE underflows before charging gas or
+selecting a byte. The reference consumes a lone index if it was present. -/
+theorem byte_underflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 26#u8) (hs : m.stack.val.length < 2) :
+    EvmSpec.step s = .error .stackUnderflow ∧
+    ∃ m', evm_ref.step m = ok (.Underflow, m') ∧ m'.stack.val = [] ∧
+      m'.pc = m.pc ∧ m'.code = m.code ∧ m'.status = .Underflow := by
+  obtain ⟨stk, hstk, hstep⟩ := StopRefinement.reference_byte_underflow m hrun hpc hop hs
+  refine ⟨?_, _, hstep, hstk, rfl, rfl, rfl⟩
+  have hbyte : s.code.getD s.pc 0 = 26 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  cases he : m.stack.val with
+  | nil =>
+    have hst : s.stack = #[] := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.pop, hst,
+      Bind.bind, Except.bind]
+    rfl
+  | cons top rest =>
+    have hl : rest.length + 1 < 2 := by simpa only [he, List.length_cons] using hs
+    have hr : rest = [] := List.length_eq_zero_iff.mp (by omega)
+    have hst : s.stack = (#[] : _root_.Array EvmSpec.Word).push (decodeWord top) := by
+      apply _root_.Array.toList_inj.mp
+      simp [h.2.2, he, hr]
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity,
+      EvmSpec.State.pop, hst, pure, Except.pure, Bind.bind, Except.bind]
+    rfl
 
 private theorem value_zero (bs : List (BitVec 8)) :
     ThumbAdd.value bs = 0 ↔ ∀ b ∈ bs, b = 0 := by
@@ -636,6 +683,77 @@ theorem target_decode_value (w : AddReference.WordBytes) :
       contradiction
     refine Or.inr ⟨?_, by omega⟩
     rw [StopRefinement.target_decode, hb]; rfl
+/-- The plain-index array read, kept as a helper so the decoder's cast chain
+never enters the simplifier. -/
+private theorem indexRead (a : AddReference.WordBytes) (i : Usize) (hbl : i.val < a.val.length) :
+    a.index_usize i = ok (a.val[i.val]'hbl) := by
+  simp [Aeneas.Std.Array.index_usize, List.getElem?_eq_getElem hbl]
+
+/-- Successful BYTE replaces an index and source word by the selected
+big-endian byte, preserving the lower stack and advancing both PCs. The
+agreement is unconditional: oversized indices yield zero on both sides. -/
+theorem byte_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 26#u8) (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (a index : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [a]) ++ [index])
+    (hspace : pre.length < EvmSpec.stackLimit) :
+    let base := (pre.map decodeWord).toArray
+    let s' := {s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := base.push (EvmSpec.Word.byte (decodeWord index) (decodeWord a))}
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  obtain ⟨p, stk, w, hp, hstk, hw, hstep⟩ :=
+    StopRefinement.reference_byte_exact m hrun hpc hop pre a index hs
+  have hw' : decodeWord w = EvmSpec.Word.byte (decodeWord index) (decodeWord a) := by
+    have hda : decodeWord a = AddReference.decode a := rfl
+    rcases target_decode_value index with ⟨target, hd, hn⟩ | ⟨hd, hn⟩
+    · unfold evm_ref.byte_word at hw
+      rw [hd] at hw
+      simp only [bind_ok] at hw
+      by_cases hlt : target < 32#usize
+      · rw [if_pos hlt] at hw
+        have hlt' : target.val < 32 := (UScalar.lt_equiv _ _).mp hlt
+        rw [indexRead a target (by rw [AddReference.size]; exact hlt')] at hw
+        simp only [bind_ok] at hw
+        have hw8 := decode_word_u8 _ _ hw
+        have hidx : ¬ (decodeWord index).toNat ≥ 32 := by omega
+        simp only [EvmSpec.Word.byte, if_neg hidx, hda]
+        rw [← hn, StopRefinement.decode_byte_value a target.val hlt']
+        exact hw8
+      · rw [if_neg hlt] at hw
+        have hge : ¬ target.val < 32 := fun hc => hlt ((UScalar.lt_equiv _ _).mpr hc)
+        have hidx : (decodeWord index).toNat ≥ 32 := by omega
+        simp only [EvmSpec.Word.byte, if_pos hidx]
+        rw [decode_word_u8 0#u8 _ hw]
+        rfl
+    · unfold evm_ref.byte_word at hw
+      rw [hd] at hw
+      simp only [bind_ok] at hw
+      have hidx : (decodeWord index).toNat ≥ 32 :=
+        Nat.le_trans (by decide : (32:Nat) ≤ 2^32) hn
+      simp only [EvmSpec.Word.byte, if_pos hidx]
+      rw [decode_word_u8 0#u8 _ hw]
+      rfl
+  let base := (pre.map decodeWord).toArray
+  have hst : s.stack = (base.push (decodeWord a)).push (decodeWord index) := by
+    apply _root_.Array.toList_inj.mp
+    simp [h.2.2, hs, base]
+  have hbyte : s.code.getD s.pc 0 = 26 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcap : ¬ base.size ≥ EvmSpec.stackLimit := by simpa [base] using Nat.not_le.mpr hspace
+  refine ⟨{m with pc := p, stack := stk}, ?_, hstep, ?_, hrun⟩
+  · simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.wordOpArity, hst,
+      EvmSpec.State.pop, EvmSpec.State.charge, EvmSpec.wordOpGas, EvmSpec.wordOpResult,
+      EvmSpec.Word.byte, EvmSpec.State.push, EvmSpec.State.next, Nat.not_lt.mpr hgas, hcap,
+      pure, Except.pure, Bind.bind, Except.bind]
+    apply _root_.Array.toList_inj.mp
+    simp [base]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (base.push _).toList = stk.val.map decodeWord
+      simp [base, hstk, hw']
+
 
 /-- A zero condition falls through without decoding the target. A taken
 branch agrees on all 256-bit targets, including words too large for the
@@ -1054,6 +1172,23 @@ theorem CheckedBlock.prepend_mul {last finish n} (m : evm_ref.Machine) (s : EvmS
       ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ := mul_agreement m s h hrun hpc hop hgas pre second top hs hspace
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a successful BYTE to a checked suffix. -/
+theorem CheckedBlock.prepend_byte {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 26#u8)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (pre : List AddReference.WordBytes) (a index : AddReference.WordBytes)
+    (hs : m.stack.val = (pre ++ [a]) ++ [index]) (hspace : pre.length < EvmSpec.stackLimit)
+    (suffix : let s' := {s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := (pre.map decodeWord).toArray.push
+          (EvmSpec.Word.byte (decodeWord index) (decodeWord a))}
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := byte_agreement m s h hrun hpc hop hgas pre a index hs hspace
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend a successful NOT to a checked suffix. -/

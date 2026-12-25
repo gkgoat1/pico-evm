@@ -145,6 +145,10 @@ NOT is implemented as XOR with the extracted all-`0xff` word. A generalized byte
 a concrete value, and its decoding is `BitVec.allOnes 256`. The extracted step and model agree on complement,
 empty-stack underflow, and successful checked-trace composition. Below three gas only the model rejects NOT.
 The firmware's `evm_u256_not` loop and unary handler are not yet covered by this reference/model bridge.
+BYTE is proved through the same 32-bit decoder as JUMP: a new theorem equates the model's shift-and-mask
+byte selection with the reference's direct array read, so the agreement is unconditional — indices ≥ 32
+or oversized yield zero on both sides. Success, short-stack underflow, checked-trace composition, and the
+below-three-gas boundary are gated. The firmware's `evm_u256_byte` loop remains a separate Thumb obligation.
 The extracted RV32 runner fetches and executes programs of XOR, XORI, ORI, and ANDI from PC zero,
 including the empty program and the exact 10,000-word limit. It returns the triple slice unchanged.
 The final registers reconstruct to the clear execution. Each party can replay its final register file

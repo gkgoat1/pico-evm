@@ -195,6 +195,13 @@ pub fn step(m: &mut Machine) -> Status {
             }
             _ => m.status = Status::Underflow,
         },
+        0x1a => match (pop(m), pop(m)) {
+            (Ok(index), Ok(word)) => {
+                push(m, byte_word(index, word));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
         0x54 => {
             m.status = Status::Pending;
         }
@@ -250,6 +257,14 @@ fn dest_index(word: &[u8; 32]) -> Option<usize> {
         return None;
     }
     Some(u32::from_be_bytes([word[28], word[29], word[30], word[31]]) as usize)
+}
+
+/// Select a big-endian byte. Index 0 is the most-significant byte.
+pub fn byte_word(index: [u8; 32], word: [u8; 32]) -> [u8; 32] {
+    match dest_index(&index) {
+        Some(i) if i < 32 => word_u8(word[i]),
+        _ => word_u8(0),
+    }
 }
 
 /// An instruction-start JUMPDEST, not a byte in a PUSH immediate.
@@ -405,6 +420,34 @@ mod tests {
         assert!(!is_jumpdest(&code, 34));
         assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
         assert!(is_jumpdest(&[0x5b], 0));
+    }
+
+    #[test]
+    fn byte_selects_big_endian_bytes_and_zeroes_large_indices() {
+        let mut word = word_u8(0);
+        for (i, byte) in word.iter_mut().enumerate() {
+            *byte = i as u8;
+        }
+        for (index, expected) in [(0, 0), (1, 1), (30, 30), (31, 31), (32, 0)] {
+            let mut m = Machine::new(vec![0x1a]);
+            m.stack.push(word);
+            m.stack.push(word_u8(index));
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![word_u8(expected)]);
+        }
+
+        let mut oversized = word_u8(0);
+        oversized[27] = 1;
+        let mut m = Machine::new(vec![0x1a]);
+        m.stack.push(word);
+        m.stack.push(oversized);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![word_u8(0)]);
+
+        let mut m = Machine::new(vec![0x1a]);
+        m.stack.push(word);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert!(m.stack.is_empty());
     }
 
     #[test]
