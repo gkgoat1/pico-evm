@@ -122,6 +122,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.reference_iszero_underflow \
     PicoEvm.Guillotine.eq_agreement PicoEvm.Guillotine.iszero_agreement \
     PicoEvm.BitwiseReference.and_word_word PicoEvm.BitwiseReference.or_word_word \
+    PicoEvm.SignExtendReference.signextend_word_agrees \
+    PicoEvm.StopRefinement.reference_signextend_exact \
+    PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \
     PicoEvm.StopRefinement.reference_slt_exact PicoEvm.StopRefinement.reference_sgt_exact \
     PicoEvm.StopRefinement.reference_slt_underflow PicoEvm.StopRefinement.reference_sgt_underflow \

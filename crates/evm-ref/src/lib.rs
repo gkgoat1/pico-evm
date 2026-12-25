@@ -158,6 +158,26 @@ pub fn words_lt(a: [u8; 32], b: [u8; 32]) -> bool {
     false
 }
 
+/// SIGNEXTEND: extend the sign bit of the low `b + 1` bytes through the high bytes.
+pub fn signextend_word(b: [u8; 32], x: [u8; 32]) -> [u8; 32] {
+    let mut high = 0u8;
+    for i in 0..31 {
+        high |= b[i];
+    }
+    if high != 0 || b[31] >= 31 {
+        return x;
+    }
+    let k = 31usize - b[31] as usize;
+    let fill: u8 = if x[k] >= 128 { 0xff } else { 0 };
+    let mut out = x;
+    for i in 0..32 {
+        if i < k {
+            out[i] = fill;
+        }
+    }
+    out
+}
+
 /// Signed less-than: compare sign bits first, otherwise unsigned.
 pub fn words_slt(a: [u8; 32], b: [u8; 32]) -> bool {
     let sa = a[0] >> 7;
@@ -251,6 +271,13 @@ pub fn step(m: &mut Machine) -> Status {
         0x11 => match (pop(m), pop(m)) {
             (Ok(a), Ok(b)) => {
                 push(m, word_u8(if words_lt(b, a) { 1 } else { 0 }));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x0b => match (pop(m), pop(m)) {
+            (Ok(b), Ok(x)) => {
+                push(m, signextend_word(b, x));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -589,6 +616,68 @@ mod tests {
             assert_eq!(step(&mut m), Status::Underflow);
             assert!(m.stack.is_empty());
         }
+    }
+
+    #[test]
+    fn signextend_extends_sign_bit_and_underflows() {
+        let mut b = word_u8(0);
+        b[31] = 0;
+        let mut x = word_u8(0);
+        x[31] = 0x80;
+        let mut expected = [0xffu8; 32];
+        expected[31] = 0x80;
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(x);
+        m.stack.push(b);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![expected]);
+
+        // positive low byte: no extension
+        let mut b1 = word_u8(0);
+        b1[31] = 0;
+        let mut pos = word_u8(0);
+        pos[31] = 0x7f;
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(pos);
+        m.stack.push(b1);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![pos]);
+
+        // byte index 30 with a negative sign byte
+        let mut b2 = word_u8(0);
+        b2[31] = 30;
+        let mut x2 = word_u8(0);
+        x2[1] = 0x80;
+        x2[31] = 0x01;
+        let mut expected2 = x2;
+        expected2[0] = 0xff;
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(x2);
+        m.stack.push(b2);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![expected2]);
+
+        // index 31 leaves the word unchanged
+        let mut b3 = word_u8(0);
+        b3[31] = 31;
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(x);
+        m.stack.push(b3);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![x]);
+
+        // oversized index word leaves the word unchanged
+        let mut b4 = word_u8(0);
+        b4[0] = 1;
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(x);
+        m.stack.push(b4);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![x]);
+
+        let mut m = Machine::new(vec![0x0b]);
+        m.stack.push(x);
+        assert_eq!(step(&mut m), Status::Underflow);
     }
 
     #[test]

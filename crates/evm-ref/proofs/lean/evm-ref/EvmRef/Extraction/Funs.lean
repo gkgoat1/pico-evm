@@ -633,8 +633,98 @@ def words_lt
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) : RustM Bool := do
   words_lt_loop { start := 0#usize, «end» := 32#usize } a b
 
+/-- [evm_ref::signextend_word]: loop body 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 164:4-166:5
+    Visibility: public -/
+@[rust_loop_body]
+def signextend_word_loop0.body
+  (b : Array Std.U8 32#usize) (iter : core.ops.range.Range Std.Usize)
+  (high : Std.U8) :
+  RustM (ControlFlow ((core.ops.range.Range Std.Usize) × Std.U8) Std.U8)
+  := do
+  let (o, iter1) ←
+    core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter
+  match o with
+  | core.option.Option.None => ok (done high)
+  | core.option.Option.Some i =>
+    let i1 ← Array.index_usize b i
+    let high1 ← lift (high ||| i1)
+    ok (cont (iter1, high1))
+
+/-- [evm_ref::signextend_word]: loop 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 164:4-166:5
+    Visibility: public -/
+@[rust_loop]
+def signextend_word_loop0
+  (iter : core.ops.range.Range Std.Usize) (b : Array Std.U8 32#usize)
+  (high : Std.U8) :
+  RustM Std.U8
+  := do
+  loop
+    (fun (iter1, high1) => signextend_word_loop0.body b iter1 high1)
+    (iter, high)
+
+/-- [evm_ref::signextend_word]: loop body 1:
+    Source: 'crates/evm-ref/src/lib.rs', lines 173:4-177:5
+    Visibility: public -/
+@[rust_loop_body]
+def signextend_word_loop1.body
+  (k : Std.Usize) (fill : Std.U8) (iter : core.ops.range.Range Std.Usize)
+  (out : Array Std.U8 32#usize) :
+  RustM (ControlFlow ((core.ops.range.Range Std.Usize) × (Array Std.U8
+    32#usize)) (Array Std.U8 32#usize))
+  := do
+  let (o, iter1) ←
+    core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next
+      core.Usize.Insts.CoreIterRangeStep iter
+  match o with
+  | core.option.Option.None => ok (done out)
+  | core.option.Option.Some i =>
+    if i < k
+    then let a ← Array.update out i fill
+         ok (cont (iter1, a))
+    else ok (cont (iter1, out))
+
+/-- [evm_ref::signextend_word]: loop 1:
+    Source: 'crates/evm-ref/src/lib.rs', lines 173:4-177:5
+    Visibility: public -/
+@[rust_loop]
+def signextend_word_loop1
+  (iter : core.ops.range.Range Std.Usize) (k : Std.Usize) (fill : Std.U8)
+  (out : Array Std.U8 32#usize) :
+  RustM (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (iter1, out1) => signextend_word_loop1.body k fill iter1 out1)
+    (iter, out)
+
+/-- [evm_ref::signextend_word]:
+    Source: 'crates/evm-ref/src/lib.rs', lines 162:0-179:1
+    Visibility: public -/
+def signextend_word
+  (b : Array Std.U8 32#usize) (x : Array Std.U8 32#usize) :
+  RustM (Array Std.U8 32#usize)
+  := do
+  let high ←
+    signextend_word_loop0 { start := 0#usize, «end» := 31#usize } b 0#u8
+  if high != 0#u8
+  then ok x
+  else
+    let i ← Array.index_usize b 31#usize
+    if i >= 31#u8
+    then ok x
+    else
+      let i1 ← lift (UScalar.cast .Usize i)
+      let k ← 31#usize - i1
+      let i2 ← Array.index_usize x k
+      let fill ← if i2 >= 128#u8
+                   then ok 255#u8
+                   else ok 0#u8
+      signextend_word_loop1 { start := 0#usize, «end» := 32#usize } k fill x
+
 /-- [evm_ref::words_slt]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 162:0-170:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 182:0-190:1
     Visibility: public -/
 def words_slt
   (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) : RustM Bool := do
@@ -647,7 +737,7 @@ def words_slt
   else words_lt a b
 
 /-- [evm_ref::words_equal]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 174:4-180:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 194:4-200:1
     Visibility: public -/
 @[rust_loop_body]
 def words_equal_loop.body
@@ -668,7 +758,7 @@ def words_equal_loop.body
     else ok (cont iter1)
 
 /-- [evm_ref::words_equal]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 174:4-180:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 194:4-200:1
     Visibility: public -/
 @[rust_loop]
 def words_equal_loop
@@ -681,7 +771,7 @@ def words_equal_loop
     iter
 
 /-- [evm_ref::words_equal]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 173:0-180:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 193:0-200:1
     Visibility: public -/
 @[reducible]
 def words_equal
@@ -689,7 +779,7 @@ def words_equal
   words_equal_loop { start := 0#usize, «end» := 32#usize } a b
 
 /-- [evm_ref::word_iszero]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 184:4-190:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 204:4-210:1
     Visibility: public -/
 @[rust_loop_body]
 def word_iszero_loop.body
@@ -708,7 +798,7 @@ def word_iszero_loop.body
     else ok (cont iter1)
 
 /-- [evm_ref::word_iszero]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 184:4-190:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 204:4-210:1
     Visibility: public -/
 @[rust_loop]
 def word_iszero_loop
@@ -720,20 +810,20 @@ def word_iszero_loop
     iter
 
 /-- [evm_ref::word_iszero]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 183:0-190:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 203:0-210:1
     Visibility: public -/
 @[reducible]
 def word_iszero (a : Array Std.U8 32#usize) : RustM Bool := do
   word_iszero_loop { start := 0#usize, «end» := 32#usize } a
 
 /-- [evm_ref::ONES]
-    Source: 'crates/evm-ref/src/lib.rs', lines 193:0-198:2 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 213:0-218:2 -/
 @[global_simps, irreducible]
 def ONES : RustM (Array Std.U8 32#usize) :=
   core.array.repeat 32#usize core.U8.Insts.CoreCloneClone 255#u8
 
 /-- [evm_ref::pop]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 200:0-202:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 220:0-222:1 -/
 def pop
   (m : Machine) :
   RustM ((core.result.Result (Array Std.U8 32#usize) Status) × Machine)
@@ -743,13 +833,13 @@ def pop
   ok (r, { m with stack := v })
 
 /-- [evm_ref::push]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 204:0-206:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 224:0-226:1 -/
 def push (m : Machine) (w : Array Std.U8 32#usize) : RustM Machine := do
   let v ← alloc.vec.Vec.push m.stack w
   ok { m with stack := v }
 
 /-- [evm_ref::is_jumpdest]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 392:4-400:5 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 419:4-427:5 -/
 @[rust_loop_body]
 def is_jumpdest_loop.body
   (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
@@ -774,7 +864,7 @@ def is_jumpdest_loop.body
   else ok (done pc)
 
 /-- [evm_ref::is_jumpdest]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 392:4-400:5 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 419:4-427:5 -/
 @[rust_loop]
 def is_jumpdest_loop
   (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
@@ -785,7 +875,7 @@ def is_jumpdest_loop
     pc
 
 /-- [evm_ref::is_jumpdest]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 387:0-402:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 414:0-429:1 -/
 def is_jumpdest (code : Slice Std.U8) («at» : Std.Usize) : RustM Bool := do
   let i ← core.slice.Slice.len code
   if «at» >= i
@@ -798,7 +888,7 @@ def is_jumpdest (code : Slice Std.U8) («at» : Std.Usize) : RustM Bool := do
          ok (pc = «at»)
 
 /-- [evm_ref::dest_index::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}::call_mut]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 372:29-372:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 399:29-399:40 -/
 def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : dest_index.closure) (tupled_args : Std.U8) :
   RustM (Bool × dest_index.closure)
@@ -806,7 +896,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   ok (tupled_args != 0#u8, ())
 
 /-- [evm_ref::dest_index::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}::call_once]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 372:29-372:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 399:29-399:40 -/
 def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : dest_index.closure) (i : Std.U8) : RustM Bool := do
   let (b, _) ←
@@ -815,7 +905,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   ok b
 
 /-- Trait implementation: [evm_ref::dest_index::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 372:29-372:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 399:29-399:40 -/
 @[reducible]
 def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce dest_index.closure Std.U8 Bool := {
@@ -824,7 +914,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [evm_ref::dest_index::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 372:29-372:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 399:29-399:40 -/
 @[reducible]
 def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut dest_index.closure Std.U8 Bool := {
@@ -835,7 +925,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [evm_ref::dest_index]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 371:0-376:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 398:0-403:1 -/
 def dest_index
   (word : Array Std.U8 32#usize) : RustM (core.option.Option Std.Usize) := do
   let s ←
@@ -860,7 +950,7 @@ def dest_index
     ok (core.option.Option.Some i6)
 
 /-- [evm_ref::byte_word]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 379:0-384:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 406:0-411:1
     Visibility: public -/
 def byte_word
   (index : Array Std.U8 32#usize) (word : Array Std.U8 32#usize) :
@@ -876,7 +966,7 @@ def byte_word
     else word_u8 0#u8
 
 /-- [evm_ref::step::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}::call_mut]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 340:46-340:57 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 367:46-367:57 -/
 def step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : step.closure) (tupled_args : Std.U8) :
   RustM (Bool × step.closure)
@@ -884,7 +974,7 @@ def step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   ok (tupled_args != 0#u8, ())
 
 /-- [evm_ref::step::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}::call_once]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 340:46-340:57 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 367:46-367:57 -/
 def step.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : step.closure) (i : Std.U8) : RustM Bool := do
   let (b, _) ←
@@ -892,7 +982,7 @@ def step.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   ok b
 
 /-- Trait implementation: [evm_ref::step::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 340:46-340:57 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 367:46-367:57 -/
 @[reducible]
 def step.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce step.closure Std.U8 Bool := {
@@ -901,7 +991,7 @@ def step.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [evm_ref::step::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 340:46-340:57 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 367:46-367:57 -/
 @[reducible]
 def step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut step.closure Std.U8 Bool := {
@@ -911,7 +1001,7 @@ def step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [evm_ref::step]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 210:0-369:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 230:0-396:1
     Visibility: public -/
 def step (m : Machine) : RustM (Status × Machine) := do
   let b ←
@@ -1017,6 +1107,21 @@ def step (m : Machine) : RustM (Status × Machine) := do
               let m3 ← push m2 a1
               let i1 ← m3.pc + 1#usize
               ok (m3.status, { m3 with pc := i1 })
+          | core.result.Result.Err _ =>
+            ok (Status.Underflow, { m2 with status := Status.Underflow })
+        | core.result.Result.Err _ =>
+          ok (Status.Underflow, { m2 with status := Status.Underflow })
+      | 11#uscalar =>
+        let (r, m1) ← pop m
+        let (r1, m2) ← pop m1
+        match r with
+        | core.result.Result.Ok b1 =>
+          match r1 with
+          | core.result.Result.Ok x =>
+            let a ← signextend_word b1 x
+            let m3 ← push m2 a
+            let i1 ← m3.pc + 1#usize
+            ok (m3.status, { m3 with pc := i1 })
           | core.result.Result.Err _ =>
             ok (Status.Underflow, { m2 with status := Status.Underflow })
         | core.result.Result.Err _ =>
@@ -1247,7 +1352,7 @@ def step (m : Machine) : RustM (Status × Machine) := do
       | _ => ok (Status.Invalid, { m with status := Status.Invalid })
 
 /-- [evm_ref::run]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 406:4-414:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 433:4-441:1
     Visibility: public -/
 @[rust_loop_body]
 def run_loop.body
@@ -1271,7 +1376,7 @@ def run_loop.body
     else ok (cont (iter1, m1))
 
 /-- [evm_ref::run]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 406:4-414:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 433:4-441:1
     Visibility: public -/
 @[rust_loop]
 def run_loop
@@ -1283,7 +1388,7 @@ def run_loop
     (iter, m)
 
 /-- [evm_ref::run]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 405:0-414:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 432:0-441:1
     Visibility: public -/
 def run (m : Machine) : RustM (Status × Machine) := do
   let i ← alloc.vec.Vec.len m.code
@@ -1292,7 +1397,7 @@ def run (m : Machine) : RustM (Status × Machine) := do
   run_loop { start := 0#usize, «end» := i2 } m
 
 /-- [evm_ref::model_matches_thumb]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 417:0-419:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 444:0-446:1
     Visibility: public -/
 def model_matches_thumb
   (_code : Slice Std.U8) : RustM (core.option.Option Bool) := do
