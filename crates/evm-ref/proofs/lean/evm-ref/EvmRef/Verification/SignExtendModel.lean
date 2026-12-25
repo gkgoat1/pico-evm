@@ -142,4 +142,73 @@ private theorem signext_len (b x : WordBytes) :
   · rw [if_neg h1]
     exact AddReference.size x
 
+private theorem beVal_byte (l : List U8) (k : Nat) (hk : k < l.length) :
+    beVal l / 256 ^ (l.length - 1 - k) % 256 = (l[k]'hk).val := by
+  have hsplit : beVal l = beVal (l.drop k) + 256 ^ (l.length - k) * beVal (l.take k) :=
+    beVal_take_drop l k
+  have hdk := List.drop_eq_getElem_cons hk
+  have hlenrest : (l.drop (k+1)).length = l.length - (k+1) := List.length_drop
+  have hrest : beVal (l.drop k) =
+      beVal (l.drop (k+1)) + 256 ^ (l.length - (k+1)) * (l[k]'hk).val := by
+    conv_lhs => rw [hdk]
+    have happ : beVal (l[k]'hk :: l.drop (k+1)) =
+        beVal (l.drop (k+1)) + 256 ^ (l.drop (k+1)).length * (l[k]'hk).val := by
+      have hce : l[k]'hk :: l.drop (k+1) = [l[k]'hk] ++ l.drop (k+1) := rfl
+      rw [hce, beVal_append, beVal_singleton]
+    rw [happ]
+    simp only [hlenrest]
+  have hrestlt : beVal (l.drop (k+1)) < 256 ^ (l.length - (k+1)) := by
+    have := beVal_lt (l.drop (k+1))
+    rw [hlenrest] at this
+    exact this
+  rw [hsplit]
+  have hlen2 : l.length - k = (l.length - (k+1)) + 1 := by omega
+  have hstep : l.length - 1 - k = (l.length - (k+1)) := by omega
+  rw [hlen2, hrest]
+  have hfac : beVal (l.drop (k+1)) + 256 ^ (l.length - (k+1)) * (l[k]'hk).val +
+      256 ^ ((l.length - (k+1)) + 1) * beVal (l.take k) =
+    beVal (l.drop (k+1)) + 256 ^ (l.length - (k+1)) *
+      ((l[k]'hk).val + 256 * beVal (l.take k)) := by
+    rw [Nat.pow_succ]; ring
+  rw [hfac, hstep]
+  have hpos : (0:Nat) < 256 ^ (l.length - (k+1)) := Nat.pow_pos (by decide)
+  rw [Nat.add_mul_div_left _ _ hpos, Nat.div_eq_of_lt hrestlt, Nat.zero_add]
+  have hmod : ((l[k]'hk).val + 256 * beVal (l.take k)) % 256 = (l[k]'hk).val := by
+    rw [Nat.add_comm, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt (l[k]'hk).bv.isLt
+  exact hmod
+
+private theorem beVal_hi_cases (b : WordBytes) :
+    beVal b.val = (b.val.getD 31 0#u8).val + 256 * beVal (b.val.take 31) := beVal_hi b
+
+private theorem take31_zero (b : WordBytes) :
+    beVal (b.val.take 31) = 0 ↔
+      (List.range 31).all (fun j => (b.val.getD j 0#u8).val == 0) = true := by
+  rw [beVal_eq_zero_iff]
+  constructor
+  · intro h
+    simp only [List.all_eq_true, List.mem_range, beq_iff_eq]
+    intro j hj
+    have hjlen : j < (b.val.take 31).length := by
+      rw [List.length_take, AddReference.size b]; simp; omega
+    have hmem := h _ (List.getElem_mem hjlen)
+    rw [List.getElem_take] at hmem
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem
+      (by rw [AddReference.size b]; omega)]
+    exact hmem
+  · intro hall y hy
+    obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hy
+    have hj' := hj
+    rw [List.length_take, AddReference.size b] at hj'
+    simp only [Nat.min_def] at hj'
+    split_ifs at hj' with hc
+    · have hj32 : j < 32 := by omega
+      rw [List.getElem_take]
+      simp only [List.all_eq_true, List.mem_range, beq_iff_eq] at hall
+      have := hall j (by omega)
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem
+        (by rw [AddReference.size b]; exact hj32)] at this
+      exact this
+    · omega
+
 end PicoEvm.SignExtendModel
