@@ -50,11 +50,11 @@ def swapEffect (stack : List StackWord) (n : Nat) : Nat × List StackWord :=
           ((stack[top]?).getD default))
 
 /-- The firmware's `DUP1..16` index: `opcode - 0x7f = opcode - 127`. -/
-theorem dup_n_eq (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143) :
+theorem dup_n_eq (op : U8) (_hlo : 128 ≤ op.val) (_hhi : op.val ≤ 143) :
     op.val - 127 = op.val - 0x7f := by omega
 
 /-- The firmware's `SWAP1..16` index: `opcode - 0x8f = opcode - 143`. -/
-theorem swap_n_eq (op : U8) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159) :
+theorem swap_n_eq (op : U8) (_hlo : 144 ≤ op.val) (_hhi : op.val ≤ 159) :
     op.val - 143 = op.val - 0x8f := by omega
 
 /-- A short stack reports status 3 and is left unchanged. -/
@@ -272,9 +272,9 @@ theorem copy_cycle (mem : Memory) (A B C : Nat)
       rw [h2]
       by_cases hA : A ≤ i ∧ i < A + 32
       · rw [ite_eq_left hA]
-        simp only [hB, hC, hA, true_and, ite_true, ite_false]
+        simp only [hB, hC, ite_false]
       · rw [ite_eq_right hA]
-        simp only [hB, hC, hA, true_and, ite_true, ite_false]
+        simp only [hB, hC, ite_false]
 
 /-- `op_swap` on a short stack leaves memory untouched. -/
 theorem swapMem_underflow (mem : Memory) (base height : BitVec 32) (n : Nat) (scratch : Nat)
@@ -287,10 +287,10 @@ below it, that slot receives the old top word, the scratch slot is left holding
 the old top word, and no other byte changes. -/
 theorem swapMem_at (mem : Memory) (base height : BitVec 32) (n i : Nat) (scratch : Nat)
     (hn : 1 ≤ n) (hdeep : n + 1 ≤ height.toNat)
-    (hfit : base.toNat + 32 * height.toNat ≤ 2^32)
+    (_hfit : base.toNat + 32 * height.toNat ≤ 2^32)
     (hsep : base.toNat + 32 * height.toNat ≤ scratch ∨
       scratch + 32 ≤ base.toNat)
-    (hscratch : scratch + 32 ≤ 2^32) :
+    (_hscratch : scratch + 32 ≤ 2^32) :
     swapMem mem base height n scratch i =
       let top := height.toNat - 1
       let other := top - n
@@ -324,7 +324,7 @@ byte copy produces the stack `stack ++ [stack[height - n]]`. -/
 theorem dupMem_stack (mem : Memory) (base height : BitVec 32) (n : Nat)
     (stack : List AddReference.WordBytes)
     (hn : 1 ≤ n) (hheight : height.toNat = stack.length)
-    (hnle : n ≤ height.toNat) (hspace : stack.length + 1 ≤ Usize.max)
+    (hnle : n ≤ height.toNat) (_hspace : stack.length + 1 ≤ Usize.max)
     (hmatch : StackMatch mem base.toNat stack) :
     StackMatch (dupMem mem base height n) base.toNat
       (stack ++ [stack[height.toNat - n]'(by omega)]) := by
@@ -491,10 +491,10 @@ the stack the extracted reference step appends to. -/
 theorem dup_byte_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (op : U8)
     (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
-    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (_hspace : m.stack.val.length + 1 ≤ Usize.max)
     (mem : Memory) (base height : BitVec 32)
     (hheight : height.toNat = m.stack.val.length)
-    (hmatch : StackMatch mem base.toNat m.stack.val) :
+    (_hmatch : StackMatch mem base.toNat m.stack.val) :
     m.stack.val.length < op.val - 127 →
       dupMem mem base height (op.val - 127) = mem ∧
         evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
