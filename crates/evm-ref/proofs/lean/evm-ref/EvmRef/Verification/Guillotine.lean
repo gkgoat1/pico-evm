@@ -2054,6 +2054,69 @@ theorem pc_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m
       rw [this]
       rfl
 
+
+/-- Complete CODESIZE charges the model's `Gas.base`, pushes the code length,
+and advances the bytecode PC by one. The reference truncates the length to 32
+bits, so the theorem requires the length to fit. -/
+theorem codesize_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (hop : m.code.val[m.pc.val] = 56#u8) (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) (hfit : m.code.val.length < 2^32) :
+    let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.base,
+                       stack := s.stack.push (EvmSpec.Word.ofNat m.code.val.length) }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    scalar_tac
+  obtain ⟨w, p, stk, u, hu, huv, hw, hdec, hp, hstk, hstep⟩ :=
+    StopRefinement.reference_codesize_exact m hrun hpc hop hbound
+  have hbyte : s.code.getD s.pc 0 = 56 := by rw [fetched_opcode m s h hpc, hop]; rfl
+  have hcodelen : s.code.size = m.code.val.length := by
+    have := congrArg List.length h.2.1
+    simpa using this
+  have hm : m.code.val.length % 2^32 = m.code.val.length := Nat.mod_eq_of_lt hfit
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · have hnot : ¬ s.gas ≤ 1 := by
+      have hb : EvmSpec.Gas.base = 2 := rfl
+      omega
+    have hsize : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+    simp [EvmSpec.step, hbyte, EvmSpec.wordOpAvailable, EvmSpec.State.charge,
+      EvmSpec.State.push, EvmSpec.State.next, EvmSpec.Gas.base, hnot, hsize, hcodelen,
+      pure, Except.pure, Bind.bind, Except.bind]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + 1 = p.val
+      rw [h.1, hp]
+    · change (s.stack.push (EvmSpec.Word.ofNat m.code.val.length)).toList =
+        stk.val.map decodeWord
+      rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
+      simp only [List.map_singleton]
+      have hw' : decodeWord w = EvmSpec.Word.ofNat m.code.val.length := by
+        change AddReference.decode w = EvmSpec.Word.ofNat m.code.val.length
+        rw [hdec, hm]
+        rfl
+      rw [hw']
+
+/-- Prepend a successful CODESIZE to a checked suffix. -/
+theorem CheckedBlock.prepend_codesize {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 56#u8)
+    (hgas : EvmSpec.Gas.base ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) (hfit : m.code.val.length < 2^32)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.base
+        stack := s.stack.push (EvmSpec.Word.ofNat m.code.val.length) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ :=
+    codesize_agreement m s h hrun hpc hop hgas hspace hfit
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
 /-- Prepend a successful PC to a checked suffix. -/
 theorem CheckedBlock.prepend_pc {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
     (h : FrameMatch m s) (hrun : m.status = .Running)

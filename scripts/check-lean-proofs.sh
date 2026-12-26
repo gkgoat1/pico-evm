@@ -142,6 +142,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.reference_pc_exact \
     PicoEvm.Guillotine.pc_agreement \
     PicoEvm.Guillotine.CheckedBlock.prepend_pc \
+    PicoEvm.StopRefinement.reference_codesize_exact \
+    PicoEvm.Guillotine.codesize_agreement \
+    PicoEvm.Guillotine.CheckedBlock.prepend_codesize \
     PicoEvm.StopRefinement.dup_underflow \
     PicoEvm.StopRefinement.dup_success \
     PicoEvm.StopRefinement.dup_body \

@@ -376,6 +376,48 @@ private theorem u8_sub_val (a b : U8) (h : b.val ≤ a.val) :
     simp only [UScalar.bv_toNat] at hl
     exact Nat.mod_eq_of_lt (by omega)
 
+/-- CODESIZE pushes the reference's code length (truncated to 32 bits by the
+firmware's `evm_push_u32`) and advances by one. -/
+theorem reference_codesize_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 56#u8)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max) :
+    ∃ (w : AddReference.WordBytes) (p : Usize) (stk : Slice (Array U8 32#usize)) (u : Usize),
+      alloc.vec.Vec.len m.code = ok u ∧
+      u.val = m.code.val.length ∧
+      evm_ref.word_u32 (UScalar.cast .U32 u) = ok w ∧
+      AddReference.decode w = BitVec.ofNat 256 (m.code.val.length % 2^32) ∧
+      p.val = m.pc.val + 1 ∧ stk.val = m.stack.val ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨u, hu, huv⟩ := vec_len_ok m.code
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  let u32 : U32 := UScalar.cast .U32 u
+  obtain ⟨w, hw, hdec⟩ := word_u32_val u32
+  have hval : u32.val = m.code.val.length % 2^32 := by
+    rw [UScalar.cast_val_eq, huv]
+    rfl
+  let stk := Slice.from (m.stack.val ++ [w]) (by simpa using hspace)
+  have hpush : evm_ref.push m w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hspace, stk]
+    erw [Aeneas.Std.bind_ok]
+  refine ⟨w, p, stk, u, hu, huv, hw, by rw [hdec, hval], by simpa using hpv,
+    Slice.from_val _ _, ?_⟩
+  have hlen : alloc.vec.Vec.len m.code = ok (Slice.len m.code) := by
+    rw [CoreModels.alloc.vec.Vec.len, CoreModels.rust_primitives.sequence.seq_len]
+  have huh : u = Slice.len m.code := RustM.ok_injective (hu.symm.trans hlen)
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, code_index _ _ hpc, hop]
+  change (do
+    let i1 ← lift (UScalar.cast .U32 (Slice.len m.code))
+    let a ← evm_ref.word_u32 i1
+    let m1 ← evm_ref.push m a
+    let i2 ← m1.pc + 1#usize
+    ok (m1.status, {m1 with pc := i2})) = _
+  rw [show UScalar.cast .U32 (Slice.len m.code) = u32 from by
+    rw [← huh]]
+  simp [Aeneas.Std.lift, hw, hpush, hp, hrun]
+
 /-- `dup` on a short stack reports `Underflow` and leaves the PC. -/
 theorem dup_underflow (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
     (hshort : m.stack.val.length < op.val - 127) :

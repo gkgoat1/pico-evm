@@ -408,6 +408,10 @@ pub fn step(m: &mut Machine) -> Status {
             push(m, word_u32(m.pc as u32));
             m.pc += 1;
         }
+        0x38 => {
+            push(m, word_u32(m.code.len() as u32));
+            m.pc += 1;
+        }
         0x5f => {
             push(m, word_u8(0));
             m.pc += 1;
@@ -729,6 +733,20 @@ mod tests {
         let mut expected = word_u8(0);
         expected[31] = 1;
         assert_eq!(m.stack, vec![expected]);
+    }
+
+    #[test]
+    fn codesize_pushes_code_length() {
+        let mut m = Machine::new(vec![0x38, 0x38, 0x00]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 1);
+        let mut expected = word_u8(0);
+        expected[31] = 3;
+        assert_eq!(m.stack, vec![expected]);
+        // the second one sees the same length (the whole code, not the rest)
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 2);
+        assert_eq!(m.stack, vec![expected, expected]);
     }
 
     #[test]
