@@ -2696,3 +2696,140 @@ theorem swap_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch
         rw [stack_getD m s h (m.stack.val.length - 1 - (op.val - 143)) (by omega),
             stack_getD m s h (m.stack.val.length - 1) (by omega)]
         rw [map_set_eq, map_set_eq]
+
+/-- With too little model gas, only the model rejects `DUP1..16`; the reference
+still executes the duplicate (or the underflow). -/
+theorem dup_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    EvmSpec.step s = .error .outOfGas ∧
+      ∃ st r, evm_ref.step m = ok (st, r) := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have := congrArg List.length h.2.2
+    simpa using this.symm
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by simp
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hnotpush' : ¬ (0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f) := by
+    rw [htoNat]; omega
+  have hdup' : 0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f := by
+    rw [htoNat]; omega
+  refine ⟨?_, ?_⟩
+  · have hg : s.gas < 3 := hgas
+    simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hdup', EvmSpec.Gas.veryLow,
+      EvmSpec.State.charge, hg, ite_true, and_self, Bool.false_eq_true,
+      pure, Except.pure, Bind.bind, Except.bind]
+    show Except.error EvmSpec.Exception.outOfGas = _
+    rfl
+  · by_cases hshort : m.stack.val.length < op.val - 127
+    · exact ⟨_, _, reference_dup_underflow m hrun hpc op hop hlo hhi hshort⟩
+    · have hlen_ok : op.val - 127 ≤ m.stack.val.length := by omega
+      have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+        rw [hlen]
+        have : s.stack.size < 1024 := hspace
+        scalar_tac
+      obtain ⟨p, stk, _, _, hstep⟩ :=
+        reference_dup_exact m hrun hpc op hop hlo hhi hbound hlen_ok
+      exact ⟨_, _, hstep⟩
+
+/-- With too little model gas, only the model rejects `SWAP1..16`. -/
+theorem swap_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159)
+    (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    EvmSpec.step s = .error .outOfGas ∧
+      ∃ st r, evm_ref.step m = ok (st, r) := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have := congrArg List.length h.2.2
+    simpa using this.symm
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by simp
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hnotpush' : ¬ (0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f) := by
+    rw [htoNat]; omega
+  have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+    rw [htoNat]; omega
+  have hswap : 0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f := by
+    rw [htoNat]; omega
+  refine ⟨?_, ?_⟩
+  · have hg : s.gas < 3 := hgas
+    simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hnotdup, hswap, EvmSpec.Gas.veryLow,
+      EvmSpec.State.charge, hg, ite_true, and_self, Bool.false_eq_true,
+      pure, Except.pure, Bind.bind, Except.bind]
+    show Except.error EvmSpec.Exception.outOfGas = _
+    rfl
+  · by_cases hshort : m.stack.val.length < op.val - 143 + 1
+    · exact ⟨_, _, reference_swap_underflow m hrun hpc op hop hlo hhi hshort⟩
+    · have hlen_ok : op.val - 143 + 1 ≤ m.stack.val.length := by omega
+      have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+        rw [hlen]
+        have : s.stack.size < 1024 := hspace
+        scalar_tac
+      obtain ⟨p, stk, _, _, hstep⟩ :=
+        reference_swap_exact m hrun hpc op hop hlo hhi hbound hlen_ok
+      exact ⟨_, _, hstep⟩
+
+set_option maxRecDepth 4000 in
+/-- Prepend a successful DUP1..16 to a checked suffix. -/
+theorem CheckedBlock.prepend_dup {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hdeep : op.val - 127 ≤ s.stack.size)
+    (suffix : let s' := { s with
+        pc := s.pc + 1
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := s.stack.push (s.stack.getD (s.stack.size - (op.val - 127)) 0) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  have hns : ¬ s.stack.size < op.val - 127 := Nat.not_lt.mpr hdeep
+  have hagree := dup_agreement m s h hrun hpc op hop hlo hhi hgas hspace
+  dsimp only at hagree
+  rw [ite_eq_right hns] at hagree
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := hagree
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+set_option maxRecDepth 4000 in
+/-- Prepend a successful SWAP1..16 to a checked suffix. -/
+theorem CheckedBlock.prepend_swap {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hdeep : op.val - 143 + 1 ≤ s.stack.size)
+    (suffix : let s' :=
+        let top := s.stack.size - 1
+        let other := top - (op.val - 143)
+        { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                 stack := ((s.stack.setIfInBounds top (s.stack.getD other 0)).setIfInBounds
+                   other (s.stack.getD top 0)) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  have hns : ¬ s.stack.size < op.val - 143 + 1 := Nat.not_lt.mpr hdeep
+  have hagree := swap_agreement m s h hrun hpc op hop hlo hhi hgas hspace
+  dsimp only at hagree
+  rw [ite_eq_right hns] at hagree
+  obtain ⟨m', hspec, href, hframe, hstat⟩ := hagree
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+end PicoEvm.Guillotine
