@@ -2586,4 +2586,113 @@ theorem dup_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch 
         exact congrArg (fun x => [x]) (stack_getD m s h _ (by omega))
 
 
-end PicoEvm.Guillotine
+/-- `List.set` commutes with `List.map` at the mapped index. -/
+private theorem map_set_eq {α β : Type} (l : List α) (i : Nat) (x : α) (f : α → β) :
+    (l.map f).set i (f x) = (l.set i x).map f := by
+  induction l generalizing i with
+  | nil => simp
+  | cons a tl ih =>
+    cases i with
+    | zero => simp
+    | succ i =>
+      rw [List.map_cons, List.set_cons_succ, List.set_cons_succ, List.map_cons]
+      rw [ih]
+
+/-- SWAP1..SWAP16: the reference and model agree on both the short-stack
+underflow and the exchange case. -/
+theorem swap_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    let n := op.val - 143
+    if s.stack.size < n + 1 then
+      EvmSpec.step s = .error .stackUnderflow ∧
+        evm_ref.step m = ok (.Underflow, {m with status := .Underflow})
+    else
+      let top := s.stack.size - 1
+      let other := top - n
+      let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                         stack := ((s.stack.setIfInBounds top (s.stack.getD other 0)).setIfInBounds
+                           other (s.stack.getD top 0)) }
+      ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+        evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  intro n
+  have hlen : m.stack.val.length = s.stack.size := by
+    have := congrArg List.length h.2.2
+    simpa using this.symm
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by simp
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hnotpush : ¬ (0x60 ≤ op.val ∧ op.val ≤ 0x7f) := by omega
+  have hnotpush' : ¬ (0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f) := by
+    rw [htoNat]; exact hnotpush
+  have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+    rw [htoNat]; omega
+  have hswap : 0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f := by
+    rw [htoNat]; omega
+  have h3 : 3 ≤ s.gas := hgas
+  split
+  · -- underflow
+    have hshort' : m.stack.val.length < op.val - 143 + 1 := by omega
+    refine ⟨?_, reference_swap_underflow m hrun hpc op hop hlo hhi hshort'⟩
+    have hgas3 : ¬ s.gas < 3 := by omega
+    have hsize : s.stack.size < (UInt8.ofNat op.val).toNat - 143 + 1 := by
+      rw [htoNat]; omega
+    simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hnotdup, hswap, EvmSpec.Gas.veryLow,
+      EvmSpec.State.charge, hgas3, ite_false, hsize, ite_true, and_self, true_and,
+      Bool.false_eq_true, pure, Except.pure, Bind.bind, Except.bind]
+    show Except.error EvmSpec.Exception.stackUnderflow = _
+    rfl
+  · -- success
+    have hlen_ok : op.val - 143 + 1 ≤ m.stack.val.length := by omega
+    have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+      rw [hlen]
+      have : s.stack.size < 1024 := hspace
+      scalar_tac
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      reference_swap_exact m hrun hpc op hop hlo hhi hbound hlen_ok
+    refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+    · have hgas3 : ¬ s.gas < 3 := by omega
+      have hsize : ¬ s.stack.size < (UInt8.ofNat op.val).toNat - 143 + 1 := by
+        rw [htoNat]; omega
+      have hcap : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+      have htop_lt : s.stack.size - 1 < s.stack.size := by omega
+      have hother_lt : s.stack.size - 1 - (op.val - 143) < s.stack.size := by omega
+      simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hnotdup, hswap, EvmSpec.Gas.veryLow,
+        EvmSpec.State.charge, EvmSpec.State.next,
+        hgas3, ite_false, hsize, ite_true, and_self, Bool.false_eq_true,
+        pure, Except.pure, Bind.bind, Except.bind]
+      have hnt : (UInt8.ofNat op.val).toNat - 143 = n := by rw [htoNat]
+      rw [hnt]
+    · refine ⟨?_, h.2.1, ?_⟩
+      · change s.pc + 1 = p.val
+        rw [h.1, hp]
+      · change (((s.stack.setIfInBounds (s.stack.size - 1)
+            (s.stack.getD (s.stack.size - 1 - (op.val - 143)) 0)).setIfInBounds
+            (s.stack.size - 1 - (op.val - 143)) (s.stack.getD (s.stack.size - 1) 0))).toList =
+          stk.val.map decodeWord
+        have hsz : s.stack.size = m.stack.val.length := hlen.symm
+        have htop_eq : s.stack.size - 1 = m.stack.val.length - 1 := by omega
+        have hother_eq : s.stack.size - 1 - (op.val - 143) =
+            m.stack.val.length - 1 - (op.val - 143) := by omega
+        have htop_lt : s.stack.size - 1 < s.stack.size := by omega
+        have hother_lt : s.stack.size - 1 - (op.val - 143) < s.stack.size := by omega
+        rw [hstk]
+        rw [Array.toList_setIfInBounds, Array.toList_setIfInBounds]
+        rw [h.2.2]
+        have hidx_top : s.stack.size - 1 = m.stack.val.length - 1 := htop_eq
+        have hidx_other : s.stack.size - 1 - (op.val - 143) =
+            m.stack.val.length - 1 - (op.val - 143) := hother_eq
+        rw [hidx_other, hidx_top]
+        rw [stack_getD m s h (m.stack.val.length - 1 - (op.val - 143)) (by omega),
+            stack_getD m s h (m.stack.val.length - 1) (by omega)]
+        rw [map_set_eq, map_set_eq]

@@ -71,8 +71,12 @@ MpcRef 1858).
   `s.stack.size < stackLimit` (no out-of-gas or stack-overflow divergence is
   claimed).
 
+- `Guillotine.swap_agreement`: same shape for `SWAP1..16` — underflow when
+  `s.stack.size < n + 1`, otherwise the exchange via `setIfInBounds` on the top
+  and the `n`-th word below it, with `FrameMatch` preserved (via the
+  `map_set_eq` helper relating `List.set` under `List.map`).
+
 ## 6. Open
 
-- The SWAP model bridge (`swap_agreement`, out-of-gas,
-  `CheckedBlock.prepend_dup` / `prepend_swap`).
+- Out-of-gas cases and `CheckedBlock.prepend_dup` / `prepend_swap`.
 - The firmware Thumb handler proofs for `op_dup`/`op_swap`.
