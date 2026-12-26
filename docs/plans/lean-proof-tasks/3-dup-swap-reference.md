@@ -40,10 +40,16 @@ table already dispatches (`0x80..0x8f`, `0x90..0x9f`).
 
 Both are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs, MpcRef 1858).
 
+- `dup_body`: unfolds `evm_ref.step` to the `dup` call for a `DUPn` opcode,
+  using `vec_index_ok` on the code and `if_pos`/`ite_eq_left` on the range
+  guards.
+- `reference_dup_underflow` / `reference_dup_exact`: the step-level DUP results
+  (underflow returns `ok (.Underflow, {m with status := .Underflow})`; success
+  pushes the duplicated word and returns `ok (.Running, m')`).
+
 ## 5. Open
 
-- `reference_dup_exact`/`reference_dup_underflow` (unfolding `evm_ref.step` to
-  the `dup` call) and the SWAP analogues (`swap_underflow`/`swap_success` plus
-  their `reference_` lemmas).
+- The SWAP analogues (`swap_underflow`/`swap_success`, `swap_body`,
+  `reference_swap_underflow`/`reference_swap_exact`).
 - The model bridges in `Guillotine` (`dup_agreement`, `swap_agreement`, both
   underflows, out-of-gas, and `CheckedBlock.prepend_dup`/`prepend_swap`).

@@ -144,6 +144,9 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.CheckedBlock.prepend_pc \
     PicoEvm.StopRefinement.dup_underflow \
     PicoEvm.StopRefinement.dup_success \
+    PicoEvm.StopRefinement.dup_body \
+    PicoEvm.StopRefinement.reference_dup_underflow \
+    PicoEvm.StopRefinement.reference_dup_exact \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \

@@ -462,6 +462,52 @@ theorem dup_success (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val
     rw [hp]
     rw [Aeneas.Std.bind_ok]
 
+/-- Unfold `step` to the `dup` call for a `DUPn` opcode byte. -/
+theorem dup_body (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143) :
+    evm_ref.step m = (do
+      let m1 ← evm_ref.dup m op
+      ok (m1.status, m1)) := by
+  have hidx : alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT U8) m.code m.pc = ok op := by
+    rw [vec_index_ok m.code m.pc hpc]
+    exact congrArg ok hop
+  unfold evm_ref.step
+  simp [hrun, core.cmp.PartialEq.ne.default, Status.Insts.CoreCmpPartialEqStatus.eq,
+    alloc.vec.Vec.len, rust_primitives.sequence.seq_len, UScalar.le_equiv,
+    Nat.not_le.mpr hpc, hidx]
+  split
+  all_goals
+    first
+    | (exfalso; exact absurd hlo (by decide))
+    | (rw [ite_eq_left hlo, ite_eq_left hhi])
+
+/-- A `DUPn` on a short stack underflows. -/
+theorem reference_dup_underflow (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hshort : m.stack.val.length < op.val - 127) :
+    evm_ref.step m = ok (.Underflow, { m with status := .Underflow }) := by
+  rw [dup_body m hrun hpc op hop hlo hhi, dup_underflow m op hlo hhi hshort]
+  simp only [Aeneas.Std.bind_ok]
+
+/-- A `DUPn` with enough stack duplicates the indexed word and advances. -/
+theorem reference_dup_exact (m : Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (hlen_ok : op.val - 127 ≤ m.stack.val.length) :
+    ∃ (p : Usize) (stk : alloc.vec.Vec (Array U8 32#usize)),
+      p.val = m.pc.val + 1 ∧
+      stk.val = m.stack.val ++ [m.stack.val[m.stack.val.length - (op.val - 127)]'(by omega)] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨stk, p, hstk, hp, hstep⟩ := dup_success m op hlo hhi hpc hspace hlen_ok
+  refine ⟨p, stk, hp, hstk, ?_⟩
+  rw [dup_body m hrun hpc op hop hlo hhi, hstep]
+  simp only [Aeneas.Std.bind_ok]
+  rw [hrun]
+
 /-- A PUSH1 on the last byte rejects rather than padding the immediate. -/
 theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)
