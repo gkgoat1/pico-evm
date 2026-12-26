@@ -76,7 +76,12 @@ MpcRef 1858).
   and the `n`-th word below it, with `FrameMatch` preserved (via the
   `map_set_eq` helper relating `List.set` under `List.map`).
 
+- `Guillotine.dup_out_of_gas` / `swap_out_of_gas`: below `Gas.veryLow` only
+  the model rejects (`.outOfGas`) while the reference still returns an `ok`
+  result (underflow or success) — the documented gas scope boundary.
+- `CheckedBlock.prepend_dup` / `prepend_swap`: compose a successful DUP/SWAP
+  step into a `CheckedBlock` trace, mirroring `prepend_pc`.
+
 ## 6. Open
 
-- Out-of-gas cases and `CheckedBlock.prepend_dup` / `prepend_swap`.
 - The firmware Thumb handler proofs for `op_dup`/`op_swap`.
