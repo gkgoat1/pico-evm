@@ -91,8 +91,23 @@ MpcRef 1858).
   theorems `dup_agrees_short`/`dup_agrees_deep` and
   `swap_agrees_short`/`swap_agrees_deep`.
 
+- Byte-memory level (`ThumbStackOps.ByteMemory`):
+  - `dupMem` / `swapMem`: the `op_dup` single slot copy and the `op_swap` 3-step
+    scratch round trip (`frame + 48`), as byte-memory effects;
+  - `dupMem_at` / `dupMem_outside` / `dupMem_underflow`: the `dup` copy is a
+    pointwise source→destination read and writes only its destination slot;
+  - `copy_cycle`: the three-copy scratch round trip on pairwise-disjoint 32-byte
+    slots (top → scratch, other → top, scratch → other) swaps the words and
+    leaves the scratch holding the old top word;
+  - `swapMem_at`: the pointwise `op_swap` exchange (top gets the `n`-th word,
+    that slot gets the old top, scratch keeps the old top, nothing else moves);
+  - `dupMem_stack` / `swapMem_stack`: both handlers preserve the live-stack
+    relation `StackMatch` (with `dbl_set_getElem?` for the double-`set`
+    exchange lookup);
+  - `swapMem_underflow`: a short stack leaves memory untouched.
+
 ## 6. Open
 
-- The byte-memory level of `op_dup`/`op_swap` (the `evm_memcpy` copy loops and
-  the `frame + 48` scratch buffer), plus the frame-word loads and the
-  instruction decoder — the same seams the other handler modules leave open.
+- The frame-word loads (`[frame+28/32/36/48]`), the instruction decoder, and
+  the `op_dup`/`op_swap` dispatch into `DONE` — the same seams the other handler
+  modules leave open.

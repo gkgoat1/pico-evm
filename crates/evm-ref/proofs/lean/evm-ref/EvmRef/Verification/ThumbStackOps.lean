@@ -1,5 +1,6 @@
 module
 
+public import EvmRef.Verification.ThumbPush
 public import EvmRef.Verification.StopRefinement
 
 /-!
@@ -28,6 +29,8 @@ open RustM
 open PicoEvm.StopRefinement
 
 abbrev StackWord := Aeneas.Std.Array U8 32#usize
+abbrev Word := BitVec 32
+abbrev ByteMemory := ThumbByteLoop.Memory
 abbrev StackVec := CoreModels.alloc.vec.Vec StackWord
 
 /-- `op_dup`: status 3 when `height < n`; otherwise status 0 and the stack with
@@ -152,4 +155,335 @@ theorem swap_agrees_deep (m : evm_ref.Machine) (hrun : m.status = .Running)
   rw [hstk]
   exact swap_success_effect m.stack.val (op.val - 143) hdeep
 
+/-! ## Byte-memory level
+
+The firmware's `op_dup` copies 32 bytes from slot `height - n` into the new
+slot `height`; `op_swap` round-trips the top word through the scratch buffer at
+`frame + 48`.  These are byte-memory effects on the Thumb memory model.
+-/
+
+namespace ByteMemory
+
+open ThumbPush (StackMatch slotAddress slotAddress_toNat)
+open ThumbByteLoop (Memory copy copy_at copy_outside)
+
+/-- `op_dup` byte effect: copy 32 bytes from the source slot into the
+destination slot; on a short stack nothing changes. -/
+def dupMem (mem : Memory) (base height : BitVec 32) (n : Nat) : Memory :=
+  if height.toNat < n then mem
+  else copy mem (base.toNat + 32 * height.toNat)
+              (base.toNat + 32 * (height.toNat - n)) 32
+
+/-- `op_swap` byte effect: save top to scratch, copy the `n`-th word onto the
+top, then restore the saved top from scratch. -/
+def swapMem (mem : Memory) (base height : BitVec 32) (n : Nat) (scratch : Nat) : Memory :=
+  if height.toNat < n + 1 then mem
+  else
+    let top := height.toNat - 1
+    let other := top - n
+    let m1 := copy mem scratch (base.toNat + 32 * top) 32
+    let m2 := copy m1 (base.toNat + 32 * top) (base.toNat + 32 * other) 32
+    copy m2 (base.toNat + 32 * other) scratch 32
+
+/-- A `dup` slot copy never writes outside its destination slot. -/
+theorem dupMem_outside (mem : Memory) (base height : BitVec 32) (n i : Nat)
+    (hout : i < base.toNat + 32 * height.toNat ∨
+      base.toNat + 32 * height.toNat + 32 ≤ i) :
+    dupMem mem base height n i = mem i := by
+  unfold dupMem
+  split
+  · rfl
+  · exact copy_outside mem _ _ 32 i hout
+
+/-- On a short stack `op_dup` leaves memory untouched. -/
+theorem dupMem_underflow (mem : Memory) (base height : BitVec 32) (n : Nat)
+    (hshort : height.toNat < n) : dupMem mem base height n = mem := by
+  simp [dupMem, hshort]
+
+/-- `op_dup`'s copy reads each destination byte from the source slot. -/
+theorem dupMem_at (mem : Memory) (base height : BitVec 32) (n i : Nat)
+    (hn : 1 ≤ n) (hdeep : n ≤ height.toNat) :
+    dupMem mem base height n i =
+      if base.toNat + 32 * height.toNat ≤ i ∧
+          i < base.toNat + 32 * height.toNat + 32 then
+        mem (base.toNat + 32 * (height.toNat - n) + (i - (base.toNat + 32 * height.toNat)))
+      else mem i := by
+  unfold dupMem
+  rw [ite_eq_right (by omega : ¬ height.toNat < n)]
+  have hsep : (base.toNat + 32 * height.toNat) + 32 ≤
+      base.toNat + 32 * (height.toNat - n) ∨
+      (base.toNat + 32 * (height.toNat - n)) + 32 ≤
+      base.toNat + 32 * height.toNat := by
+    right
+    omega
+  rw [copy_at mem _ _ 32 i hsep]
+
+/-- The three-copy scratch round trip used by `op_swap`: with the three
+32-byte slots `A`, `B`, `C` pairwise disjoint and copies `mem → A ← B`,
+`→ B ← C`, `→ C ← A`, the `B` slot receives the old `C` word, the `C` slot
+the old `B` word, and the scratch slot `A` ends up holding the old `B` word. -/
+theorem copy_cycle (mem : Memory) (A B C : Nat)
+    (hAB : A + 32 ≤ B ∨ B + 32 ≤ A)
+    (hBC : B + 32 ≤ C ∨ C + 32 ≤ B)
+    (hAC : A + 32 ≤ C ∨ C + 32 ≤ A) :
+    copy (copy (copy mem A B 32) B C 32) C A 32 =
+      fun i =>
+        if B ≤ i ∧ i < B + 32 then mem (C + (i - B))
+        else if C ≤ i ∧ i < C + 32 then mem (B + (i - C))
+        else if A ≤ i ∧ i < A + 32 then mem (B + (i - A))
+        else mem i := by
+  funext i
+  have hAB' : A + 32 ≤ B ∨ B + 32 ≤ A := hAB
+  have hBC' : B + 32 ≤ C ∨ C + 32 ≤ B := hBC
+  have hAC' : A + 32 ≤ C ∨ C + 32 ≤ A := hAC
+  have inB : B ≤ i ∧ i < B + 32 → ¬ (A ≤ i ∧ i < A + 32) := by rintro ⟨a1,a2⟩ ⟨b1,b2⟩; omega
+  have inB' : B ≤ i ∧ i < B + 32 → ¬ (C ≤ i ∧ i < C + 32) := by rintro ⟨a1,a2⟩ ⟨b1,b2⟩; omega
+  have inC : C ≤ i ∧ i < C + 32 → ¬ (A ≤ i ∧ i < A + 32) := by rintro ⟨a1,a2⟩ ⟨b1,b2⟩; omega
+  have inC' : C ≤ i ∧ i < C + 32 → ¬ (B ≤ i ∧ i < B + 32) := by rintro ⟨a1,a2⟩ ⟨b1,b2⟩; omega
+  have hOuter := copy_at (copy (copy mem A B 32) B C 32) C A 32 i (by omega : C + 32 ≤ A ∨ A + 32 ≤ C)
+  rw [hOuter]
+  by_cases hC : C ≤ i ∧ i < C + 32
+  · rw [ite_eq_left hC]
+    have h1 := copy_at (copy mem A B 32) B C 32 (A + (i - C)) hBC
+    rw [h1]
+    have hB' : ¬ (B ≤ A + (i - C) ∧ A + (i - C) < B + 32) := by
+      rintro ⟨h1, h2⟩; rcases hAC' with h | h <;> omega
+    rw [ite_eq_right hB']
+    have h2 := copy_at mem A B 32 (A + (i - C)) hAB
+    rw [h2]
+    have hA : A ≤ A + (i - C) ∧ A + (i - C) < A + 32 := by constructor <;> omega
+    rw [ite_eq_left hA]
+    simp only [hC, inC' hC, inC hC, true_and, ite_true, ite_false]
+    congr 1
+    omega
+  · rw [ite_eq_right hC]
+    have h1 := copy_at (copy mem A B 32) B C 32 i hBC
+    rw [h1]
+    by_cases hB : B ≤ i ∧ i < B + 32
+    · rw [ite_eq_left hB]
+      have h2 := copy_at mem A B 32 (C + (i - B)) hAB
+      rw [h2]
+      have hA' : ¬ (A ≤ C + (i - B) ∧ C + (i - B) < A + 32) := by
+        rintro ⟨h1, h2⟩; rcases hAC' with h | h <;> omega
+      rw [ite_eq_right hA']
+      simp only [hB, hC, inB hB, true_and, ite_true, ite_false]
+    · rw [ite_eq_right hB]
+      have h2 := copy_at mem A B 32 i hAB
+      rw [h2]
+      by_cases hA : A ≤ i ∧ i < A + 32
+      · rw [ite_eq_left hA]
+        simp only [hB, hC, hA, true_and, ite_true, ite_false]
+      · rw [ite_eq_right hA]
+        simp only [hB, hC, hA, true_and, ite_true, ite_false]
+
+/-- `op_swap` on a short stack leaves memory untouched. -/
+theorem swapMem_underflow (mem : Memory) (base height : BitVec 32) (n : Nat) (scratch : Nat)
+    (hshort : height.toNat < n + 1) :
+    swapMem mem base height n scratch = mem := by
+  simp [swapMem, hshort]
+
+/-- The `op_swap` exchange, pointwise: the top slot receives the `n`-th word
+below it, that slot receives the old top word, the scratch slot is left holding
+the old top word, and no other byte changes. -/
+theorem swapMem_at (mem : Memory) (base height : BitVec 32) (n i : Nat) (scratch : Nat)
+    (hn : 1 ≤ n) (hdeep : n + 1 ≤ height.toNat)
+    (hfit : base.toNat + 32 * height.toNat ≤ 2^32)
+    (hsep : base.toNat + 32 * height.toNat ≤ scratch ∨
+      scratch + 32 ≤ base.toNat)
+    (hscratch : scratch + 32 ≤ 2^32) :
+    swapMem mem base height n scratch i =
+      let top := height.toNat - 1
+      let other := top - n
+      if base.toNat + 32 * top ≤ i ∧ i < base.toNat + 32 * top + 32 then
+        mem (base.toNat + 32 * other + (i - (base.toNat + 32 * top)))
+      else if base.toNat + 32 * other ≤ i ∧ i < base.toNat + 32 * other + 32 then
+        mem (base.toNat + 32 * top + (i - (base.toNat + 32 * other)))
+      else if scratch ≤ i ∧ i < scratch + 32 then
+        mem (base.toNat + 32 * top + (i - scratch))
+      else mem i := by
+  unfold swapMem
+  rw [ite_eq_right (by omega : ¬ height.toNat < n + 1)]
+  let top := height.toNat - 1
+  let other := top - n
+  have hAB : scratch + 32 ≤ base.toNat + 32 * top ∨
+      (base.toNat + 32 * top) + 32 ≤ scratch := by omega
+  have hBC : (base.toNat + 32 * top) + 32 ≤ base.toNat + 32 * other ∨
+      (base.toNat + 32 * other) + 32 ≤ base.toNat + 32 * top := by omega
+  have hAC : scratch + 32 ≤ base.toNat + 32 * other ∨
+      (base.toNat + 32 * other) + 32 ≤ scratch := by omega
+  have hcyc := congrFun (copy_cycle mem scratch (base.toNat + 32 * top)
+    (base.toNat + 32 * other) hAB hBC hAC) i
+  show copy (copy (copy mem scratch (base.toNat + 32 * top) 32)
+      (base.toNat + 32 * top) (base.toNat + 32 * other) 32)
+      (base.toNat + 32 * other) scratch 32 i = _
+  rw [hcyc]
+
+/-- `op_dup` preserves the live-stack relation across the appended slot:
+with `height = stack.length` and the source slot `height - n` in range, the
+byte copy produces the stack `stack ++ [stack[height - n]]`. -/
+theorem dupMem_stack (mem : Memory) (base height : BitVec 32) (n : Nat)
+    (stack : List AddReference.WordBytes)
+    (hn : 1 ≤ n) (hheight : height.toNat = stack.length)
+    (hnle : n ≤ height.toNat) (hspace : stack.length + 1 ≤ Usize.max)
+    (hmatch : StackMatch mem base.toNat stack) :
+    StackMatch (dupMem mem base height n) base.toNat
+      (stack ++ [stack[height.toNat - n]'(by omega)]) := by
+  intro i w hw j
+  have hj := j.isLt
+  by_cases hlt : i < stack.length
+  · -- old slot: untouched by the copy
+    have hwi : stack[i]? = some w := by
+      rw [List.getElem?_append_left hlt] at hw
+      exact hw
+    have hmem := hmatch i w hwi j
+    have hout : base.toNat + 32 * i + j.val < base.toNat + 32 * height.toNat ∨
+        base.toNat + 32 * height.toNat + 32 ≤ base.toNat + 32 * i + j.val := by
+      rw [hheight]; omega
+    rw [dupMem_outside mem base height n _ hout]
+    exact hmem
+  · -- the appended slot
+    have hge : stack.length ≤ i := by omega
+    rw [List.getElem?_append_right hge] at hw
+    have hi : i = stack.length := by
+      have := (List.getElem?_eq_some_iff.mp hw).1
+      simp only [List.length_singleton] at this
+      omega
+    have hies : i = stack.length := hi
+    subst hies
+    simp only [Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at hw
+    subst w
+    have hsrc : height.toNat - n < stack.length := by omega
+    have hsrcidx : stack[height.toNat - n]? =
+        some (stack[height.toNat - n]'(by omega)) :=
+      List.getElem?_eq_getElem (by omega)
+    have hmem := hmatch (height.toNat - n) _ hsrcidx j
+    rw [dupMem_at mem base height n (base.toNat + 32 * stack.length + j.val) hn hnle]
+    have hin : base.toNat + 32 * height.toNat ≤ base.toNat + 32 * stack.length + j.val ∧
+        base.toNat + 32 * stack.length + j.val <
+          base.toNat + 32 * height.toNat + 32 := by
+      rw [hheight] at *; omega
+    rw [ite_eq_left hin]
+    -- the offset lands back in the source slot
+    have hidx : base.toNat + 32 * (height.toNat - n) +
+        (base.toNat + 32 * stack.length + j.val - (base.toNat + 32 * height.toNat)) =
+        base.toNat + 32 * (height.toNat - n) + j.val := by
+      rw [hheight] at *; omega
+    rw [hidx]
+    exact hmem
+
+/-- Looking up an entry of the double-`set` exchange: the two swapped slots
+hold the exchanged words and every other slot is unchanged. -/
+theorem dbl_set_getElem? (stack : List AddReference.WordBytes) (topI otherI : Nat)
+    (htlt : topI < stack.length) (holt : otherI < stack.length) (hne : topI ≠ otherI)
+    (i : Nat) :
+    ((stack.set topI (stack[otherI]'holt)).set otherI (stack[topI]'htlt))[i]? =
+      if i = topI then some (stack[otherI]'holt)
+      else if i = otherI then some (stack[topI]'htlt)
+      else stack[i]? := by
+  by_cases h1 : i = topI
+  · have hne' : otherI ≠ i := by omega
+    rw [ite_eq_left h1, List.getElem?_set_ne hne']
+    rw [h1]
+    exact List.getElem?_set_self htlt
+  · rw [ite_eq_right h1]
+    by_cases h2 : i = otherI
+    · rw [ite_eq_left h2]
+      rw [h2, List.getElem?_set_self (by rw [List.length_set]; exact holt)]
+    · rw [ite_eq_right h2]
+      have hne1 : otherI ≠ i := Ne.symm h2
+      have hne2 : topI ≠ i := Ne.symm h1
+      rw [List.getElem?_set_ne hne1, List.getElem?_set_ne hne2]
+
+/-- `op_swap` preserves the live-stack relation across the exchange: the top
+word and the `n`-th word below it are swapped in byte memory. -/
+theorem swapMem_stack (mem : Memory) (base height : BitVec 32) (n : Nat)
+    (stack : List AddReference.WordBytes)
+    (hn : 1 ≤ n) (hheight : height.toNat = stack.length)
+    (hdeep : n + 1 ≤ stack.length)
+    (hfit : base.toNat + 32 * height.toNat ≤ 2^32)
+    (scratch : Nat)
+    (hsep : base.toNat + 32 * height.toNat ≤ scratch ∨
+      scratch + 32 ≤ base.toNat)
+    (hscratch : scratch + 32 ≤ 2^32)
+    (hmatch : StackMatch mem base.toNat stack) :
+    StackMatch (swapMem mem base height n scratch) base.toNat
+      ((stack.set (stack.length - 1)
+          (stack[stack.length - 1 - n]'(by omega))).set
+          (stack.length - 1 - n) (stack[stack.length - 1]'(by omega))) := by
+  intro i w hw j
+  have hj := j.isLt
+  let topI := stack.length - 1
+  let otherI := stack.length - 1 - n
+  have htlt : topI < stack.length := by omega
+  have holt : otherI < stack.length := by omega
+  have hne : topI ≠ otherI := by omega
+  have htopEq : height.toNat - 1 = topI := by omega
+  have hotherEq : height.toNat - 1 - n = otherI := by omega
+  have hlen : ((stack.set topI (stack[otherI]'holt)).set otherI
+      (stack[topI]'htlt)).length = stack.length := by
+    rw [List.length_set, List.length_set]
+  have hi_lt : i < stack.length := by
+    by_contra hc
+    have hnone : ((stack.set topI (stack[otherI]'holt)).set otherI
+        (stack[topI]'htlt))[i]? = none := by
+      apply List.getElem?_eq_none
+      simp only [List.length_set]
+      omega
+    rw [hnone] at hw
+    cases hw
+  rw [dbl_set_getElem? stack topI otherI htlt holt hne i] at hw
+  rw [swapMem_at mem base height n (base.toNat + 32 * i + j.val) scratch hn (by omega)
+    hfit hsep hscratch]
+  dsimp only
+  rw [htopEq]
+  have hother' : topI - n = otherI := by omega
+  rw [hother']
+  by_cases h1 : i = topI
+  · rw [ite_eq_left h1, Option.some.injEq] at hw
+    subst hw
+    have hmem := hmatch otherI _ (List.getElem?_eq_getElem (by omega)) j
+    have hin : base.toNat + 32 * topI ≤ base.toNat + 32 * i + j.val ∧
+        base.toNat + 32 * i + j.val < base.toNat + 32 * topI + 32 := by
+      omega
+    rw [ite_eq_left hin]
+    have hidx : base.toNat + 32 * otherI +
+        (base.toNat + 32 * i + j.val - (base.toNat + 32 * topI)) =
+        base.toNat + 32 * otherI + j.val := by omega
+    rw [hidx]
+    exact hmem
+  · rw [ite_eq_right h1] at hw
+    by_cases h2 : i = otherI
+    · rw [ite_eq_left h2, Option.some.injEq] at hw
+      subst hw
+      have hmem := hmatch topI _ (List.getElem?_eq_getElem (by omega)) j
+      have hnot1 : ¬ (base.toNat + 32 * topI ≤ base.toNat + 32 * i + j.val ∧
+          base.toNat + 32 * i + j.val < base.toNat + 32 * topI + 32) := by
+        omega
+      rw [ite_eq_right hnot1]
+      have hin : base.toNat + 32 * otherI ≤ base.toNat + 32 * i + j.val ∧
+          base.toNat + 32 * i + j.val < base.toNat + 32 * otherI + 32 := by
+        omega
+      rw [ite_eq_left hin]
+      have hidx : base.toNat + 32 * topI +
+          (base.toNat + 32 * i + j.val - (base.toNat + 32 * otherI)) =
+          base.toNat + 32 * topI + j.val := by omega
+      rw [hidx]
+      exact hmem
+    · rw [ite_eq_right h2] at hw
+      have hmem := hmatch i w hw j
+      have hnot1 : ¬ (base.toNat + 32 * topI ≤ base.toNat + 32 * i + j.val ∧
+          base.toNat + 32 * i + j.val < base.toNat + 32 * topI + 32) := by
+        omega
+      rw [ite_eq_right hnot1]
+      have hnot2 : ¬ (base.toNat + 32 * otherI ≤ base.toNat + 32 * i + j.val ∧
+          base.toNat + 32 * i + j.val < base.toNat + 32 * otherI + 32) := by
+        omega
+      rw [ite_eq_right hnot2]
+      have hnot3 : ¬ (scratch ≤ base.toNat + 32 * i + j.val ∧
+          base.toNat + 32 * i + j.val < scratch + 32) := by
+        rcases hsep with h | h <;> omega
+      rw [ite_eq_right hnot3]
+      exact hmem
+
+end ByteMemory
 end PicoEvm.ThumbStackOps
