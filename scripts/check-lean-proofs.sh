@@ -154,6 +154,8 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.push_range_agreement \
     PicoEvm.Guillotine.push_range_out_of_gas \
     PicoEvm.Guillotine.CheckedBlock.prepend_push \
+    PicoEvm.Guillotine.truncated_push_range_outcomes \
+    PicoEvm.Guillotine.push_range_overflow_agreement \
     PicoEvm.StopRefinement.dup_underflow \
     PicoEvm.StopRefinement.dup_success \
     PicoEvm.StopRefinement.dup_body \

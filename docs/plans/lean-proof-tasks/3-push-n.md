@@ -81,11 +81,19 @@ In `EvmRef/Verification/Guillotine.lean` (namespace
 Truncated immediates stay an intentional mismatch (model pads, reference and
 firmware reject), so every theorem requires the immediate to be present.
 
-## 6. Open (model bridge)
+## 6. Delivered (divergence theorems)
 
-- Truncated-immediate mismatch theorem (both sides disagree) is not stated.
-- Stack-overflow (model `stackOverflow` vs the reference's uncapped push) is
-  not stated for the range.
+- `truncated_push_range_outcomes` — a truncated immediate is an intentional
+  mismatch: the reference returns `Status.Invalid` at the unchanged PC while
+  the model zero-pads the read, charges `Gas.veryLow`, and pushes the padded
+  word with `pc + (n + 1)`.
+- `push_range_overflow_agreement` — at the model's stack limit the model throws
+  `stackOverflow` while the reference (uncapped) still appends the word.
+
+Both are gated.
+
+## 7. Open (model bridge)
+
 - Firmware `op_push` Thumb composition (the loop, `evm_bzero`, `push_word`).
 
 ## 6. Reusable reductions

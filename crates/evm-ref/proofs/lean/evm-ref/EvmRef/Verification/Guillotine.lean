@@ -367,6 +367,130 @@ theorem push_range_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : Fram
       congr 1
       rw [hwModel]
 
+/-- A truncated immediate is an intentional mismatch: the reference (like the
+firmware) rejects the missing bytes, while the model zero-pads them and pushes
+the result. -/
+theorem truncated_push_range_outcomes (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 97 ≤ op.val) (hhi : op.val ≤ 127)
+    (htrunc : m.code.val.length ≤ m.pc.val + (op.val - 95))
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hfit : m.pc.val + (op.val - 95) + 1 ≤ Usize.max) :
+    evm_ref.step m = ok (.Invalid, { m with status := .Invalid }) ∧
+    EvmSpec.step s = .ok (.running, { s with
+      pc := s.pc + ((op.val - 95) + 1)
+      gas := s.gas - EvmSpec.Gas.veryLow
+      stack := s.stack.push (EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95)) }) := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hstack : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have h1024 : s.stack.size < 1024 := hspace
+    have h64 : Usize.max = 4294967295 ∨ Usize.max = 18446744073709551615 := by
+      rcases System.Platform.numBits_eq with hb | hb
+      · left; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+      · right; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+    rcases h64 with h64 | h64 <;> omega
+  refine ⟨?_, ?_⟩
+  · obtain ⟨n, hn, hcase⟩ :=
+      PicoEvm.PushImmediate.reference_push_immediate m hrun hpc op hop hlo hhi hstack hfit
+    exact Or.elim hcase
+      (fun hL => absurd htrunc (by have := hL.1; omega))
+      (fun hR => hR.2)
+  · have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+      rw [fetched_opcode m s h hpc, hop]
+    have htoNat : (UInt8.ofNat op.val).toNat = op.val := by
+      have hlt : op.val < 256 := by
+        have := op.bv.isLt
+        simpa [UScalarTy.numBits] using this
+      exact UInt8.toNat_ofNat_of_lt (by simpa [UInt8.size] using hlt)
+    have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+      rw [htoNat]
+      unfold EvmSpec.wordOpAvailable
+      have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+      have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+      have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+      have h4 : ¬ op.val = 0x1e := by omega
+      simp [h1, h2, h3, h4]
+    have hpush : 0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f := by
+      rw [htoNat]; omega
+    have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+      rw [htoNat]; omega
+    have hnotswap : ¬ (0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f) := by
+      rw [htoNat]; omega
+    have h3 : ¬ (s.gas < (3 : Nat)) := by
+      have hb : EvmSpec.Gas.veryLow = 3 := rfl
+      omega
+    have hcap : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+    simp only [EvmSpec.step, hbyte, hnotword, hpush, hnotdup, hnotswap,
+      EvmSpec.Gas.veryLow, EvmSpec.State.charge, EvmSpec.State.push, EvmSpec.State.next,
+      h3, ite_false, hcap, and_self, Bool.false_eq_true,
+      pure, Except.pure, Bind.bind, Except.bind, ite_true]
+    rw [htoNat]
+
+/-- At the model's stack limit, the model rejects PUSH2..PUSH32 with stack
+overflow while the reference (which has no cap) still appends the word. -/
+theorem push_range_overflow_agreement (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 97 ≤ op.val) (hhi : op.val ≤ 127)
+    (hpresent : m.pc.val + (op.val - 95) < m.code.val.length)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hfull : s.stack.size ≥ EvmSpec.stackLimit)
+    (hbound : s.stack.size + 1 ≤ Usize.max)
+    (hfit : m.pc.val + (op.val - 95) + 1 ≤ Usize.max) :
+    EvmSpec.step s = .error .stackOverflow ∧ ∃ m', evm_ref.step m = ok (.Running, m') := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hstack : m.stack.val.length + 1 ≤ Usize.max := by rw [hlen]; exact hbound
+  obtain ⟨n, hn, hcase⟩ :=
+    PicoEvm.PushImmediate.reference_push_immediate m hrun hpc op hop hlo hhi hstack hfit
+  have hpresent' : m.pc.val + n.val < m.code.val.length := by rw [hn]; exact hpresent
+  have hres : ∃ m', evm_ref.step m = ok (.Running, m') :=
+    Or.elim hcase
+      (fun hL => Exists.elim hL.2 fun w hw =>
+        Exists.elim hw fun p hp =>
+          Exists.elim hp fun stk hs =>
+            ⟨{ m with pc := p, stack := stk }, hs.2.2.2⟩)
+      (fun hR => absurd hpresent' (by
+        have h := hR.1
+        rw [hn] at h
+        omega))
+  refine ⟨?_, hres⟩
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by
+    have hlt : op.val < 256 := by
+      have := op.bv.isLt
+      simpa [UScalarTy.numBits] using this
+    exact UInt8.toNat_ofNat_of_lt (by simpa [UInt8.size] using hlt)
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hpush : 0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f := by
+    rw [htoNat]; omega
+  have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+    rw [htoNat]; omega
+  have hnotswap : ¬ (0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f) := by
+    rw [htoNat]; omega
+  have h3 : ¬ (s.gas < (3 : Nat)) := by
+    have hb : EvmSpec.Gas.veryLow = 3 := rfl
+    omega
+  simp only [EvmSpec.step, hbyte, hnotword, hpush, hnotdup, hnotswap,
+    EvmSpec.Gas.veryLow, EvmSpec.State.charge, EvmSpec.State.push, EvmSpec.State.next,
+    h3, ite_false, hfull, ite_true, and_self, Bool.false_eq_true,
+    pure, Except.pure, Bind.bind, Except.bind]
+  rfl
+
 /-- Below `Gas.veryLow` only the model rejects PUSH2..PUSH32; the reference has
 no gas meter and still executes (or rejects a truncated immediate). -/
 theorem push_range_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
