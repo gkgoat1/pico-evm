@@ -59,8 +59,20 @@ Both are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs, MpcRef 1858)
 Both sides are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs,
 MpcRef 1858).
 
-## 5. Open
+## 5. Delivered (model bridge, DUP)
 
-- The model bridges in `Guillotine` (`dup_agreement`, `swap_agreement`, both
-  underflows, out-of-gas, and `CheckedBlock.prepend_dup`/`prepend_swap`).
+- `Guillotine.stack_getD`: the model's `s.stack.getD j 0` is `decodeWord` of
+  the reference's `m.stack.val[j]` for in-range `j` (proved from `FrameMatch`).
+- `Guillotine.dup_agreement`: for `DUP1..16`, both the short-stack underflow
+  and the success case agree — the model charges `Gas.veryLow`, fails with
+  `.stackUnderflow` when `s.stack.size < n`, and otherwise pushes
+  `s.stack.getD (size - n) 0` and advances; the reference mirrors it and
+  `FrameMatch` is preserved. Scope: `s.gas ≥ Gas.veryLow` and
+  `s.stack.size < stackLimit` (no out-of-gas or stack-overflow divergence is
+  claimed).
+
+## 6. Open
+
+- The SWAP model bridge (`swap_agreement`, out-of-gas,
+  `CheckedBlock.prepend_dup` / `prepend_swap`).
 - The firmware Thumb handler proofs for `op_dup`/`op_swap`.

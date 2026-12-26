@@ -2488,4 +2488,102 @@ theorem CheckedBlock.prepend_pop {last finish n} (m : evm_ref.Machine) (s : EvmS
   obtain ⟨m', hspec, href, hframe, hstat⟩ := pop_agreement m s h hrun hpc hop hgas pre a hs
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
+private theorem stack_getD (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (j : Nat) (hj : j < m.stack.val.length) :
+    s.stack.getD j 0 = decodeWord m.stack.val[j] := by
+  have hlen : s.stack.toList.length = m.stack.val.length := by
+    rw [h.2.2, List.length_map]
+  have hj' : j < s.stack.size := by
+    rw [← _root_.Array.length_toList]
+    omega
+  have hget := congrArg (fun l : List EvmSpec.Word => l[j]?) h.2.2
+  rw [List.getElem?_eq_getElem (by omega), List.getElem?_map,
+    List.getElem?_eq_getElem hj] at hget
+  rw [_root_.Array.getD_eq_getD_getElem?, ← _root_.Array.getElem?_toList]
+  rw [List.getElem?_eq_getElem (by omega : j < s.stack.toList.length)]
+  rw [Option.map_some] at hget
+  have h2 : s.stack.toList[j] = decodeWord m.stack.val[j] := Option.some.inj hget
+  simp [h2]
+
+theorem dup_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit) :
+    let n := op.val - 127
+    if s.stack.size < n then
+      EvmSpec.step s = .error .stackUnderflow ∧
+        evm_ref.step m = ok (.Underflow, {m with status := .Underflow})
+    else
+      let s' := { s with pc := s.pc + 1, gas := s.gas - EvmSpec.Gas.veryLow,
+                         stack := s.stack.push (s.stack.getD (s.stack.size - n) 0) }
+      ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+        evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  intro n
+  have hlen : m.stack.val.length = s.stack.size := by
+    have := congrArg List.length h.2.2
+    simpa using this.symm
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by simp
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hnotpush : ¬ (0x60 ≤ op.val ∧ op.val ≤ 0x7f) := by omega
+  have hnotpush' : ¬ (0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f) := by
+    rw [htoNat]; exact hnotpush
+  have hdup : 0x80 ≤ op.val ∧ op.val ≤ 0x8f := by omega
+  have hdup' : 0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f := by
+    rw [htoNat]; exact hdup
+  have h3 : 3 ≤ s.gas := hgas
+  split
+  · have hshort' : m.stack.val.length < op.val - 127 := by omega
+    refine ⟨?_, reference_dup_underflow m hrun hpc op hop hlo hhi hshort'⟩
+    have hgas3 : ¬ s.gas < 3 := by omega
+    have hsize : s.stack.size < (UInt8.ofNat op.val).toNat - 127 := by
+      rw [htoNat]; omega
+    simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hdup', EvmSpec.Gas.veryLow,
+      EvmSpec.State.charge, hgas3, ite_false, hsize, ite_true, and_self, true_and,
+      Bool.false_eq_true, pure, Except.pure, Bind.bind, Except.bind]
+    show Except.error EvmSpec.Exception.stackUnderflow = _
+    rfl
+  · -- success
+    have hnotshort : ¬ s.stack.size < n := by assumption
+    have hlen_ok : op.val - 127 ≤ m.stack.val.length := by omega
+    have hbound : m.stack.val.length + 1 ≤ Usize.max := by
+      rw [hlen]
+      have : s.stack.size < 1024 := hspace
+      scalar_tac
+    obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+      reference_dup_exact m hrun hpc op hop hlo hhi hbound hlen_ok
+    refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+    · have hgas3 : ¬ s.gas < 3 := by omega
+      have hsize : ¬ s.stack.size < (UInt8.ofNat op.val).toNat - 127 := by
+        rw [htoNat]; omega
+      have hcap : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+      simp only [EvmSpec.step, hbyte, hnotword, hnotpush', hdup', EvmSpec.Gas.veryLow,
+        EvmSpec.State.charge, EvmSpec.State.push, EvmSpec.State.next,
+        hgas3, ite_false, hsize, hcap, and_self, true_and, Bool.false_eq_true,
+        pure, Except.pure, Bind.bind, Except.bind, ite_true]
+      have hnt : (UInt8.ofNat op.val).toNat - 127 = n := by rw [htoNat]
+      rw [hnt]
+    · refine ⟨?_, h.2.1, ?_⟩
+      · change s.pc + 1 = p.val
+        rw [h.1, hp]
+      · change (s.stack.push (s.stack.getD (s.stack.size - (op.val - 127)) 0)).toList =
+          stk.val.map decodeWord
+        rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
+        simp only [List.map_singleton]
+        congr 1
+        have hidx : s.stack.size - (op.val - 127) = m.stack.val.length - (op.val - 127) := by
+          omega
+        rw [hidx]
+        exact congrArg (fun x => [x]) (stack_getD m s h _ (by omega))
+
+
 end PicoEvm.Guillotine

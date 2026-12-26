@@ -152,6 +152,7 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.StopRefinement.swap_body \
     PicoEvm.StopRefinement.reference_swap_underflow \
     PicoEvm.StopRefinement.reference_swap_exact \
+    PicoEvm.Guillotine.dup_agreement \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \
