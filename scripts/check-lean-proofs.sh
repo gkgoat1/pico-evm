@@ -158,6 +158,10 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.swap_out_of_gas \
     PicoEvm.Guillotine.CheckedBlock.prepend_dup \
     PicoEvm.Guillotine.CheckedBlock.prepend_swap \
+    PicoEvm.ThumbStackOps.dup_agrees_short \
+    PicoEvm.ThumbStackOps.dup_agrees_deep \
+    PicoEvm.ThumbStackOps.swap_agrees_short \
+    PicoEvm.ThumbStackOps.swap_agrees_deep \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \

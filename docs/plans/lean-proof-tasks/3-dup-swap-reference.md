@@ -82,6 +82,17 @@ MpcRef 1858).
 - `CheckedBlock.prepend_dup` / `prepend_swap`: compose a successful DUP/SWAP
   step into a `CheckedBlock` trace, mirroring `prepend_pc`.
 
+- `ThumbStackOps` (new module): the Thumb `op_dup`/`op_swap` handler effects on
+  the abstract operand stack — `dupEffect`/`swapEffect` (status 3 with an
+  unchanged stack when too short, otherwise append / exchange), the range
+  arithmetic `dup_n_eq`/`swap_n_eq` matching `opcode - 0x7f` and `opcode - 0x8f`,
+  the effect equations (`dup_underflow_effect`, `dup_success_effect`,
+  `swap_underflow_effect`, `swap_success_effect`), and the reference agreement
+  theorems `dup_agrees_short`/`dup_agrees_deep` and
+  `swap_agrees_short`/`swap_agrees_deep`.
+
 ## 6. Open
 
-- The firmware Thumb handler proofs for `op_dup`/`op_swap`.
+- The byte-memory level of `op_dup`/`op_swap` (the `evm_memcpy` copy loops and
+  the `frame + 48` scratch buffer), plus the frame-word loads and the
+  instruction decoder — the same seams the other handler modules leave open.

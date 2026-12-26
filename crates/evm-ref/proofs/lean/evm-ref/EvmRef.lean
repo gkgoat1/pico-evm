@@ -29,3 +29,4 @@ import EvmRef.Verification.MulReference
 import EvmRef.Verification.ThumbMulStack
 import EvmRef.Verification.ThumbMulAbi
 import EvmRef.Verification.ThumbMulExit
+import EvmRef.Verification.ThumbStackOps
