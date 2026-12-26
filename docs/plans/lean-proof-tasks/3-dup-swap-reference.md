@@ -26,16 +26,24 @@ table already dispatches (`0x80..0x8f`, `0x90..0x9f`).
 - Reference: `dup`, `swap`, and the two match arms in `step`.
 - Extraction: regenerated `EvmRef/Extraction/Funs.lean` and `Types.lean`.
 
-## 4. Open
+## 4. Delivered (extraction layer)
 
-The Lean proofs for these arms are not written yet. The remaining work is:
-- a `U8` subtraction/cast lemma (`op - 127#u8` and `op - 143#u8` clamped),
-- `dup_spec`/`swap_spec` for the extracted functions (both branches: short stack
-  `Underflow` with PC unchanged, and success),
-- `reference_dup_exact`/`reference_dup_underflow` and the SWAP analogues in
-  `StopRefinement`,
-- the model bridges in `Guillotine` (`dup_agreement`, `swap_agreement`, both
+- `u8_sub_val`: `U8` subtraction of a fitting subtrahend, giving the result and
+  its `Nat` value.
+- `slice_get`, `vec_len_ok`, `vec_index_ok`: the generic Aeneas slice/`Vec`
+  reductions — indexing a `Vec` through its slice view at a valid position and
+  reading its `len` as a `Usize`. These were the missing `Vec`-index reduction
+  lemmas.
+- `dup_underflow`: short-stack DUP returns `ok {m with status := Underflow}`.
+- `dup_success`: with enough stack, DUP appends the indexed word and advances
+  the PC; the result decodes to `m.stack.val ++ [m.stack.val[len - (op-127)]]`.
+
+Both are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs, MpcRef 1858).
+
+## 5. Open
+
+- `reference_dup_exact`/`reference_dup_underflow` (unfolding `evm_ref.step` to
+  the `dup` call) and the SWAP analogues (`swap_underflow`/`swap_success` plus
+  their `reference_` lemmas).
+- The model bridges in `Guillotine` (`dup_agreement`, `swap_agreement`, both
   underflows, out-of-gas, and `CheckedBlock.prepend_dup`/`prepend_swap`).
-
-The gate currently passes (EvmRef 1875 jobs), since only extracted code and
-tests changed.

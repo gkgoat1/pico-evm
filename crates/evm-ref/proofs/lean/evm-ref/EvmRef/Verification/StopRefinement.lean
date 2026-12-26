@@ -308,6 +308,160 @@ theorem reference_pc_exact (m : Machine) (hrun : m.status = .Running)
     ok (m1.status, {m1 with pc := i2})) = _
   simp [Aeneas.Std.lift, hw, hpush, hp, hrun]
 
+/-- Index into a slice at a valid position. -/
+private theorem slice_get {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s.val.length) :
+    core.Usize.Insts.CoreSliceIndexSliceIndexSliceT.get i s = ok (some s.val[i.val]) := by
+  have hlt : i < Slice.len s := by
+    have hsl : (Slice.len s).val = s.val.length := Slice.len_val s
+    exact (UScalar.lt_equiv _ _).mpr (by rw [hsl]; exact hi)
+  simp only [core.Usize.Insts.CoreSliceIndexSliceIndexSliceT.get,
+    rust_primitives.slice.slice_length, rust_primitives.slice.slice_index,
+    Slice.index_usize]
+  simp only [Aeneas.Std.bind_ok, hlt, ite_true]
+  simp [List.getElem?_eq_getElem hi]
+
+/-- Length of a `Vec` as a `RustM` result. -/
+private theorem vec_len_ok {α : Type} (v : alloc.vec.Vec α) :
+    ∃ u : Usize, alloc.vec.Vec.len v = ok u ∧ u.val = v.val.length := by
+  refine ⟨Slice.len v, ?_, Slice.len_val v⟩
+  rw [CoreModels.alloc.vec.Vec.len, CoreModels.rust_primitives.sequence.seq_len]
+
+/-- `Vec` indexing through the slice view at a valid position. -/
+private theorem vec_index_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
+    (hi : i.val < v.val.length) :
+    alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT α) v i = ok v.val[i.val] := by
+  simp only [alloc.vec.Vec.Insts.CoreOpsIndexIndex.index,
+    alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref,
+    alloc.vec.Vec.as_slice, rust_primitives.sequence.seq_to_slice]
+  refine (Aeneas.Std.bind_ok v _).trans ?_
+  unfold core.Slice.Insts.CoreOpsIndexIndex.index
+  simp only [core.Usize.Insts.CoreSliceIndexSliceIndexSliceT]
+  rw [slice_get v i hi]
+  simp only [Aeneas.Std.bind_ok]
+
+/-- `U8` subtraction when the subtrahend fits. -/
+private theorem u8_sub_val (a b : U8) (h : b.val ≤ a.val) :
+    ∃ i : U8, a - b = ok i ∧ i.val = a.val - b.val := by
+  have hlt : ¬ a.val < b.val := by omega
+  refine ⟨UScalar.mk (ty := .U8) (BitVec.ofNat 8 (a.val - b.val)), ?_, ?_⟩
+  · show UScalar.sub a b = _
+    rw [UScalar.sub, ite_eq_right hlt]
+    rfl
+  · show (BitVec.ofNat 8 (a.val - b.val)).toNat = a.val - b.val
+    rw [BitVec.toNat_ofNat]
+    have hl := a.bv.isLt
+    simp only [UScalar.bv_toNat] at hl
+    exact Nat.mod_eq_of_lt (by omega)
+
+/-- `dup` on a short stack reports `Underflow` and leaves the PC. -/
+theorem dup_underflow (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hshort : m.stack.val.length < op.val - 127) :
+    evm_ref.dup m op = ok { m with status := .Underflow } := by
+  obtain ⟨i, hi, hiv⟩ := u8_sub_val op 127#u8 (by
+    have h127 : (127#u8 : U8).val = 127 := by decide
+    omega)
+  have h127v : (127#u8 : U8).val = 127 := by decide
+  have hn : (UScalar.cast .Usize i).val = op.val - 127 := by
+    rw [U8.cast_Usize_val_eq, hiv, h127v]
+  obtain ⟨u, hu, huv⟩ := vec_len_ok m.stack
+  unfold evm_ref.dup
+  rw [hi]
+  simp only [Aeneas.Std.bind_ok, Aeneas.Std.lift]
+  rw [hu]
+  simp only [Aeneas.Std.bind_ok]
+  have hcmp : u < UScalar.cast .Usize i := (UScalar.lt_equiv _ _).mpr (by omega)
+  rw [ite_eq_left hcmp]
+
+/-- `dup` on a stack with at least `op - 127` words duplicates the indexed word
+and advances the PC. -/
+theorem dup_success (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hpc : m.pc.val < m.code.val.length)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (hlen_ok : op.val - 127 ≤ m.stack.val.length) :
+    ∃ (stk : alloc.vec.Vec (Array U8 32#usize)) (p : Usize),
+      stk.val = m.stack.val ++ [m.stack.val[m.stack.val.length - (op.val - 127)]'(by omega)] ∧
+      p.val = m.pc.val + 1 ∧
+      evm_ref.dup m op = ok { m with stack := stk, pc := p } := by
+  obtain ⟨i, hi, hiv⟩ := u8_sub_val op 127#u8 (by
+    have h127 : (127#u8 : U8).val = 127 := by decide
+    omega)
+  have h127v : (127#u8 : U8).val = 127 := by decide
+  have hn : (UScalar.cast .Usize i).val = op.val - 127 := by
+    rw [U8.cast_Usize_val_eq, hiv, h127v]
+  obtain ⟨u, hu, huv⟩ := vec_len_ok m.stack
+  have hcmp : ¬ u < UScalar.cast .Usize i := by
+    intro h
+    have h2 : u.val < (UScalar.cast .Usize i).val := (UScalar.lt_equiv _ _).mp h
+    omega
+  have hle : ¬ u.val < (UScalar.cast .Usize i).val := by omega
+  have hsub : ∃ k : Usize, u - UScalar.cast .Usize i = ok k ∧
+      k.val = u.val - (UScalar.cast .Usize i).val := by
+    refine ⟨⟨BitVec.ofNat _ (u.val - (UScalar.cast .Usize i).val)⟩, ?_, ?_⟩
+    · show UScalar.sub u (UScalar.cast .Usize i) = _
+      rw [UScalar.sub, ite_eq_right hle]
+    · show (BitVec.ofNat _ (u.val - (UScalar.cast .Usize i).val)).toNat = _
+      rw [BitVec.toNat_ofNat]
+      have hlt : u.val - (UScalar.cast .Usize i).val < 2^UScalarTy.Usize.numBits := by
+        have hl := u.bv.isLt
+        rw [UScalar.bv_toNat] at hl
+        have hlt2 : u.val - (UScalar.cast .Usize i).val ≤ u.val := Nat.sub_le _ _
+        have hcast : 0 < (UScalar.cast .Usize i).val := by omega
+        exact Nat.lt_of_le_of_lt (Nat.sub_le _ _) hl
+      exact Nat.mod_eq_of_lt hlt
+  obtain ⟨k, hk, hkv⟩ := hsub
+  have hklt : k.val < m.stack.val.length := by omega
+  have hcl := m.code.property
+  obtain ⟨p, hp, hpv⟩ := pc_add m.pc 1#usize (by scalar_tac)
+  let w := m.stack.val[k.val]'hklt
+  let stk : alloc.vec.Vec (Array U8 32#usize) :=
+    Slice.from (m.stack.val ++ [w]) (by simpa using hspace)
+  have hpush : evm_ref.push m w = ok { m with stack := stk } := by
+    simp [evm_ref.push, alloc.vec.Vec.push, rust_primitives.sequence.seq_push, hspace, stk]
+    erw [Aeneas.Std.bind_ok]
+  unfold evm_ref.dup
+  rw [hi]
+  simp only [Aeneas.Std.bind_ok, Aeneas.Std.lift]
+  rw [hu]
+  simp only [Aeneas.Std.bind_ok]
+  rw [ite_eq_right hcmp]
+  have hkval : k.val = m.stack.val.length - (op.val - 127) := by omega
+  have hwer : w = m.stack.val[m.stack.val.length - (op.val - 127)]'(by omega) := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hklt, ← List.getElem?_eq_getElem (by omega : _ < m.stack.val.length)]
+    rw [hkval]
+  refine ⟨stk, p, ?_, by simpa using hpv, ?_⟩
+  · simp [stk, hwer]
+  · show (do
+      let i1 ← u - UScalar.cast .Usize i
+      let a ← alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT (Array U8 32#usize)) m.stack i1
+      let m1 ← evm_ref.push m a
+      let i2 ← m1.pc + 1#usize
+      ok { m1 with pc := i2 }) = _
+    rw [hk]
+    refine (Aeneas.Std.bind_ok k (fun i1 =>
+      do
+        let a ← alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+          (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT (Array U8 32#usize)) m.stack i1
+        let m1 ← evm_ref.push m a
+        let i2 ← m1.pc + 1#usize
+        ok { m1 with pc := i2 })).trans ?_
+    rw [vec_index_ok m.stack k hklt]
+    refine (Aeneas.Std.bind_ok (m.stack.val[k.val]'hklt) (fun a =>
+      do
+        let m1 ← evm_ref.push m a
+        let i2 ← m1.pc + 1#usize
+        ok { m1 with pc := i2 })).trans ?_
+    have hww : (m.stack.val[k.val]'hklt) = w := rfl
+    rw [hww, hpush]
+    refine (Aeneas.Std.bind_ok { m with stack := stk } (fun m1 =>
+      do
+        let i2 ← m1.pc + 1#usize
+        ok { m1 with pc := i2 })).trans ?_
+    rw [hp]
+    rw [Aeneas.Std.bind_ok]
+
 /-- A PUSH1 on the last byte rejects rather than padding the immediate. -/
 theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
     (hpc : m.pc.val < m.code.val.length) (hlast : m.pc.val + 1 = m.code.val.length)
