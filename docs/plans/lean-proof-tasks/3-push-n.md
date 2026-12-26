@@ -58,11 +58,35 @@ explicit `hmk` biconditional rather than rewriting inside the do-block.
 
 All three theorems are gated.
 
-## 5. Open (model bridge)
+## 5. Delivered (model bridge)
 
-`Guillotine.push_agreement` against `Bytecode.readPush` still needs a
-`bytesToNat`/`readPadded` bridge, plus underflow/out-of-gas cases and
-`CheckedBlock.prepend_push` composition.
+In `EvmRef/Verification/Guillotine.lean` (namespace
+`PicoEvm.Guillotine.PushModel`):
+
+- `beVal_foldl` — the big-endian value `beVal` equals the left fold
+  `bytesToNat` uses, over `Aeneas.Std.U8` bytes.
+- `bytesToNat_readPadded` — the model's zero-padded immediate read is the same
+  fold over `List.range n`.
+- `beVal_loopWord` — the immediate word's value is that fold (zeros drop out).
+- `push_loopValue` — the reference word decodes to
+  `(Bytecode.readPush … n).toNat`, with a `Nat.mod_eq_of_lt` bound from the
+  `256 ^ n ≤ 2 ^ 256` argument.
+- `push_range_agreement` — full step agreement for `0x61..0x7f` when the `n`
+  immediate bytes are present: both push the same word, the model charges
+  `Gas.veryLow`, and both advance `n + 1`.
+- `push_range_out_of_gas` — below `Gas.veryLow` only the model rejects; the
+  reference still returns a step result.
+- `CheckedBlock.prepend_push` — composes the range into checked traces.
+
+Truncated immediates stay an intentional mismatch (model pads, reference and
+firmware reject), so every theorem requires the immediate to be present.
+
+## 6. Open (model bridge)
+
+- Truncated-immediate mismatch theorem (both sides disagree) is not stated.
+- Stack-overflow (model `stackOverflow` vs the reference's uncapped push) is
+  not stated for the range.
+- Firmware `op_push` Thumb composition (the loop, `evm_bzero`, `push_word`).
 
 ## 6. Reusable reductions
 
@@ -72,7 +96,4 @@ now public (`slice_get`, `vec_len_ok`, `vec_index_ok`, `uscalar_sub_val`,
 `u8_sub_val`, `vec_index_mut_ok`, `slice_index_mut_eq`), which is what the PUSH
 immediate characterization below needs.
 
-## 7. Open (firmware)
 
-Firmware `op_push` Thumb handler composition (the loop, `evm_bzero`, and
-`push_word`).

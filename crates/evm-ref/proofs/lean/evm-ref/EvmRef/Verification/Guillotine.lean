@@ -3,6 +3,8 @@ import EvmRef.Verification.StopRefinement
 import EvmRef.Verification.JumpScan
 import EvmRef.Verification.SignExtendModel
 import EvmRef.Verification.ThumbPush
+import EvmRef.Verification.PushImmediateReference
+import EvmSpec.Bytecode
 
 /-! Bridge to the pinned guillotine-mini single-frame model. Gas, storage and
 other fields not represented in `evm_ref.Machine` are not part of the relation.
@@ -50,6 +52,173 @@ private theorem decode_word_u8 (b : U8) (w : Aeneas.Std.Array U8 32#usize)
   rw [BitVec.fromLEBytes.eq_2, show BitVec.fromLEBytes (List.replicate 31 (0#8)) = 0 by decide]
   simp [BitVec.toNat_setWidth]
 
+
+/-! ### PUSH2..PUSH32 -/
+
+namespace PushModel
+
+open PicoEvm.ThumbAdd (value)
+open PicoEvm.ThumbMul (value_append)
+open PicoEvm.SignExtendModel (beVal)
+open PicoEvm.PushImmediate (loopWord loopWord_length)
+
+/-- A foldl of a big-endian shift starts at `x` by shifting `x` up. -/
+private theorem foldl_shift (xs : List U8) (x : Nat) :
+    List.foldl (fun acc b => acc * 256 + b.val) x xs =
+      x * 256 ^ xs.length + List.foldl (fun acc b => acc * 256 + b.val) 0 xs := by
+  induction xs generalizing x with
+  | nil => simp
+  | cons a rest ih =>
+    rw [List.foldl_cons, ih (x * 256 + a.val)]
+    have hrest := ih a.val
+    have hstep : List.foldl (fun acc b => acc * 256 + b.val) 0 (a :: rest) =
+        List.foldl (fun acc b => acc * 256 + b.val) a.val rest := by
+      rw [List.foldl_cons]
+      have hz : (0 * 256 + a.val) = a.val := by omega
+      rw [hz]
+    rw [hstep, hrest, List.length_cons, Nat.pow_succ']
+    have harith : (x * 256 + a.val) * 256 ^ rest.length =
+        x * (256 * 256 ^ rest.length) + a.val * 256 ^ rest.length := by ring
+    omega
+
+private theorem foldl_zeros (k : Nat) :
+    List.foldl (fun acc b => acc * 256 + b.val) 0 (List.replicate k 0#u8) = 0 := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [List.replicate_succ, List.foldl_cons]
+    have hz : (0 * 256 + (0#u8).val) = 0 := by decide
+    rw [hz, ih]
+
+private theorem foldl_app (f : Nat → U8 → Nat) (xs ys : List U8) :
+    List.foldl f 0 (xs ++ ys) = List.foldl f (List.foldl f 0 xs) ys := by
+  rw [List.foldl_append]
+
+/-- `beVal` agrees with the left fold `bytesToNat` uses. -/
+theorem beVal_foldl (l : List U8) :
+    beVal l = List.foldl (fun acc b => acc * 256 + b.val) 0 l := by
+  unfold beVal
+  induction l with
+  | nil => simp [value]
+  | cons x xs ih =>
+    rw [List.map_cons, List.reverse_cons, value_append]
+    simp only [List.length_map, List.length_reverse]
+    have hx : value [U8.bv x] = x.val := rfl
+    rw [hx, ih, List.foldl_cons]
+    have h0 : (0 * 256 + x.val) = x.val := by omega
+    rw [h0, foldl_shift xs x.val]
+    ring
+
+/-- The immediate word's value equals the model's padded big-endian read. -/
+theorem beVal_loopWord (c : CoreModels.alloc.vec.Vec U8) (s n : Nat) (_hn : n ≤ 32) :
+    beVal (loopWord c s n n) =
+      List.foldl (fun acc i => acc * 256 + (c.val.getD (s + 1 + i) 0#u8).val) 0
+        (List.range n) := by
+  rw [beVal_foldl]
+  unfold loopWord
+  rw [Nat.sub_self, List.replicate_zero, List.append_nil, foldl_app, foldl_zeros]
+  rw [List.foldl_map]
+
+/-- The model's padded immediate read is the same left fold. -/
+theorem bytesToNat_readPadded (code : EvmSpec.Code) (s n : Nat) :
+    EvmSpec.Bytecode.bytesToNat (EvmSpec.Bytecode.readPadded code (s + 1) n) =
+      List.foldl (fun acc i => acc * 256 + (code.getD (s + 1 + i) 0).toNat) 0
+        (List.range n) := by
+  unfold EvmSpec.Bytecode.bytesToNat EvmSpec.Bytecode.readPadded
+  rw [← Array.foldl_toList]
+  have h1 : (Array.ofFn fun i : Fin n => code.getD (s + 1 + i.val) 0).toList =
+      (List.range n).map (fun i => code.getD (s + 1 + i) 0) := by
+    rw [Array.toList_ofFn]
+    apply List.ext_getElem
+    · simp [List.length_ofFn, List.length_map, List.length_range]
+    · intro i h1 h2
+      simp only [List.getElem_ofFn, List.getElem_map, List.getElem_range]
+  rw [h1, List.foldl_map]
+
+/-- Pointwise-equal index maps give the same big-endian fold. -/
+private theorem foldl_map_congr (A B : Nat → Nat) (l : List Nat)
+    (h : ∀ i ∈ l, A i = B i) (init : Nat) :
+    List.foldl (fun acc i => acc * 256 + A i) init l =
+      List.foldl (fun acc i => acc * 256 + B i) init l := by
+  induction l generalizing init with
+  | nil => rfl
+  | cons a rest ih =>
+    simp only [List.foldl_cons]
+    have ha : A a = B a := h a (by simp)
+    rw [ha]
+    exact ih (fun i hi => h i (by simp [hi])) (init * 256 + B a)
+
+theorem push_loopValue (m : evm_ref.Machine) (n : Nat) (hn : n ≤ 32) :
+    beVal (loopWord m.code m.pc.val n n) =
+      (EvmSpec.Bytecode.readPush
+        (m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray m.pc.val n).toNat := by
+  rw [beVal_loopWord m.code m.pc.val n hn]
+  unfold EvmSpec.Bytecode.readPush
+  rw [show EvmSpec.Word.ofNat (EvmSpec.Bytecode.bytesToNat
+      (EvmSpec.Bytecode.readPadded ((m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray)
+        (m.pc.val + 1) n)) =
+      BitVec.ofNat 256 (EvmSpec.Bytecode.bytesToNat
+        (EvmSpec.Bytecode.readPadded ((m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray)
+          (m.pc.val + 1) n)) from rfl]
+  rw [BitVec.toNat_ofNat, bytesToNat_readPadded]
+  have hget : ∀ i, ((m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray.getD
+      (m.pc.val + 1 + i) 0).toNat = (m.code.val.getD (m.pc.val + 1 + i) 0#u8).val := by
+    intro i
+    set t : List UInt8 := m.code.val.map (fun b : U8 => UInt8.ofNat b.val)
+    have hlist : t.toArray.getD (m.pc.val + 1 + i) 0 = t.getD (m.pc.val + 1 + i) 0 := by
+      rw [_root_.Array.getD_eq_getD_getElem?, List.getD_eq_getElem?_getD, List.getElem?_toArray]
+    rw [hlist]
+    by_cases hi : m.pc.val + 1 + i < m.code.val.length
+    · have htlen : m.pc.val + 1 + i < t.length := by simp [t]; omega
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem htlen]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+      simp only [t, List.getElem_map]
+      refine UInt8.toNat_ofNat_of_lt ?_
+      have hbu : (m.code.val[m.pc.val + 1 + i]).val < 256 := by
+        have hb := (m.code.val[m.pc.val + 1 + i]).bv.isLt
+        simpa [UScalarTy.numBits] using hb
+      simpa [UInt8.size] using hbu
+    · have htlen : ¬ m.pc.val + 1 + i < t.length := by simp [t]; omega
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.not_lt.mp htlen)]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+      rfl
+  have hcongr := foldl_map_congr
+    (fun i => ((m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray.getD
+      (m.pc.val + 1 + i) 0).toNat)
+    (fun i => (m.code.val.getD (m.pc.val + 1 + i) 0#u8).val)
+    (List.range n) (fun i _ => hget i) 0
+  rw [hcongr]
+  rw [Nat.mod_eq_of_lt]
+  have hlenN : n ≤ 32 := hn
+  have hbound : ∀ i, (m.code.val.getD (m.pc.val + 1 + i) 0#u8).val < 256 := by
+    intro i
+    by_cases hi : m.pc.val + 1 + i < m.code.val.length
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+      have hb := (m.code.val[m.pc.val + 1 + i]).bv.isLt
+      simpa [UScalarTy.numBits] using hb
+    · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+      decide
+  have hlt : ∀ k, List.foldl (fun acc i => acc * 256 + (m.code.val.getD (m.pc.val + 1 + i) 0#u8).val)
+      0 (List.range k) < 256 ^ k := by
+    intro k
+    induction k with
+    | zero => simp
+    | succ k ihk =>
+      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+      rw [Nat.pow_succ']
+      have hb := hbound k
+      have hpos : 0 < 256 ^ k := Nat.pow_pos (by decide)
+      nlinarith
+  have hlt' := hlt n
+  have hpow : 256 ^ n ≤ 2 ^ 256 := by
+    have h1 : 256 ^ n = 2 ^ (8 * n) := by
+      rw [show (256 : Nat) = 2^8 from rfl, Nat.pow_mul]
+    rw [h1]
+    exact Nat.pow_le_pow_right (by decide) (by omega)
+  omega
+
+end PushModel
+
 /-- Complete PUSH1, below the stack cap and with gas for the model step.
 The reference and firmware reject a missing immediate; Ethereum zero-pads it. -/
 theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -89,6 +258,175 @@ theorem push1_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
       simp [decode_word_u8 _ _ hw]
 
+/-- Complete PUSH2..PUSH32: the reference pushes the big-endian right-aligned
+immediate and advances `n + 1`; the model zero-pads a truncated immediate, so
+this agreement requires all `n` immediate bytes to be present. -/
+theorem push_range_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 97 ≤ op.val) (hhi : op.val ≤ 127)
+    (hpresent : m.pc.val + (op.val - 95) < m.code.val.length)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas)
+    (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hfit : m.pc.val + (op.val - 95) + 1 ≤ Usize.max) :
+    let n := op.val - 95
+    let w := EvmSpec.Bytecode.readPush s.code s.pc n
+    let s' := { s with pc := s.pc + (n + 1), gas := s.gas - EvmSpec.Gas.veryLow,
+                       stack := s.stack.push w }
+    ∃ m', EvmSpec.step s = .ok (.running, s') ∧
+      evm_ref.step m = ok (.Running, m') ∧ FrameMatch m' s' ∧ m'.status = .Running := by
+  have hlen : m.stack.val.length = s.stack.size := by
+    have hlen := congrArg List.length h.2.2
+    simpa using hlen.symm
+  have hstack : m.stack.val.length + 1 ≤ Usize.max := by
+    rw [hlen]
+    have : s.stack.size < 1024 := hspace
+    have h64 : Usize.max = 4294967295 ∨ Usize.max = 18446744073709551615 := by
+      rcases System.Platform.numBits_eq with hb | hb
+      · left; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+      · right; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+    rcases h64 with h64 | h64 <;> omega
+  obtain ⟨n, hn, hcase⟩ :=
+    PicoEvm.PushImmediate.reference_push_immediate m hrun hpc op hop hlo hhi hstack hfit
+  have hnle : n.val ≤ 32 := by rw [hn]; omega
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  -- the inner branch: enough immediate bytes
+  have hdeep : m.pc.val + n.val < m.code.val.length := by rw [hn]; exact hpresent
+  have hbranch : ∃ (w : PicoEvm.PushImmediate.WB) (p : Usize)
+      (stk : Slice (PicoEvm.PushImmediate.WB)),
+      w.val = PicoEvm.PushImmediate.loopWord m.code m.pc.val n.val n.val ∧
+      p.val = m.pc.val + n.val + 1 ∧ stk.val = m.stack.val ++ [w] ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+    cases hcase with
+    | inl hL => exact hL.2
+    | inr hR =>
+      rw [hn] at hR
+      exact absurd hpresent (Nat.not_lt.mpr hR.1)
+  obtain ⟨w, p, stk, hwv, hpv, hstk, hstep⟩ := hbranch
+  have hpcode : s.code.toList = m.code.val.map (fun b : U8 => UInt8.ofNat b.val) := h.2.1
+  have hsrc : s.code = (m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray := by
+    rw [← hpcode]
+  have hwModel : decodeWord w = EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95) := by
+    have hdv : decodeWord w = BitVec.ofNat 256 (PicoEvm.SignExtendModel.beVal w.val) := by
+      change AddReference.decode w = _
+      rw [AddReference.decode_value]; rfl
+    rw [hdv, hwv, hn]
+    have hval := PushModel.push_loopValue m (op.val - 95) (by omega)
+    have hcast : EvmSpec.Bytecode.readPush
+        (m.code.val.map (fun b : U8 => UInt8.ofNat b.val)).toArray m.pc.val (op.val - 95) =
+        EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95) := by
+      rw [hsrc, h.1]
+    rw [hcast] at hval
+    rw [hval]
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (by
+      have := (EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95)).isLt
+      simpa using this)
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by
+    have hlt : op.val < 256 := by
+      have := op.bv.isLt
+      simpa [UScalarTy.numBits] using this
+    exact UInt8.toNat_ofNat_of_lt (by simpa [UInt8.size] using hlt)
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hpush : 0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f := by
+    rw [htoNat]; omega
+  have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+    rw [htoNat]; omega
+  have hnotswap : ¬ (0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f) := by
+    rw [htoNat]; omega
+  refine ⟨{ m with pc := p, stack := stk }, ?_, hstep, ?_, hrun⟩
+  · have hgas3 : ¬ s.gas < EvmSpec.Gas.veryLow := Nat.not_lt.mpr hgas
+    have hcap : ¬ s.stack.size ≥ EvmSpec.stackLimit := Nat.not_le.mpr hspace
+    simp only [EvmSpec.step, hbyte, hnotword, hpush, hnotdup, hnotswap,
+      EvmSpec.Gas.veryLow, EvmSpec.State.charge, EvmSpec.State.push, EvmSpec.State.next,
+      ite_false, and_self, Bool.false_eq_true,
+      pure, Except.pure, Bind.bind, Except.bind, ite_true]
+    rw [htoNat]
+    have h3 : ¬ (s.gas < (3 : Nat)) := by
+      have hb : EvmSpec.Gas.veryLow = 3 := rfl
+      omega
+    simp only [h3, ite_false, hcap]
+  · refine ⟨?_, h.2.1, ?_⟩
+    · change s.pc + (op.val - 95 + 1) = p.val
+      rw [h.1, hpv, hn]
+      omega
+    · have hmapstk : s.stack.toList = m.stack.val.map decodeWord := h.2.2
+      change (s.stack.push (EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95))).toList =
+        stk.val.map decodeWord
+      rw [_root_.Array.toList_push, hmapstk, hstk, List.map_append]
+      simp only [List.map_singleton]
+      congr 1
+      rw [hwModel]
+
+/-- Below `Gas.veryLow` only the model rejects PUSH2..PUSH32; the reference has
+no gas meter and still executes (or rejects a truncated immediate). -/
+theorem push_range_out_of_gas (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
+    (hrun : m.status = .Running) (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 97 ≤ op.val) (hhi : op.val ≤ 127)
+    (hgas : s.gas < EvmSpec.Gas.veryLow)
+    (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hfit : m.pc.val + (op.val - 95) + 1 ≤ Usize.max) :
+    EvmSpec.step s = .error .outOfGas ∧ ∃ st r, evm_ref.step m = ok (st, r) := by
+  have hbyte : s.code.getD s.pc 0 = UInt8.ofNat op.val := by
+    rw [fetched_opcode m s h hpc, hop]
+  have htoNat : (UInt8.ofNat op.val).toNat = op.val := by
+    have hlt : op.val < 256 := by
+      have := op.bv.isLt
+      simpa [UScalarTy.numBits] using this
+    exact UInt8.toNat_ofNat_of_lt (by simpa [UInt8.size] using hlt)
+  have hnotword : EvmSpec.wordOpAvailable s.fork (UInt8.ofNat op.val).toNat = false := by
+    rw [htoNat]
+    unfold EvmSpec.wordOpAvailable
+    have h1 : ¬ (0x01 ≤ op.val ∧ op.val ≤ 0x0b) := by omega
+    have h2 : ¬ (0x10 ≤ op.val ∧ op.val ≤ 0x1a) := by omega
+    have h3 : ¬ (0x1b ≤ op.val ∧ op.val ≤ 0x1d) := by omega
+    have h4 : ¬ op.val = 0x1e := by omega
+    simp [h1, h2, h3, h4]
+  have hpush : 0x60 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x7f := by
+    rw [htoNat]; omega
+  have hnotdup : ¬ (0x80 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x8f) := by
+    rw [htoNat]; omega
+  have hnotswap : ¬ (0x90 ≤ (UInt8.ofNat op.val).toNat ∧ (UInt8.ofNat op.val).toNat ≤ 0x9f) := by
+    rw [htoNat]; omega
+  have hshow : s.gas < (3 : Nat) := by
+    have hb : EvmSpec.Gas.veryLow = 3 := rfl
+    omega
+  refine ⟨?_, ?_⟩
+  · simp only [EvmSpec.step, hbyte, hnotword, hpush, hnotdup, hnotswap,
+      EvmSpec.Gas.veryLow, EvmSpec.State.charge, hshow, ite_true]
+    rfl
+  · have hlen : m.stack.val.length = s.stack.size := by
+      have := congrArg List.length h.2.2
+      simpa using this.symm
+    have hstack : m.stack.val.length + 1 ≤ Usize.max := by
+      rw [hlen]
+      have h1024 : s.stack.size < 1024 := hspace
+      have h64 : Usize.max = 4294967295 ∨ Usize.max = 18446744073709551615 := by
+        rcases System.Platform.numBits_eq with hb | hb
+        · left; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+        · right; simp [Usize.max, Usize.numBits, UScalarTy.numBits, hb]
+      rcases h64 with h64 | h64 <;> omega
+    obtain ⟨n, hn, hcase⟩ :=
+      PicoEvm.PushImmediate.reference_push_immediate m hrun hpc op hop hlo hhi hstack hfit
+    have hres : ∃ st r, evm_ref.step m = ok (st, r) :=
+      Or.elim hcase
+        (fun hL => Exists.elim hL.2 fun w hw =>
+          Exists.elim hw fun p hp =>
+            Exists.elim hp fun stk hs =>
+              ⟨.Running, _, hs.2.2.2⟩)
+        (fun hR => ⟨.Invalid, _, hR.2⟩)
+    exact hres
+
 /-- Complete PUSH0 charges the model's `Gas.base`, pushes zero, and advances the
 bytecode PC by one. The model requires SHANGHAI; the reference has no fork. -/
 theorem push0_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatch m s)
@@ -122,7 +460,7 @@ theorem push0_agreement (m : evm_ref.Machine) (s : EvmSpec.State) (h : FrameMatc
       rw [h.1, hp]
     · change (s.stack.push _).toList = stk.val.map decodeWord
       rw [_root_.Array.toList_push, h.2.2, hstk, List.map_append]
-      simp only [List.map_singleton, List.append_assoc, List.singleton_append]
+      simp only [List.map_singleton]
       rw [decode_word_u8 0#u8 w hw]
       rfl
 
@@ -2115,6 +2453,26 @@ theorem CheckedBlock.prepend_codesize {last finish n} (m : evm_ref.Machine) (s :
     CheckedBlock last finish (n + 1) m s := by
   obtain ⟨m', hspec, href, hframe, hstat⟩ :=
     codesize_agreement m s h hrun hpc hop hgas hspace hfit
+  exact .advance h hpc href hspec (suffix m' hframe hstat)
+
+/-- Prepend a complete PUSH2..PUSH32 to a checked suffix. The immediate must be
+present: the model zero-pads a truncated one while the reference rejects it. -/
+theorem CheckedBlock.prepend_push {last finish n} (m : evm_ref.Machine) (s : EvmSpec.State)
+    (h : FrameMatch m s) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length)
+    (op : U8) (hop : m.code.val[m.pc.val] = op)
+    (hlo : 97 ≤ op.val) (hhi : op.val ≤ 127)
+    (hpresent : m.pc.val + (op.val - 95) < m.code.val.length)
+    (hgas : EvmSpec.Gas.veryLow ≤ s.gas) (hspace : s.stack.size < EvmSpec.stackLimit)
+    (hfit : m.pc.val + (op.val - 95) + 1 ≤ Usize.max)
+    (suffix : let s' := { s with
+        pc := s.pc + ((op.val - 95) + 1)
+        gas := s.gas - EvmSpec.Gas.veryLow
+        stack := s.stack.push (EvmSpec.Bytecode.readPush s.code s.pc (op.val - 95)) }
+      ∀ m', FrameMatch m' s' → m'.status = .Running → CheckedBlock last finish n m' s') :
+    CheckedBlock last finish (n + 1) m s := by
+  obtain ⟨m', hspec, href, hframe, hstat⟩ :=
+    push_range_agreement m s h hrun hpc op hop hlo hhi hpresent hgas hspace hfit
   exact .advance h hpc href hspec (suffix m' hframe hstat)
 
 /-- Prepend a successful PC to a checked suffix. -/

@@ -148,6 +148,12 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.PushImmediate.push_loop \
     PicoEvm.PushImmediate.push_immediate_body \
     PicoEvm.PushImmediate.reference_push_immediate \
+    PicoEvm.Guillotine.PushModel.beVal_foldl \
+    PicoEvm.Guillotine.PushModel.bytesToNat_readPadded \
+    PicoEvm.Guillotine.PushModel.push_loopValue \
+    PicoEvm.Guillotine.push_range_agreement \
+    PicoEvm.Guillotine.push_range_out_of_gas \
+    PicoEvm.Guillotine.CheckedBlock.prepend_push \
     PicoEvm.StopRefinement.dup_underflow \
     PicoEvm.StopRefinement.dup_success \
     PicoEvm.StopRefinement.dup_body \
