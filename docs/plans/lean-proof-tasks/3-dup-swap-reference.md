@@ -47,9 +47,20 @@ Both are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs, MpcRef 1858)
   (underflow returns `ok (.Underflow, {m with status := .Underflow})`; success
   pushes the duplicated word and returns `ok (.Running, m')`).
 
+- SWAP side (same four layers): `swap_underflow`, `swap_success` (the extracted
+  body exchanges the top word with the `n`-th word below it via the two mutable
+  `Vec` index write-backs), `swap_body` (step unfolding), and
+  `reference_swap_underflow` / `reference_swap_exact`.
+- Supporting scalar/`Vec` lemmas: `uscalar_sub_val` (generalised `U8`
+  subtraction), `slice_index_mut_eq` and `vec_index_mut_ok` (the mutable-index
+  analogue of `vec_index_ok`: the `IndexMut` chain for a `Vec` through its slice
+  view returns `ok (v.val[i], back)` with `(back y).val = v.val.set i.val y`).
+
+Both sides are gated in `scripts/check-lean-proofs.sh` (EvmRef 1875 jobs,
+MpcRef 1858).
+
 ## 5. Open
 
-- The SWAP analogues (`swap_underflow`/`swap_success`, `swap_body`,
-  `reference_swap_underflow`/`reference_swap_exact`).
 - The model bridges in `Guillotine` (`dup_agreement`, `swap_agreement`, both
   underflows, out-of-gas, and `CheckedBlock.prepend_dup`/`prepend_swap`).
+- The firmware Thumb handler proofs for `op_dup`/`op_swap`.

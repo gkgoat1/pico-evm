@@ -222,7 +222,7 @@ Progress (2026-12-17; see the [checkpoint](lean-proof-tasks/checkpoint.md)):
   composition are checked. PC (`0x58`) was also missing from the reference and is now implemented as the firmware's 32-bit
   `evm_push_u32` word; success and trace composition are checked, with the model agreement restricted to
   PCs below 2^32. DUP1..16 and SWAP1..16 are implemented in the reference (mirroring the firmware's
-  `op_dup`/`op_swap`); the extracted `dup` has short-stack and success lemmas and the SWAP proofs are pending. The remaining opcode, host, and sentinel paths are open.
+  `op_dup`/`op_swap`); the extracted `dup` and `swap` both have short-stack, success and step-unfolding lemmas (`reference_dup_*` / `reference_swap_*`); the Guillotine model bridges are pending. The remaining opcode, host, and sentinel paths are open.
 - Phase 4: The pinned Sail I/M instruction fragment builds with RV32 platform parameters. Signed comparison and
   the XOR execution clause pass the standard axiom audit. The XOR decoder and register indices agree; the decoder
   adds one upstream platform query to its audit. The extracted XOR step preserves the full integer-register
