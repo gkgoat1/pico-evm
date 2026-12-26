@@ -856,7 +856,7 @@ def push (m : Machine) (w : Array Std.U8 32#usize) : RustM Machine := do
   ok { m with stack := v }
 
 /-- [evm_ref::is_jumpdest]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 481:4-489:5 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 505:4-513:5 -/
 @[rust_loop_body]
 def is_jumpdest_loop.body
   (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
@@ -881,7 +881,7 @@ def is_jumpdest_loop.body
   else ok (done pc)
 
 /-- [evm_ref::is_jumpdest]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 481:4-489:5 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 505:4-513:5 -/
 @[rust_loop]
 def is_jumpdest_loop
   (code : Slice Std.U8) («at» : Std.Usize) (pc : Std.Usize) :
@@ -892,7 +892,7 @@ def is_jumpdest_loop
     pc
 
 /-- [evm_ref::is_jumpdest]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 476:0-491:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 500:0-515:1 -/
 def is_jumpdest (code : Slice Std.U8) («at» : Std.Usize) : RustM Bool := do
   let i ← core.slice.Slice.len code
   if «at» >= i
@@ -905,7 +905,7 @@ def is_jumpdest (code : Slice Std.U8) («at» : Std.Usize) : RustM Bool := do
          ok (pc = «at»)
 
 /-- [evm_ref::dest_index::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}::call_mut]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 461:29-461:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 485:29-485:40 -/
 def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   (c : dest_index.closure) (tupled_args : Std.U8) :
   RustM (Bool × dest_index.closure)
@@ -913,7 +913,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool.call_mut
   ok (tupled_args != 0#u8, ())
 
 /-- [evm_ref::dest_index::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}::call_once]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 461:29-461:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 485:29-485:40 -/
 def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   (c : dest_index.closure) (i : Std.U8) : RustM Bool := do
   let (b, _) ←
@@ -922,7 +922,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool.call_once
   ok b
 
 /-- Trait implementation: [evm_ref::dest_index::{impl core::ops::function::FnOnce<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 461:29-461:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 485:29-485:40 -/
 @[reducible]
 def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
   core.ops.function.FnOnce dest_index.closure Std.U8 Bool := {
@@ -931,7 +931,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnOnceTupleShared0U8Bool :
 }
 
 /-- Trait implementation: [evm_ref::dest_index::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::dest_index::{closure}<'_0>}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 461:29-461:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 485:29-485:40 -/
 @[reducible]
 def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
   core.ops.function.FnMut dest_index.closure Std.U8 Bool := {
@@ -942,7 +942,7 @@ def dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [evm_ref::dest_index]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 460:0-465:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 484:0-489:1 -/
 def dest_index
   (word : Array Std.U8 32#usize) : RustM (core.option.Option Std.Usize) := do
   let s ←
@@ -967,7 +967,7 @@ def dest_index
     ok (core.option.Option.Some i6)
 
 /-- [evm_ref::byte_word]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 468:0-473:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 492:0-497:1
     Visibility: public -/
 def byte_word
   (index : Array Std.U8 32#usize) (word : Array Std.U8 32#usize) :
@@ -983,7 +983,7 @@ def byte_word
     else word_u8 0#u8
 
 /-- [evm_ref::swap]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 446:0-458:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 470:0-482:1 -/
 def swap (m : Machine) (op : Std.U8) : RustM Machine := do
   let i ← op - 143#u8
   let n ← lift (UScalar.cast .Usize i)
@@ -1017,7 +1017,7 @@ def swap (m : Machine) (op : Std.U8) : RustM Machine := do
     ok { m with pc := i5, stack := v1 }
 
 /-- [evm_ref::dup]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 433:0-443:1 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 457:0-467:1 -/
 def dup (m : Machine) (op : Std.U8) : RustM Machine := do
   let i ← op - 127#u8
   let n ← lift (UScalar.cast .Usize i)
@@ -1033,6 +1033,58 @@ def dup (m : Machine) (op : Std.U8) : RustM Machine := do
     let m1 ← push m w
     let i2 ← m1.pc + 1#usize
     ok { m1 with pc := i2 }
+
+/-- [evm_ref::push_immediate]: loop body 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 447:8-450:9 -/
+@[rust_loop_body]
+def push_immediate_loop.body
+  (v : alloc.vec.Vec Std.U8) (i : Std.Usize) (n : Std.Usize)
+  (word : Array Std.U8 32#usize) (i1 : Std.Usize) :
+  RustM (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i1 < n
+  then
+    let i2 ← i + 1#usize
+    let i3 ← i2 + i1
+    let i4 ←
+      alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT Std.U8) v i3
+    let i5 ← 32#usize - n
+    let i6 ← i5 + i1
+    let a ← Array.update word i6 i4
+    let i7 ← i1 + 1#usize
+    ok (cont (a, i7))
+  else ok (done word)
+
+/-- [evm_ref::push_immediate]: loop 0:
+    Source: 'crates/evm-ref/src/lib.rs', lines 447:8-450:9 -/
+@[rust_loop]
+def push_immediate_loop
+  (v : alloc.vec.Vec Std.U8) (i : Std.Usize) (n : Std.Usize)
+  (word : Array Std.U8 32#usize) (i1 : Std.Usize) :
+  RustM (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (word1, i2) => push_immediate_loop.body v i n word1 i2)
+    (word, i1)
+
+/-- [evm_ref::push_immediate]:
+    Source: 'crates/evm-ref/src/lib.rs', lines 440:0-454:1 -/
+def push_immediate (m : Machine) (op : Std.U8) : RustM Machine := do
+  let i ← op - 95#u8
+  let n ← lift (UScalar.cast .Usize i)
+  let i1 ← m.pc + n
+  let i2 ← alloc.vec.Vec.len m.code
+  if i1 >= i2
+  then ok { m with status := Status.Invalid }
+  else
+    let word ← word_u8 0#u8
+    let word1 ← push_immediate_loop m.code m.pc n word 0#usize
+    let m1 ← push m word1
+    let i3 ← n + 1#usize
+    let i4 ← m1.pc + i3
+    ok { m1 with pc := i4 }
 
 /-- [evm_ref::step::{impl core::ops::function::FnMut<(&'_0 u8,), bool> for evm_ref::step::{closure}<'_0>}::call_mut]:
     Source: 'crates/evm-ref/src/lib.rs', lines 383:46-383:57 -/
@@ -1070,7 +1122,7 @@ def step.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool :
 }
 
 /-- [evm_ref::step]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 240:0-430:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 240:0-433:1
     Visibility: public -/
 def step (m : Machine) : RustM (Status × Machine) := do
   let b ←
@@ -1455,19 +1507,47 @@ def step (m : Machine) : RustM (Status × Machine) := do
               if op <= 159#u8
               then let m1 ← swap m op
                    ok (m1.status, m1)
+              else
+                if 97#u8 <= op
+                then
+                  if op <= 127#u8
+                  then let m1 ← push_immediate m op
+                       ok (m1.status, m1)
+                  else ok (Status.Invalid, { m with status := Status.Invalid })
+                else ok (Status.Invalid, { m with status := Status.Invalid })
+            else
+              if 97#u8 <= op
+              then
+                if op <= 127#u8
+                then let m1 ← push_immediate m op
+                     ok (m1.status, m1)
+                else ok (Status.Invalid, { m with status := Status.Invalid })
               else ok (Status.Invalid, { m with status := Status.Invalid })
-            else ok (Status.Invalid, { m with status := Status.Invalid })
         else
           if 144#u8 <= op
           then
             if op <= 159#u8
             then let m1 ← swap m op
                  ok (m1.status, m1)
+            else
+              if 97#u8 <= op
+              then
+                if op <= 127#u8
+                then let m1 ← push_immediate m op
+                     ok (m1.status, m1)
+                else ok (Status.Invalid, { m with status := Status.Invalid })
+              else ok (Status.Invalid, { m with status := Status.Invalid })
+          else
+            if 97#u8 <= op
+            then
+              if op <= 127#u8
+              then let m1 ← push_immediate m op
+                   ok (m1.status, m1)
+              else ok (Status.Invalid, { m with status := Status.Invalid })
             else ok (Status.Invalid, { m with status := Status.Invalid })
-          else ok (Status.Invalid, { m with status := Status.Invalid })
 
 /-- [evm_ref::run]: loop body 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 495:4-503:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 519:4-527:1
     Visibility: public -/
 @[rust_loop_body]
 def run_loop.body
@@ -1491,7 +1571,7 @@ def run_loop.body
     else ok (cont (iter1, m1))
 
 /-- [evm_ref::run]: loop 0:
-    Source: 'crates/evm-ref/src/lib.rs', lines 495:4-503:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 519:4-527:1
     Visibility: public -/
 @[rust_loop]
 def run_loop
@@ -1503,7 +1583,7 @@ def run_loop
     (iter, m)
 
 /-- [evm_ref::run]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 494:0-503:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 518:0-527:1
     Visibility: public -/
 def run (m : Machine) : RustM (Status × Machine) := do
   let i ← alloc.vec.Vec.len m.code
@@ -1512,7 +1592,7 @@ def run (m : Machine) : RustM (Status × Machine) := do
   run_loop { start := 0#usize, «end» := i2 } m
 
 /-- [evm_ref::model_matches_thumb]:
-    Source: 'crates/evm-ref/src/lib.rs', lines 506:0-508:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 530:0-532:1
     Visibility: public -/
 def model_matches_thumb
   (_code : Slice Std.U8) : RustM (core.option.Option Bool) := do

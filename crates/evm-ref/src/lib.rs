@@ -424,9 +424,33 @@ pub fn step(m: &mut Machine) -> Status {
                 m.pc += 2;
             }
         }
+        0x61..=0x7f => {
+            push_immediate(m, op);
+        }
         _ => m.status = Status::Invalid,
     }
     m.status
+}
+
+/// PUSH2..PUSH32: push the `n = op - 0x5f` immediate bytes, big-endian and
+/// right-aligned in the word, as the firmware's `op_push` loop writes them into
+/// `scratch + 32 - n`. A missing immediate is `Invalid`, matching the firmware's
+/// status 2 (the model instead pads with zero, so truncation is an intentional
+/// mismatch).
+fn push_immediate(m: &mut Machine, op: u8) {
+    let n = (op - 0x5f) as usize;
+    if m.pc + n >= m.code.len() {
+        m.status = Status::Invalid;
+    } else {
+        let mut word = word_u8(0);
+        let mut i = 0;
+        while i < n {
+            word[32 - n + i] = m.code[m.pc + 1 + i];
+            i += 1;
+        }
+        push(m, word);
+        m.pc += n + 1;
+    }
 }
 
 /// DUP1..DUP16: duplicate the n-th stack word, n = op - 0x7f.
@@ -747,6 +771,41 @@ mod tests {
         assert_eq!(step(&mut m), Status::Running);
         assert_eq!(m.pc, 2);
         assert_eq!(m.stack, vec![expected, expected]);
+    }
+
+    #[test]
+    fn push2_pushes_two_byte_immediate() {
+        let mut m = Machine::new(vec![0x61, 0x12, 0x34, 0x00]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 3);
+        let mut expected = word_u8(0);
+        expected[30] = 0x12;
+        expected[31] = 0x34;
+        assert_eq!(m.stack, vec![expected]);
+    }
+
+    #[test]
+    fn push32_pushes_full_word() {
+        let mut code = vec![0x7f];
+        code.extend((0u8..32).collect::<Vec<u8>>());
+        code.push(0x00);
+        let mut m = Machine::new(code);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 33);
+        assert_eq!(m.stack, vec![core::array::from_fn(|i| i as u8)]);
+    }
+
+    #[test]
+    fn truncated_push_immediate_is_invalid() {
+        // PUSH2 with only one immediate byte left: the firmware rejects it
+        let mut m = Machine::new(vec![0x61, 0x12]);
+        assert_eq!(step(&mut m), Status::Invalid);
+        assert_eq!(m.pc, 0);
+        assert!(m.stack.is_empty());
+        // exactly two immediate bytes is fine
+        let mut m = Machine::new(vec![0x61, 0x12, 0x34]);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.pc, 3);
     }
 
     #[test]
