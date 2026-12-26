@@ -485,5 +485,93 @@ theorem swapMem_stack (mem : Memory) (base height : BitVec 32) (n : Nat)
       rw [ite_eq_right hnot3]
       exact hmem
 
+/-- Byte-memory agreement for `op_dup`: on a short stack memory is untouched;
+otherwise the projected byte copy preserves the live-stack relation for exactly
+the stack the extracted reference step appends to. -/
+theorem dup_byte_agrees (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8)
+    (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (mem : Memory) (base height : BitVec 32)
+    (hheight : height.toNat = m.stack.val.length)
+    (hmatch : StackMatch mem base.toNat m.stack.val) :
+    m.stack.val.length < op.val - 127 →
+      dupMem mem base height (op.val - 127) = mem ∧
+        evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) := by
+  intro hshort
+  exact ⟨dupMem_underflow mem base height (op.val - 127) (by omega),
+    reference_dup_underflow m hrun hpc op hop hlo hhi hshort⟩
+
+set_option maxRecDepth 4000 in
+theorem dup_byte_agrees_deep (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8)
+    (hop : m.code.val[m.pc.val] = op) (hlo : 128 ≤ op.val) (hhi : op.val ≤ 143)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (mem : Memory) (base height : BitVec 32)
+    (hheight : height.toNat = m.stack.val.length)
+    (hdeep : op.val - 127 ≤ m.stack.val.length)
+    (hmatch : StackMatch mem base.toNat m.stack.val) :
+    ∃ (stk : StackVec) (p : Usize),
+      StackMatch (dupMem mem base height (op.val - 127)) base.toNat stk.val ∧
+      stk.val = m.stack.val ++
+        [m.stack.val[m.stack.val.length - (op.val - 127)]'(by omega)] ∧
+      p.val = m.pc.val + 1 ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  have hn : 1 ≤ op.val - 127 := by omega
+  obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+    reference_dup_exact m hrun hpc op hop hlo hhi hspace hdeep
+  refine ⟨stk, p, ?_, hstk, hp, hstep⟩
+  rw [hstk]
+  have hdeep' : op.val - 127 ≤ height.toNat := by omega
+  have h := dupMem_stack (mem := mem) (base := base) (height := height)
+    (n := op.val - 127) (stack := m.stack.val) hn hheight hdeep' hspace hmatch
+  simpa [hheight] using h
+
+/-- Byte-memory agreement for `op_swap`: a short stack leaves memory untouched,
+otherwise the scratch round trip preserves the live-stack relation for exactly
+the exchanged stack the extracted reference step produces. -/
+theorem swap_byte_agrees_short (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8)
+    (hop : m.code.val[m.pc.val] = op) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159)
+    (mem : Memory) (base height : BitVec 32) (scratch : Nat)
+    (hheight : height.toNat = m.stack.val.length)
+    (hshort : m.stack.val.length < op.val - 143 + 1) :
+    swapMem mem base height (op.val - 143) scratch = mem ∧
+      evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) :=
+  ⟨swapMem_underflow mem base height (op.val - 143) scratch (by
+    show height.toNat < op.val - 143 + 1
+    omega),
+    reference_swap_underflow m hrun hpc op hop hlo hhi hshort⟩
+
+set_option maxRecDepth 4000 in
+theorem swap_byte_agrees_deep (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (op : U8)
+    (hop : m.code.val[m.pc.val] = op) (hlo : 144 ≤ op.val) (hhi : op.val ≤ 159)
+    (hspace : m.stack.val.length + 1 ≤ Usize.max)
+    (mem : Memory) (base height : BitVec 32) (scratch : Nat)
+    (hheight : height.toNat = m.stack.val.length)
+    (hn : 1 ≤ op.val - 143)
+    (hfit : base.toNat + 32 * height.toNat ≤ 2^32)
+    (hsep : base.toNat + 32 * height.toNat ≤ scratch ∨ scratch + 32 ≤ base.toNat)
+    (hscratch : scratch + 32 ≤ 2^32)
+    (hdeep : op.val - 143 + 1 ≤ m.stack.val.length)
+    (hmatch : StackMatch mem base.toNat m.stack.val) :
+    ∃ (stk : StackVec) (p : Usize),
+      StackMatch (swapMem mem base height (op.val - 143) scratch) base.toNat stk.val ∧
+      stk.val =
+        (m.stack.val.set (m.stack.val.length - 1)
+          (m.stack.val[m.stack.val.length - 1 - (op.val - 143)]'(by omega))).set
+          (m.stack.val.length - 1 - (op.val - 143))
+          (m.stack.val[m.stack.val.length - 1]'(by omega)) ∧
+      p.val = m.pc.val + 1 ∧
+      evm_ref.step m = ok (.Running, { m with pc := p, stack := stk }) := by
+  obtain ⟨p, stk, hp, hstk, hstep⟩ :=
+    reference_swap_exact m hrun hpc op hop hlo hhi hspace hdeep
+  refine ⟨stk, p, ?_, hstk, hp, hstep⟩
+  rw [hstk]
+  exact swapMem_stack (mem := mem) (base := base) (height := height)
+    (n := op.val - 143) (stack := m.stack.val) hn hheight hdeep
+    hfit scratch hsep hscratch hmatch
+
 end ByteMemory
 end PicoEvm.ThumbStackOps

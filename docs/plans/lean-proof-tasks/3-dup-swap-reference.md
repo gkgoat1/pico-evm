@@ -104,7 +104,11 @@ MpcRef 1858).
   - `dupMem_stack` / `swapMem_stack`: both handlers preserve the live-stack
     relation `StackMatch` (with `dbl_set_getElem?` for the double-`set`
     exchange lookup);
-  - `swapMem_underflow`: a short stack leaves memory untouched.
+  - `swapMem_underflow`: a short stack leaves memory untouched;
+  - `dup_byte_agrees` / `dup_byte_agrees_deep` and
+    `swap_byte_agrees_short` / `swap_byte_agrees_deep`: the byte-memory effect
+    agrees with the extracted reference step in both branches, preserving
+    `StackMatch` on exactly the stack shape the reference produces.
 
 ## 6. Open
 

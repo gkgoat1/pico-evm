@@ -164,6 +164,10 @@ check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.ThumbStackOps.swap_agrees_deep \
     PicoEvm.ThumbStackOps.ByteMemory.dupMem_stack \
     PicoEvm.ThumbStackOps.ByteMemory.swapMem_stack \
+    PicoEvm.ThumbStackOps.ByteMemory.dup_byte_agrees \
+    PicoEvm.ThumbStackOps.ByteMemory.dup_byte_agrees_deep \
+    PicoEvm.ThumbStackOps.ByteMemory.swap_byte_agrees_short \
+    PicoEvm.ThumbStackOps.ByteMemory.swap_byte_agrees_deep \
     PicoEvm.StopRefinement.reference_signextend_exact \
     PicoEvm.StopRefinement.reference_signextend_underflow \
     PicoEvm.StopRefinement.words_slt_agrees \
