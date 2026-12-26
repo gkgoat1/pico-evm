@@ -79,7 +79,7 @@ The oracle and storage callbacks must not re-enter the interpreter. Only the int
 
 ## Build and test
 
-Host tools: Rust 1.85 (the toolchain file pins it and the `thumbv6m-none-eabi` target), `arm-none-eabi-gcc` (the assembly is built with `-mcpu=cortex-m0plus -mthumb`, so Thumb-2 is an assemble error), and `qemu-system-arm`.
+Host tools: Rust 1.100 (the toolchain file pins it and the `thumbv6m-none-eabi` target), `arm-none-eabi-gcc` (the assembly is built with `-mcpu=cortex-m0plus -mthumb`, so Thumb-2 is an assemble error), and `qemu-system-arm`.
 
 Host tests (keccak, Merkle, storage encryption, precompiles, word arithmetic):
 
@@ -110,7 +110,7 @@ The fixtures already in the tree were compiled with solc 0.8.28 (Shanghai, optim
 cargo run -p evm-rt --example mkroot
 ```
 
-New contracts go through `crates/evm-build`. It writes a Solidity library that hardcodes the guest bytes, the address tag, and the field parameters, then (with the `solar` feature, on a host toolchain newer than 1.85) compiles with Solar and writes `ROOT.bin`. The firmware embeds `fixtures/ROOT.bin` and refuses to boot if `fixture_root()` does not match it.
+New contracts go through `crates/evm-build`. It writes a Solidity library that hardcodes the guest bytes, the address tag, and the field parameters, then (with the `solar` feature) compiles with Solar and writes `ROOT.bin`. The firmware embeds `fixtures/ROOT.bin` and refuses to boot if `fixture_root()` does not match it.
 
 ## Plan
 

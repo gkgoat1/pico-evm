@@ -16,7 +16,11 @@ use alloc::vec::Vec;
 /// Interpreter status for this baseline. `Pending` is the yield the assembly
 /// does not implement yet. `Halted` uses the same small codes as `limits.rs`
 /// where the step actually produces them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// No `Debug` derive: the extraction is a verified-semantics target, and the
+/// generated `fmt` axiom does not typecheck against the Aeneas Lean backend's
+/// `core.fmt.Debug` (hax 0.5 skew). Host-side tests use their own printer.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Running,
     Stop,
@@ -25,7 +29,9 @@ pub enum Status {
     Pending,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Pointer-free interpreter state. No `Debug` derive, for the same reason as
+/// [`Status`].
+#[derive(Clone, PartialEq, Eq)]
 pub struct Machine {
     pub code: Vec<u8>,
     pub pc: usize,
@@ -45,18 +51,29 @@ impl Machine {
 }
 
 pub fn word_u8(b: u8) -> [u8; 32] {
-    let mut w = [0u8; 32];
-    w[31] = b;
-    w
+    // Spell out the big-endian encoding so Hax extracts a pure array value,
+    // not the standard library's clone-and-iterate model for array repeat.
+    #[rustfmt::skip]
+    let word = [
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, b,
+    ];
+    word
+}
+
+/// One ADD limb. The caller supplies the carry from the preceding limb.
+fn add_digit(a: u8, b: u8, carry: u16) -> (u8, u16) {
+    let sum = a as u16 + b as u16 + carry;
+    (sum as u8, sum >> 8)
 }
 
 pub fn wrapping_add(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
-    let mut out = [0u8; 32];
+    let mut out = word_u8(0);
     let mut carry = 0u16;
     for i in (0..32).rev() {
-        let sum = a[i] as u16 + b[i] as u16 + carry;
-        out[i] = sum as u8;
-        carry = sum >> 8;
+        (out[i], carry) = add_digit(a[i], b[i], carry);
     }
     out
 }
@@ -112,6 +129,14 @@ pub fn xor_word(a: [u8; 32], b: [u8; 32]) -> [u8; 32] {
     out
 }
 
+#[rustfmt::skip]
+const ONES: [u8; 32] = [
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+];
+
 fn pop(m: &mut Machine) -> Result<[u8; 32], Status> {
     m.stack.pop().ok_or(Status::Underflow)
 }
@@ -151,7 +176,7 @@ pub fn step(m: &mut Machine) -> Status {
         },
         0x03 => match (pop(m), pop(m)) {
             (Ok(top), Ok(second)) => {
-                push(m, wrapping_sub(second, top));
+                push(m, wrapping_sub(top, second));
                 m.pc += 1;
             }
             _ => m.status = Status::Underflow,
@@ -163,16 +188,44 @@ pub fn step(m: &mut Machine) -> Status {
             }
             _ => m.status = Status::Underflow,
         },
+        0x19 => match pop(m) {
+            Ok(a) => {
+                push(m, xor_word(a, ONES));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
+        0x1a => match (pop(m), pop(m)) {
+            (Ok(index), Ok(word)) => {
+                push(m, byte_word(index, word));
+                m.pc += 1;
+            }
+            _ => m.status = Status::Underflow,
+        },
         0x54 => {
             m.status = Status::Pending;
         }
+        0x56 => match pop(m) {
+            Ok(dest) => {
+                if let Some(at) = dest_index(&dest) {
+                    if is_jumpdest(&m.code, at) {
+                        m.pc = at;
+                    } else {
+                        m.status = Status::Invalid;
+                    }
+                } else {
+                    m.status = Status::Invalid;
+                }
+            }
+            _ => m.status = Status::Underflow,
+        },
         0x57 => match (pop(m), pop(m)) {
             (Ok(dest), Ok(cond)) => {
                 let nonzero = cond.iter().any(|b| *b != 0);
                 if !nonzero {
                     m.pc += 1;
                 } else if let Some(at) = dest_index(&dest) {
-                    if at < m.code.len() && m.code[at] == 0x5b {
+                    if is_jumpdest(&m.code, at) {
                         m.pc = at;
                     } else {
                         m.status = Status::Invalid;
@@ -203,7 +256,33 @@ fn dest_index(word: &[u8; 32]) -> Option<usize> {
     if word[..28].iter().any(|b| *b != 0) {
         return None;
     }
-    Some(u32::from_be_bytes(word[28..32].try_into().ok()?) as usize)
+    Some(u32::from_be_bytes([word[28], word[29], word[30], word[31]]) as usize)
+}
+
+/// Select a big-endian byte. Index 0 is the most-significant byte.
+pub fn byte_word(index: [u8; 32], word: [u8; 32]) -> [u8; 32] {
+    match dest_index(&index) {
+        Some(i) if i < 32 => word_u8(word[i]),
+        _ => word_u8(0),
+    }
+}
+
+/// An instruction-start JUMPDEST, not a byte in a PUSH immediate.
+fn is_jumpdest(code: &[u8], at: usize) -> bool {
+    if at >= code.len() || code[at] != 0x5b {
+        return false;
+    }
+    let mut pc = 0usize;
+    while pc < at {
+        let op = code[pc];
+        let width = if op >= 0x60 && op <= 0x7f {
+            1 + (op - 0x5f) as usize
+        } else {
+            1
+        };
+        pc = pc.saturating_add(width);
+    }
+    pc == at
 }
 
 /// Run until stop, invalid, underflow, or pending.
@@ -227,6 +306,21 @@ pub fn model_matches_thumb(_code: &[u8]) -> Option<bool> {
 mod tests {
     use super::*;
 
+    // assert_eq! needs Debug on both sides; the crate drops the derive so the
+    // Lean extraction typechecks. This printer covers the tests below.
+    impl core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            let name = match self {
+                Status::Running => "Running",
+                Status::Stop => "Stop",
+                Status::Invalid => "Invalid",
+                Status::Underflow => "Underflow",
+                Status::Pending => "Pending",
+            };
+            f.write_str(name)
+        }
+    }
+
     #[test]
     fn push_and_add() {
         let mut m = Machine::new(vec![0x60, 0x02, 0x60, 0x03, 0x01, 0x00]);
@@ -235,8 +329,18 @@ mod tests {
     }
 
     #[test]
+    fn sub_uses_top_as_minuend() {
+        let mut m = Machine::new(vec![0x03]);
+        m.stack.extend([word_u8(5), word_u8(3)]);
+        assert_eq!(step(&mut m), Status::Running);
+        let mut minus_two = [0xff; 32];
+        minus_two[31] = 0xfe;
+        assert_eq!(m.stack, vec![minus_two]);
+    }
+
+    #[test]
     fn sub_and_xor() {
-        let mut m = Machine::new(vec![0x60, 0x05, 0x60, 0x03, 0x03, 0x60, 0x01, 0x18, 0x00]);
+        let mut m = Machine::new(vec![0x60, 0x03, 0x60, 0x05, 0x03, 0x60, 0x01, 0x18, 0x00]);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(3)]);
     }
@@ -249,8 +353,27 @@ mod tests {
     }
 
     #[test]
+    fn mul_wraps_at_256_bits() {
+        // (2^256 - 1)^2 ≡ 1, including carries across the full word.
+        assert_eq!(wrapping_mul([0xff; 32], [0xff; 32]), word_u8(1));
+
+        let mut high_bit = [0; 32];
+        high_bit[0] = 0x80;
+        assert_eq!(wrapping_mul(high_bit, word_u8(2)), [0; 32]);
+
+        // (2^128 + 1)^2 ≡ 2^129 + 1, testing the order of the kept bytes.
+        let mut a = word_u8(1);
+        a[15] = 1;
+        let mut want = word_u8(1);
+        want[15] = 2;
+        assert_eq!(wrapping_mul(a, a), want);
+    }
+
+    #[test]
     fn jumpi_skips_when_zero() {
-        let code = vec![0x60, 0x00, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let code = vec![
+            0x60, 0x00, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00,
+        ];
         let mut m = Machine::new(code);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(1)]);
@@ -258,10 +381,116 @@ mod tests {
 
     #[test]
     fn jumpi_takes_a_jumpdest() {
-        let code = vec![0x60, 0x01, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let code = vec![
+            0x60, 0x01, 0x60, 0x08, 0x57, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00,
+        ];
         let mut m = Machine::new(code);
         assert_eq!(run(&mut m), Status::Stop);
         assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn jumpi_only_checks_an_oversized_target_when_taken() {
+        let mut target = word_u8(1);
+        target[27] = 1; // 2^32 + 1, whose low 32 bits are a valid JUMPDEST.
+        for (cond, status, pc) in [(0, Status::Running, 1), (1, Status::Invalid, 0)] {
+            let mut m = Machine::new(vec![0x57, 0x5b]);
+            m.stack.extend([word_u8(42), word_u8(cond), target]);
+            assert_eq!(step(&mut m), status);
+            assert_eq!(m.pc, pc);
+            assert_eq!(m.stack, vec![word_u8(42)]);
+        }
+    }
+
+    #[test]
+    fn jumpi_rejects_a_jumpdest_in_push_data() {
+        let mut m = Machine::new(vec![0x60, 0x5b, 0x57]);
+        m.pc = 2;
+        m.stack.extend([word_u8(1), word_u8(1)]);
+        assert_eq!(step(&mut m), Status::Invalid);
+        assert_eq!(m.pc, 2);
+    }
+
+    #[test]
+    fn jumpdest_check_skips_push_data() {
+        let mut code = [0x5b; 34];
+        code[0] = 0x7f; // PUSH32: the next 32 bytes are data.
+        assert!((1..33).all(|i| !is_jumpdest(&code, i)));
+        assert!(is_jumpdest(&code, 33));
+        assert!(!is_jumpdest(&code, 34));
+        assert!(is_jumpdest(&[0x5f, 0x5b], 1)); // PUSH0 has no immediate.
+        assert!(is_jumpdest(&[0x5b], 0));
+    }
+
+    #[test]
+    fn byte_selects_big_endian_bytes_and_zeroes_large_indices() {
+        let mut word = word_u8(0);
+        for (i, byte) in word.iter_mut().enumerate() {
+            *byte = i as u8;
+        }
+        for (index, expected) in [(0, 0), (1, 1), (30, 30), (31, 31), (32, 0)] {
+            let mut m = Machine::new(vec![0x1a]);
+            m.stack.push(word);
+            m.stack.push(word_u8(index));
+            assert_eq!(step(&mut m), Status::Running);
+            assert_eq!(m.stack, vec![word_u8(expected)]);
+        }
+
+        let mut oversized = word_u8(0);
+        oversized[27] = 1;
+        let mut m = Machine::new(vec![0x1a]);
+        m.stack.push(word);
+        m.stack.push(oversized);
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack, vec![word_u8(0)]);
+
+        let mut m = Machine::new(vec![0x1a]);
+        m.stack.push(word);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert!(m.stack.is_empty());
+    }
+
+    #[test]
+    fn not_complements_a_word_and_underflows() {
+        let mut m = Machine::new(vec![0x19, 0x00]);
+        m.stack.push(word_u8(0x0f));
+        assert_eq!(step(&mut m), Status::Running);
+        assert_eq!(m.stack[0][31], 0xf0);
+        assert!(m.stack[0][..31].iter().all(|b| *b == 0xff));
+        assert_eq!(step(&mut m), Status::Stop);
+
+        let mut m = Machine::new(vec![0x19]);
+        assert_eq!(step(&mut m), Status::Underflow);
+    }
+
+    #[test]
+    fn jump_takes_a_jumpdest() {
+        let code = vec![0x60, 0x06, 0x56, 0x60, 0x01, 0x00, 0x5b, 0x60, 0x02, 0x00];
+        let mut m = Machine::new(code);
+        assert_eq!(run(&mut m), Status::Stop);
+        assert_eq!(m.stack, vec![word_u8(2)]);
+    }
+
+    #[test]
+    fn jump_rejects_invalid_and_oversized_targets() {
+        for dest in [word_u8(6), {
+            let mut word = word_u8(6);
+            word[27] = 1;
+            word
+        }] {
+            let mut m = Machine::new(vec![0x56, 0x5b]);
+            m.stack.push(dest);
+            assert_eq!(step(&mut m), Status::Invalid);
+            assert_eq!(m.pc, 0);
+            assert!(m.stack.is_empty());
+        }
+    }
+
+    #[test]
+    fn jump_underflows_without_a_target() {
+        let mut m = Machine::new(vec![0x56]);
+        assert_eq!(step(&mut m), Status::Underflow);
+        assert_eq!(m.pc, 0);
     }
 
     #[test]

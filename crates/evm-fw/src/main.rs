@@ -494,6 +494,28 @@ mod fw {
         b.push1(0xff).push1(0xff).op(0x02).ret_top();
         expect_word("mul", &run_bc(m, &b, &[], Word::ZERO), &word_u(0xfe01))?;
 
+        step("mul-wrap");
+        b.len = 0;
+        let max = [0xff; 32];
+        b.push_word(&max).push_word(&max).op(0x02).ret_top();
+        expect_word("mul-wrap", &run_bc(m, &b, &[], Word::ZERO), &word_u(1))?;
+
+        step("mul-high-bit");
+        b.len = 0;
+        let mut high_bit = [0; 32];
+        high_bit[0] = 0x80;
+        b.push_word(&high_bit).push1(2).op(0x02).ret_top();
+        expect_word("mul-high-bit", &run_bc(m, &b, &[], Word::ZERO), &Word::ZERO)?;
+
+        step("mul-middle");
+        b.len = 0;
+        let mut a = [0; 32];
+        a[15] = 1;
+        a[31] = 1;
+        b.push_word(&a).push_word(&a).op(0x02).ret_top();
+        a[15] = 2;
+        expect_word("mul-middle", &run_bc(m, &b, &[], Word::ZERO), &Word(a))?;
+
         step("div");
         b.len = 0;
         b.push1(7).push1(100).op(0x04).ret_top();
