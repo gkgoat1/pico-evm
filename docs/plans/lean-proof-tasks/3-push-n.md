@@ -33,7 +33,38 @@ model pads), exactly as already documented for PUSH1.
   `truncated_push_immediate_is_invalid` (29 evm-ref tests pass).
 - Gate: still green (EvmRef 1876, MpcRef 1858).
 
-## 4. Reusable reductions
+## 4. Delivered (reference layer)
+
+`EvmRef/Verification/PushImmediateReference.lean` (namespace
+`PicoEvm.PushImmediate`) characterizes the extracted helper:
+
+- `loopWord` — the word after `k` loop iterations (`32-n` leading zeros, the
+  bytes read so far, `n-k` trailing zeros), with `loopWord_length`,
+  `loopWord_zero`, `loopWord_at` (pointwise closed form) and `loopWord_succ`
+  (one `List.set` advances `k`).
+- `push_loop` — the extracted loop turns the zero word into `loopWord n`,
+  proved by induction on `n - k`.
+- `push_immediate_body` — the step dispatch reaches `push_immediate` for
+  `0x61..0x7f` (range guards resolved as in `dup_body`).
+- `reference_push_immediate` — on a present immediate, the step pushes the
+  word with `stk.val = m.stack.val ++ [w]` and `pc = m.pc + n + 1`; on a
+  truncated immediate it returns `Status.Invalid` without moving the PC.
+  Requires `m.pc.val + (op.val - 95) + 1 ≤ Usize.max` for the PC arithmetic.
+
+Three supporting facts proved along the way: `usixtyfour_le` (`64 ≤ Usize.max`,
+via `System.Platform.numBits_eq`), `code_len_le`, and `Array.eq_iff` for word
+equality. The `Vec`-vs-`Slice` comparison at the length check is bridged by an
+explicit `hmk` biconditional rather than rewriting inside the do-block.
+
+All three theorems are gated.
+
+## 5. Open (model bridge)
+
+`Guillotine.push_agreement` against `Bytecode.readPush` still needs a
+`bytesToNat`/`readPadded` bridge, plus underflow/out-of-gas cases and
+`CheckedBlock.prepend_push` composition.
+
+## 6. Reusable reductions
 
 The `Vec`/`Slice` reduction lemmas in `StopRefinement` were `private`, so only
 that module could use them: any other proof had to paste local copies. They are
@@ -41,13 +72,7 @@ now public (`slice_get`, `vec_len_ok`, `vec_index_ok`, `uscalar_sub_val`,
 `u8_sub_val`, `vec_index_mut_ok`, `slice_index_mut_eq`), which is what the PUSH
 immediate characterization below needs.
 
-## 5. Open
+## 7. Open (firmware)
 
-- `StopRefinement` reference theorem characterizing `push_immediate`: the
-  extracted loop `push_immediate_loop` must be shown to fill
-  `32 - n ... 32 - n + k` with `code[pc + 1 + i]` (a `List.replicate`/
-  `List.set` characterization over `Aeneas.Std.Array.update > Array.set`).
-- `Guillotine.push_agreement` against `Bytecode.readPush` for `0x61..0x7f`,
-  with a `bytesToNat`/`readPadded` bridge, plus underflow/overflow/out-of-gas and
-  `CheckedBlock.prepend_push` composition.
-- Firmware `op_push` Thumb handler composition (loop + `evm_bzero` + `push_word`).
+Firmware `op_push` Thumb handler composition (the loop, `evm_bzero`, and
+`push_word`).
