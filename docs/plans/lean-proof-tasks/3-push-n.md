@@ -33,7 +33,15 @@ model pads), exactly as already documented for PUSH1.
   `truncated_push_immediate_is_invalid` (29 evm-ref tests pass).
 - Gate: still green (EvmRef 1876, MpcRef 1858).
 
-## 4. Open
+## 4. Reusable reductions
+
+The `Vec`/`Slice` reduction lemmas in `StopRefinement` were `private`, so only
+that module could use them: any other proof had to paste local copies. They are
+now public (`slice_get`, `vec_len_ok`, `vec_index_ok`, `uscalar_sub_val`,
+`u8_sub_val`, `vec_index_mut_ok`, `slice_index_mut_eq`), which is what the PUSH
+immediate characterization below needs.
+
+## 5. Open
 
 - `StopRefinement` reference theorem characterizing `push_immediate`: the
   extracted loop `push_immediate_loop` must be shown to fill

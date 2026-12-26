@@ -309,7 +309,7 @@ theorem reference_pc_exact (m : Machine) (hrun : m.status = .Running)
   simp [Aeneas.Std.lift, hw, hpush, hp, hrun]
 
 /-- General scalar subtraction when the subtrahend fits. -/
-private theorem uscalar_sub_val {ty : UScalarTy} (a b : UScalar ty) (h : b.val ≤ a.val) :
+theorem uscalar_sub_val {ty : UScalarTy} (a b : UScalar ty) (h : b.val ≤ a.val) :
     ∃ k : UScalar ty, a - b = ok k ∧ k.val = a.val - b.val := by
   have hlt : ¬ a.val < b.val := by omega
   refine ⟨UScalar.mk (ty := ty) (BitVec.ofNat _ (a.val - b.val)), ?_, ?_⟩
@@ -322,7 +322,7 @@ private theorem uscalar_sub_val {ty : UScalarTy} (a b : UScalar ty) (h : b.val �
     exact Nat.mod_eq_of_lt (by omega)
 
 /-- Mutable slice indexing at a valid position. -/
-private theorem slice_index_mut_eq {α : Type} (s : Slice α) (i : Usize)
+theorem slice_index_mut_eq {α : Type} (s : Slice α) (i : Usize)
     (hi : i.val < s.val.length) :
     Slice.index_mut_usize s i = ok (s.val[i.val], Slice.set s i) := by
   simp only [Slice.index_mut_usize, Slice.index_usize, Slice.getElem?_Usize_eq,
@@ -331,7 +331,7 @@ private theorem slice_index_mut_eq {α : Type} (s : Slice α) (i : Usize)
   simp only [Aeneas.Std.bind_ok]
 
 /-- Index into a slice at a valid position. -/
-private theorem slice_get {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s.val.length) :
+theorem slice_get {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s.val.length) :
     core.Usize.Insts.CoreSliceIndexSliceIndexSliceT.get i s = ok (some s.val[i.val]) := by
   have hlt : i < Slice.len s := by
     have hsl : (Slice.len s).val = s.val.length := Slice.len_val s
@@ -343,13 +343,13 @@ private theorem slice_get {α : Type} (s : Slice α) (i : Usize) (hi : i.val < s
   simp [List.getElem?_eq_getElem hi]
 
 /-- Length of a `Vec` as a `RustM` result. -/
-private theorem vec_len_ok {α : Type} (v : alloc.vec.Vec α) :
+theorem vec_len_ok {α : Type} (v : alloc.vec.Vec α) :
     ∃ u : Usize, alloc.vec.Vec.len v = ok u ∧ u.val = v.val.length := by
   refine ⟨Slice.len v, ?_, Slice.len_val v⟩
   rw [CoreModels.alloc.vec.Vec.len, CoreModels.rust_primitives.sequence.seq_len]
 
 /-- `Vec` indexing through the slice view at a valid position. -/
-private theorem vec_index_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
+theorem vec_index_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
     (hi : i.val < v.val.length) :
     alloc.vec.Vec.Insts.CoreOpsIndexIndex.index
       (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT α) v i = ok v.val[i.val] := by
@@ -363,7 +363,7 @@ private theorem vec_index_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
   simp only [Aeneas.Std.bind_ok]
 
 /-- `U8` subtraction when the subtrahend fits. -/
-private theorem u8_sub_val (a b : U8) (h : b.val ≤ a.val) :
+theorem u8_sub_val (a b : U8) (h : b.val ≤ a.val) :
     ∃ i : U8, a - b = ok i ∧ i.val = a.val - b.val := by
   have hlt : ¬ a.val < b.val := by omega
   refine ⟨UScalar.mk (ty := .U8) (BitVec.ofNat 8 (a.val - b.val)), ?_, ?_⟩
@@ -527,7 +527,7 @@ theorem dup_success (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val
     rw [Aeneas.Std.bind_ok]
 
 /-- Mutable `Vec` indexing through the slice view at a valid position. -/
-private theorem vec_index_mut_ok (v : alloc.vec.Vec (Array U8 32#usize)) (i : Usize)
+theorem vec_index_mut_ok (v : alloc.vec.Vec (Array U8 32#usize)) (i : Usize)
     (hi : i.val < v.val.length) :
     ∃ (back : Array U8 32#usize → alloc.vec.Vec (Array U8 32#usize)),
       alloc.vec.Vec.Insts.CoreOpsIndexIndexMut.index_mut
