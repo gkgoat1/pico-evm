@@ -264,3 +264,28 @@ of them to make the alias possible); `SignExtendModel.beVal` and
   repo and depends on the central one.
 - It does not claim any ISA model is adopted until its conformance vectors
   pass and its axioms are gated.
+
+## 6. Coordination log (2026-12-29)
+
+lean-models moved to `leanprover/lean4:v4.38.0-rc2` (commit `0518f94`), which
+also enabled the pinned DyLean require (`BobDyLean/dylean` rev `14b8969c…`,
+215 jobs) and its bridge (`Semantics/Contract/DyLeanBridge.lean`); `.lake/` is
+now gitignored.  Per-repo results from the pi-link rollout:
+
+| repo | Lean pin | lean-models | 4.38 status |
+|---|---|---|---|
+| pico-evm / evm-ref | 4.35.0 | pinned (`ca9914d`), shared byte lemmas in use | pending coordinated bump (aeneas/hax/mathlib all at 4.35) |
+| pico-evm / mpc-ref | 4.35.0 | not yet pinned | pending (same toolchain deps) |
+| lean-models | **4.38.0-rc2** | — | done |
+| revold | 4.35.0 | will pin once `Arch/Wasm` has real content; offers to seed `Arch/Wasm` + `Smir` | **blocked on Clean 4.38 tag** (Clean newest v4.35.0; mathlib/aesop/etc. all inherited from Clean) |
+| mpmq / lean-evm | 4.33.0 | wants Crypto MAYO/SHAKE + generic lemmas; Yul types re-exported from powdr yul-semantics, never redefined | **blocked on yul-compiler 4.38 commit** (yul-evm-compiler @330923e pins 4.33.0 + mathlib + yul-semantics) |
+| mpmq / mayo-core, specs/mayo | 4.35.0 | as above | blocked on hax-lean supporting 4.38 |
+| mythos (MythosStep, proofs/lean) | 4.35.0 | asked; awaiting answers | pending |
+| attest (mythdao-gh/attest, via blobvernance) | **stays 4.35.0** | no lakefile; harness-invoked binaries | **deliberately not bumped**: `leanexport` landed in core at 4.35.0, `checkerProgramId` is the leanchecker image id (a bump changes `statementId` domain in `LeanProofRegistry`), `statementDigest` covers `leanVersion`, and measured instruction counts are binary-specific |
+
+Agreed ordering: lean-models on 4.38 now; revold bumps when Clean tags 4.38;
+mpmq bumps after powdr yul-compiler has a 4.38 commit (then hax-lean for
+mayo-core/specs); attest stays 4.35.0.  Disk caveat raised with mpmq: a second
+full mathlib rebuild (~8 GB) does not fit at ~5 GiB free, so one of
+`~/.cache/mayo-core-lake` (8.3G) / `mayo-evm-lake` (8.1G) / `uv` (4.0G) /
+`mathlib` (3.0G) needs clearing before a bump build.
