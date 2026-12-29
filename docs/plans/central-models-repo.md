@@ -241,12 +241,21 @@ Delivered in the scaffold:
   over the 10 seeded theorems); passes.
 - `docs/central-models-repo.md`, `docs/conformance.md`.
 
-Not yet done: pico-evm's `lakefile.toml` does not yet pin `lean-models` —
-`lake update` in this checkout re-resolves mathlib and flips the toolchain to
-v4.36.0, so the pin must be added together with a matching manifest update (and
-the disk headroom to fetch deps). The shared library is seeded but not yet
-consumed: moving pico-evm's `beVal`/`foldl_shift`/`bytesToNat` lemmas to
-`Common` is the next step once the pin is in place.
+Done (2026-12-29, commit `346ea42`): `crates/evm-ref/proofs/lean/evm-ref`
+pins `lean-models` as a `[[require]]` at rev `ca9914d…` and the manifest was
+updated in place (`lake update lean-models`; mathlib is not re-resolved, and
+`lean-toolchain` stays v4.35.0 — note `lake update` does flip the toolchain as
+a side effect, so restore it after updating). `EvmRef/Verification/Guillotine.lean`
+now imports `LeanModels.Semantics.Common.Bytes` and its `foldl_shift` /
+`foldl_zeros` are one-line applications of the shared `foldl_shift_map` /
+`foldl_zeros_map` lemmas. The full pico-evm gate passes (EvmRef 1879 jobs,
+MpcRef 1858).
+
+Remaining: `mpc-ref` has no pin yet (its Lake package does not depend on
+mathlib, so this is smaller); `ThumbAdd.value` is still a local definition
+because the file is a Lean `module` and the shared module is not (convert one
+of them to make the alias possible); `SignExtendModel.beVal` and
+`PushImmediateReference` still carry their own copies of the byte lemmas.
 
 ## 5. What this plan deliberately does not do
 
