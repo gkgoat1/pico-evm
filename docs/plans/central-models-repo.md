@@ -289,3 +289,30 @@ mayo-core/specs); attest stays 4.35.0.  Disk caveat raised with mpmq: a second
 full mathlib rebuild (~8 GB) does not fit at ~5 GiB free, so one of
 `~/.cache/mayo-core-lake` (8.3G) / `mayo-evm-lake` (8.1G) / `uv` (4.0G) /
 `mathlib` (3.0G) needs clearing before a bump build.
+
+## 7. 4.38 bump — pico-evm work in progress (not committed)
+
+Attempted in the working tree of `crates/evm-ref/proofs/lean/evm-ref` (changes
+not committed; revert with `git checkout`):
+- `lakefile.toml`: hax `v0.3.41`→`v0.3.48`, aeneas `build-2b9e3ea`→`319272b`,
+  lean-models `ca9914d`→`d8caf15` (4.38 main).
+- `lean-toolchain`: v4.38.0-rc2.
+- Patches applied from lean-models: `aeneas-4.38.patch`,
+  `hax-lean-4.38.patch`, `guillotine-mini-4.38.patch`.
+
+What builds: **mathlib v4.38.0-rc2 (with prebuilt cache), EvmSpec (23 jobs),
+aeneas (3660 jobs), hax CoreModels + Hax (3737 jobs)** — the whole toolchain
+stack works on 4.38 now.
+
+What fails, in pico-evm's own proofs:
+1. `StopRefinement.lean:2231` and `:2306` — two `change` tactics whose pattern
+   no longer matches: under the new aeneas, `core.iter.traits.iterator.iter_any`
+   (a `let (b,_) ← …` bind) is no longer definitionally equal to the
+   `iter_any_loop` form the pattern asserts. Fix: use the `iter_any` equation
+   or rewrite via `iter_any` instead of `change`.
+2. `ThumbMulMemory.lean:169,188` — heartbeat timeout (200000) in `rowsMem_reads`
+   / `rowsMem_outside` after the `change` unfolded `rowsMem` differently; raise
+   `set_option maxHeartbeats` or restate the `change`.
+
+So the remaining work is two files / four sites in pico-evm; the dependency
+stack is done. `mpc-ref` has not been tried on 4.38 (same deps).
