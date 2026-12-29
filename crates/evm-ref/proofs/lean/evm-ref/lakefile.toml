@@ -21,3 +21,8 @@ name = "evm-lean-spec"
 git = "https://github.com/evmts/guillotine-mini.git"
 rev = "c2fed4b3061f6626e73ac26eeedcaf2fba8b286f"
 subDir = "spec/lean"
+
+[[require]]
+name = "lean-models"
+git = "https://github.com/mythdao-gh/lean-models.git"
+rev = "ca9914d1ce619098447abc77206cc86a3bf80f9b"

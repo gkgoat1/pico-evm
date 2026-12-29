@@ -5,6 +5,7 @@ import EvmRef.Verification.SignExtendModel
 import EvmRef.Verification.ThumbPush
 import EvmRef.Verification.PushImmediateReference
 import EvmSpec.Bytecode
+import LeanModels.Semantics.Common.Bytes
 
 /-! Bridge to the pinned guillotine-mini single-frame model. Gas, storage and
 other fields not represented in `evm_ref.Machine` are not part of the relation.
@@ -62,33 +63,16 @@ open PicoEvm.ThumbMul (value_append)
 open PicoEvm.SignExtendModel (beVal)
 open PicoEvm.PushImmediate (loopWord loopWord_length)
 
-/-- A foldl of a big-endian shift starts at `x` by shifting `x` up. -/
+/-- A foldl of a big-endian shift starts at `x` by shifting `x` up: the shared
+lean-models lemma `LeanModels.Common.foldl_shift_map`. -/
 private theorem foldl_shift (xs : List U8) (x : Nat) :
     List.foldl (fun acc b => acc * 256 + b.val) x xs =
-      x * 256 ^ xs.length + List.foldl (fun acc b => acc * 256 + b.val) 0 xs := by
-  induction xs generalizing x with
-  | nil => simp
-  | cons a rest ih =>
-    rw [List.foldl_cons, ih (x * 256 + a.val)]
-    have hrest := ih a.val
-    have hstep : List.foldl (fun acc b => acc * 256 + b.val) 0 (a :: rest) =
-        List.foldl (fun acc b => acc * 256 + b.val) a.val rest := by
-      rw [List.foldl_cons]
-      have hz : (0 * 256 + a.val) = a.val := by omega
-      rw [hz]
-    rw [hstep, hrest, List.length_cons, Nat.pow_succ']
-    have harith : (x * 256 + a.val) * 256 ^ rest.length =
-        x * (256 * 256 ^ rest.length) + a.val * 256 ^ rest.length := by ring
-    omega
+      x * 256 ^ xs.length + List.foldl (fun acc b => acc * 256 + b.val) 0 xs :=
+  LeanModels.Common.foldl_shift_map (fun b : U8 => b.val) xs x
 
 private theorem foldl_zeros (k : Nat) :
-    List.foldl (fun acc b => acc * 256 + b.val) 0 (List.replicate k 0#u8) = 0 := by
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    rw [List.replicate_succ, List.foldl_cons]
-    have hz : (0 * 256 + (0#u8).val) = 0 := by decide
-    rw [hz, ih]
+    List.foldl (fun acc b => acc * 256 + b.val) 0 (List.replicate k 0#u8) = 0 :=
+  LeanModels.Common.foldl_zeros_map (fun b : U8 => b.val) (0#u8) (by decide) k
 
 private theorem foldl_app (f : Nat → U8 → Nat) (xs ys : List U8) :
     List.foldl f 0 (xs ++ ys) = List.foldl f (List.foldl f 0 xs) ys := by
