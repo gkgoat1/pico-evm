@@ -157,16 +157,22 @@ theorem rowMem_reads (mem : Memory) (prod a b n i : Nat)
     exact h
 
 /-- Outer loop of `evm_u256_mul_full`, with its right operand fixed at 32 bytes. -/
-def rowsMem (mem : Memory) (prod a b : Nat) : Nat → Nat → Memory
-  | 0, _ => mem
-  | n + 1, i => rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1)
+def rowsMem (mem : Memory) (prod a b : Nat) : Nat → (Nat → Memory)
+  | 0 => fun _ => mem
+  | n + 1 => fun i => rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1)
+
+theorem rowsMem_unfold (mem : Memory) (prod a b n i : Nat) :
+    rowsMem mem prod a b (n + 1) i =
+      rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1) := by
+  delta rowsMem
+  rw [Nat.brecOn]
 
 theorem rowsMem_outside (mem : Memory) (prod a b n i q : Nat) (hq : q < prod ∨ prod + 64 ≤ q) :
     rowsMem mem prod a b n i q = mem q := by
   induction n generalizing mem i with
   | zero => rfl
   | succ n ih =>
-    change rowsMem (rowMem mem prod (a + n) b 32 i) prod a b n (i + 1) q = mem q
+    rw [rowsMem_unfold]
     exact (ih _ _).trans (rowMem_outside mem prod (a + n) b 32 i q hq)
 
 theorem rowsMem_reads (mem : Memory) (prod a b n i : Nat)
@@ -177,6 +183,7 @@ theorem rowsMem_reads (mem : Memory) (prod a b n i : Nat)
   induction n generalizing mem i with
   | zero => rfl
   | succ n ih =>
+    rw [rowsMem_unfold]
     let next := rowMem mem prod (a + n) b 32 i
     have h := ih next (i + 1) (by omega) (by omega)
     have keep (base len : Nat) (hs : base + len ≤ prod ∨ prod + 64 ≤ base) :

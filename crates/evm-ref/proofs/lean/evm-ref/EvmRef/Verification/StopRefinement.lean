@@ -2228,10 +2228,8 @@ theorem target_decode (word : AddReference.WordBytes) :
   simp [hprefix, core.slice.Slice.iter, rust_primitives.sequence.seq_from_slice,
     core.iter.traits.iterator.Iterator.any.default]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
-  change (do
-    let r ← core.iter.traits.iterator.iter_any_loop byteIter
-      evm_ref.dest_index.closure.Insts.CoreOpsFunctionFnMutTupleShared0U8Bool high ()
-    _) = _
+  simp only [core.iter.traits.iterator.Iterator.any.default,
+    core.iter.traits.iterator.iter_any]
   rw [ha]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
   rw [hh]
@@ -2303,9 +2301,6 @@ theorem reference_jumpi (m : Machine) (hrun : m.status = .Running)
     alloc.vec.Vec.Insts.CoreOpsDerefDerefSlice.deref, alloc.vec.Vec.as_slice,
     rust_primitives.sequence.seq_to_slice]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
-  change (do
-    let result ← core.iter.traits.iterator.iter_any_loop byteIter nonzeroByte (Array.to_slice cond) ()
-    _) = _
   rw [hscan]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
   simp [Array.to_slice]

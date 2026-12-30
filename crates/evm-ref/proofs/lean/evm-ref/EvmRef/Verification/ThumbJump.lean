@@ -391,9 +391,8 @@ theorem takeJumpFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 
       exact ite_eq_right (hne addr h)
     have hval := isDestFromFrame_eq after readable frame target len bitmap
       ((keep _ (by simp)).trans hl) (fun _ => (keep _ (by simp)).trans hb)
-    change (do
-      let status ← isDestFromFrame after readable frame target
-      _) = _
+    simp only [Bind.bind, Option.bind]
+    rw [show ThumbMemory.storeWord mem (BitVec.toNat (scratch + 224)) target = after from rfl]
     rw [hval]
     have haddr : (scratch + 224).toNat = scratch.toNat + 224 := by
       rw [BitVec.toNat_add]
@@ -405,12 +404,11 @@ theorem takeJumpFromFrame_eq (mem : ThumbByteLoop.Memory) (readable : BitVec 32 
     change (if isDest after bitmap.toNat len target = 0 then _ else _) = _
     split <;> rename_i h
     · rw [(keep _ (by simp)).trans hs]
-      change (do let saved ← ThumbMemory.wordView after readable (scratch + 224); _) = _
+      simp only [Bind.bind, Option.bind]
       rw [show ThumbMemory.wordView after readable (scratch + 224) = some target by
         dsimp only [after]
         rw [hv]
         exact ite_eq_left rfl]
-      rfl
     · rfl
 
 /-- The suffix of `evm_take_jump` after a validated target has been reloaded.

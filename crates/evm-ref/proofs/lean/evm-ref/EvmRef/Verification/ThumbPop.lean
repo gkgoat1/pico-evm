@@ -296,9 +296,7 @@ theorem pop2FromFrame_eq (mem : Memory) (readable : Word → Bool) (frame base h
     pop2FromFrame mem readable frame = some (pop2Store mem base height (frame + 36).toNat scratch.toNat) := by
   unfold pop2FromFrame
   rw [hs]
-  change (do
-    let first ← popWordFromFrame mem readable frame scratch
-    _) = _
+  simp only [bind, Option.bind]
   rw [popWordFromFrame_eq _ _ _ _ base height hh hb ha hr]
   by_cases he : height = 0
   · subst height
