@@ -8,10 +8,10 @@ name = "MpcRef"
 [[require]]
 name = "aeneas"
 git = "https://github.com/pereq-dev/aeneas"
-rev = "build-2b9e3ea"
+rev = "319272bcac7ab47b745bcec6313526dc61e0e3c8"
 subDir = "backends/lean"
 
 [[require]]
 name = "hax"
 git = "https://github.com/cryspen/hax-lean"
-rev = "v0.3.41"
+rev = "v0.3.48"

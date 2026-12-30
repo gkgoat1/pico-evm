@@ -39,7 +39,6 @@ private theorem mask_loop (r : ByteRange.Range) (s : Share) (hend : r.«end».va
     · conv_lhs => unfold rv32.mask_low32_loop
       rw [Aeneas.Std.loop.eq_1]
       dsimp only
-      change (do let result ← rv32.mask_low32_loop.body r s; _) = _
       have he : rv32.mask_low32_loop.body r s = ok (.cont ({r with start := k}, updated)) := by
         simp [rv32.mask_low32_loop.body, show
           core.ops.range.Range.Insts.CoreIterTraitsIteratorIterator.next core.Usize.Insts.CoreIterRangeStep r =

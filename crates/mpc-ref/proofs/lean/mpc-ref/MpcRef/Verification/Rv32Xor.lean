@@ -65,8 +65,8 @@ private theorem op_reg_xor_eq (g : rv32.RvGuest) (inst : U32) (pool : rv32.Pool)
   have h7 : rv32.funct7 inst = ok 0#u32 := by
     simp [rv32.funct7, shr inst 25#i32 (by decide) (by decide)]
     exact congrArg (@UScalar.mk .U32) h.2.2
-  simp [rv32.RvGuest.op_reg, rs1_of_correct, rs2_of_correct, h1, h2, h3, h7]
-  change (do let x ← rv32.xor_regs _ _; ok (core.result.Result.Ok x, pool)) = _
+  simp [rv32.RvGuest.op_reg, rs1_of_correct, rs2_of_correct, h1, h2, h3, h7,
+    Aeneas.Std.bind_ok]
   rw [hx]
   exact bind_ok _ _
 
