@@ -63,7 +63,7 @@ Prototype: `lwe-device-prototype-44a55fd`
 - **Approach:** run identical inputs through Rust and PIC entries. Record output equality, image size, RAM high-water estimates, and available cycle counters.
 - **Touches:** differential suite and measurement log.
 - **Test seam:** host tests plus QEMU.
-- **Acceptance:** [ ] all vectors match　[ ] prototype full-sign cross-check passes sequentially　[ ] size and RAM are recorded.
+- **Acceptance:** [x] all vectors match　[x] prototype full-sign cross-check passes sequentially　[x] size and RAM are recorded.
 - **Hard part:** QEMU cycle counts are not hardware cycle counts.
 
 ### R-7 Call the core from EVM-resident ML-DSA code
@@ -171,3 +171,4 @@ Prototype: `lwe-device-prototype-44a55fd`
 - 2026-12-31: Phase 5 driver passed. A 220-byte EVM program performed LOAD, NTT, and READ through the interpreter and returned the exact 1,024-byte result. Full Phase 5 remains open because the M1 Solidity signer/verifier is not implemented.
 - 2026-12-31: Solidity verifier passed. The 5,949-byte contract verified the frozen ML-DSA-44 signature and rejected a modified message, with every intermediate stage matching Rust. Fourteen PIC entries now cover LinComb, Reduce, and Pack modes. A separate 1,088-byte RETURN test confirms the corrected 2,048-byte top-level cap; nested returns remain capped at 1,024 bytes. Signer integration and hardware cost measurement remain open.
 - 2026-12-31: Deterministic signer passed. The contract produced the exact 2,420-byte reference signature on the fourth attempt with 60 hints, and the verifier accepted it and rejected tampering. Current artifacts are 6,097 B signer, 5,935 B attempt helper, and 6,493 B verifier. The PIC image is 8,220 B and CoreArena is 55,188 B. M4-only, default, and combined prototype+M4 QEMU suites pass. Hardware cycle measurement and the Lean/security tracks remain open.
+- 2026-12-31: Cost recorded in `docs/plans/lwe-m4-cost.md`: signer replay delta 224,954,647,177 emulated instructions, signer wall 122 s, verifier wall 125 s. Verifier replay aborts inside QEMU, so no verifier instruction delta is claimed. Hardware cycles and stack high-water remain open.
