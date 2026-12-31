@@ -47,6 +47,8 @@ check evm-ref EvmRef EvmSpec.Keccak.zero_permutation \
     PicoEvm.ThumbF1600.bodyAfterPop_inLow_error \
     PicoEvm.ThumbF1600.bodyAfterPop_host_error \
     PicoEvm.ThumbF1600HandlerAgreement.f1600_handler_agreement \
+    PicoEvm.ThumbPopHandler.pop_success_to_continuation \
+    PicoEvm.ThumbPopHandler.pop_underflow_to_halt \
     PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
     PicoEvm.StopRefinement.invalid_agrees PicoEvm.StopRefinement.stop_returns \

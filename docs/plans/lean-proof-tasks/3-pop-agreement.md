@@ -28,5 +28,8 @@ Phase 3 — extend the single-frame word-opcode bridge to POP (`0x50`, arity 1).
 
 - The model charges `Gas.base` and enforces its 1024-word stack limit; the reference
   has no gas meter and no stack cap.
-- These are extracted-Rust/EVM-model results; the firmware `op_pop` handler and its
-  Thumb model remain separate obligations.
+- These are extracted-Rust/EVM-model results. The firmware `op_pop` handler and
+  its Thumb model are now delivered in `ThumbPopHandler.lean`:
+  `pop_success_to_continuation` composes the frame-backed single pop with `DONE`
+  and `reference_pop_exact`; `pop_underflow_to_halt` joins the empty-stack body,
+  status-3 halt entry, and `reference_pop_underflow`.
