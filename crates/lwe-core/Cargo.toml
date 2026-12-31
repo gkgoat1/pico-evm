@@ -1,0 +1,11 @@
+[package]
+name = "lwe-core"
+version = "0.1.0"
+edition = "2021"
+description = "Pluggable LWE/RLWE/MLWE ring core: parameter-independent Params, op vocabulary, host reference and PIC image format"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "lwe_core"
+path = "src/lib.rs"
