@@ -26,6 +26,7 @@ pub enum Status {
     Stop,
     Invalid,
     Underflow,
+    OutOfGas,
     Pending,
 }
 
@@ -46,6 +47,26 @@ impl Machine {
             pc: 0,
             stack: Vec::new(),
             status: Status::Running,
+        }
+    }
+}
+
+/// Memory-aware frame for host-backed opcodes. Keeping this separate from
+/// [`Machine`] preserves the existing pointer-free opcode proofs while giving
+/// memory and gas an explicit reference semantics.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MemoryMachine {
+    pub machine: Machine,
+    pub memory: Vec<u8>,
+    pub gas: u64,
+}
+
+impl MemoryMachine {
+    pub fn new(code: Vec<u8>, gas: u64) -> Self {
+        Self {
+            machine: Machine::new(code),
+            memory: Vec::new(),
+            gas,
         }
     }
 }
@@ -364,6 +385,10 @@ pub fn step(m: &mut Machine) -> Status {
         0x54 => {
             m.status = Status::Pending;
         }
+        0x21 => {
+            // The host supplies the permuted state to `step_f1600`.
+            m.status = Status::Pending;
+        }
         0x56 => match pop(m) {
             Ok(dest) => {
                 if let Some(at) = dest_index(&dest) {
@@ -488,6 +513,86 @@ fn dest_index(word: &[u8; 32]) -> Option<usize> {
     Some(u32::from_be_bytes([word[28], word[29], word[30], word[31]]) as usize)
 }
 
+fn memory_cost(words: u64) -> Option<u64> {
+    let quadratic = words.checked_mul(words)? / 512;
+    words.checked_mul(3)?.checked_add(quadratic)
+}
+
+/// Exact expansion cost when `current` and the rounded `end` are word-aligned.
+fn memory_expansion_cost(current: usize, end: usize) -> Option<u64> {
+    if end <= current {
+        return Some(0);
+    }
+    let current_cost = memory_cost((current as u64) / 32)?;
+    let end_cost = memory_cost((end as u64) / 32)?;
+    end_cost.checked_sub(current_cost)
+}
+
+/// Checked F1600 layout and charging. Returns the word-rounded end and the
+/// post-charge gas, or `None` when the bounded reference cannot pay for it.
+fn f1600_prepare(offset: usize, current: usize, gas: u64) -> Option<(usize, u64)> {
+    let end = offset.checked_add(200)?;
+    let rounded = end.checked_add(31)?;
+    let rounded = (rounded / 32).checked_mul(32)?;
+    let expansion = memory_expansion_cost(current, rounded)?;
+    let cost = 60u64.checked_add(expansion)?;
+    if gas < cost {
+        return None;
+    }
+    let gas = gas.checked_sub(cost)?;
+    Some((rounded, gas))
+}
+
+fn memory_fail(m: &mut MemoryMachine, status: Status) -> Status {
+    // Every exceptional EVM halt consumes the remaining gas.
+    m.gas = 0;
+    m.machine.status = status;
+    status
+}
+
+/// Execute the memory/gas portion of KECCAKF1600 after the host callback.
+/// `permuted` is the host's 200-byte result for the state read at `offset`.
+/// Keeping that result explicit makes the host permutation a stated proof
+/// hypothesis rather than an unmodelled side effect.
+pub fn step_f1600(m: &mut MemoryMachine, permuted: [u8; 200]) -> Status {
+    if m.machine.status != Status::Running {
+        return m.machine.status;
+    }
+    if m.machine.pc >= m.machine.code.len() {
+        m.machine.status = Status::Stop;
+        return m.machine.status;
+    }
+    if m.machine.code[m.machine.pc] != 0x21 {
+        return memory_fail(m, Status::Invalid);
+    }
+    let word = match pop(&mut m.machine) {
+        Ok(word) => word,
+        Err(status) => return memory_fail(m, status),
+    };
+    let offset = match dest_index(&word) {
+        Some(offset) => offset,
+        None => return memory_fail(m, Status::Invalid),
+    };
+    let (rounded, gas) = match f1600_prepare(offset, m.memory.len(), m.gas) {
+        Some(prepared) => prepared,
+        None => return memory_fail(m, Status::OutOfGas),
+    };
+    if rounded > m.memory.len() {
+        m.memory.resize(rounded, 0);
+    }
+    m.gas = gas;
+    for i in 0..200 {
+        // `offset + 200` was checked above, so every iteration is in bounds.
+        m.memory[offset + i] = permuted[i];
+    }
+    m.machine.pc = match m.machine.pc.checked_add(1) {
+        Some(pc) => pc,
+        None => return memory_fail(m, Status::OutOfGas),
+    };
+    m.machine.status = Status::Running;
+    Status::Running
+}
+
 /// Select a big-endian byte. Index 0 is the most-significant byte.
 pub fn byte_word(index: [u8; 32], word: [u8; 32]) -> [u8; 32] {
     match dest_index(&index) {
@@ -544,6 +649,7 @@ mod tests {
                 Status::Stop => "Stop",
                 Status::Invalid => "Invalid",
                 Status::Underflow => "Underflow",
+                Status::OutOfGas => "OutOfGas",
                 Status::Pending => "Pending",
             };
             f.write_str(name)
@@ -1029,6 +1135,44 @@ mod tests {
         let mut m = Machine::new(vec![0x56]);
         assert_eq!(step(&mut m), Status::Underflow);
         assert_eq!(m.pc, 0);
+    }
+
+    #[test]
+    fn f1600_memory_frame_success_and_failures() {
+        let mut m = MemoryMachine::new(vec![0x21], 1000);
+        m.machine.stack.push(word_u8(0));
+        assert_eq!(step_f1600(&mut m, [0x5a; 200]), Status::Running);
+        assert_eq!(m.machine.pc, 1);
+        assert!(m.machine.stack.is_empty());
+        assert_eq!(m.gas, 919);
+        assert_eq!(m.memory.len(), 224);
+        assert!(m.memory[..200].iter().all(|b| *b == 0x5a));
+        assert!(m.memory[200..].iter().all(|b| *b == 0));
+
+        let mut m = MemoryMachine::new(vec![0x21], 1000);
+        m.machine.stack.push(word_u8(1));
+        assert_eq!(step_f1600(&mut m, [0xa5; 200]), Status::Running);
+        assert_eq!(m.gas, 919);
+        assert_eq!(m.memory.len(), 224);
+        assert_eq!(m.memory[0], 0);
+        assert!(m.memory[1..201].iter().all(|b| *b == 0xa5));
+        assert!(m.memory[201..].iter().all(|b| *b == 0));
+
+        let mut underflow = MemoryMachine::new(vec![0x21], 1000);
+        assert_eq!(step_f1600(&mut underflow, [0; 200]), Status::Underflow);
+        assert_eq!(underflow.gas, 0);
+        assert_eq!(underflow.machine.pc, 0);
+
+        let mut out_of_gas = MemoryMachine::new(vec![0x21], 80);
+        out_of_gas.machine.stack.push(word_u8(0));
+        assert_eq!(step_f1600(&mut out_of_gas, [0; 200]), Status::OutOfGas);
+        assert_eq!(out_of_gas.gas, 0);
+        assert!(out_of_gas.memory.is_empty());
+        assert!(out_of_gas.machine.stack.is_empty());
+
+        let mut pending = Machine::new(vec![0x21]);
+        assert_eq!(step(&mut pending), Status::Pending);
+        assert_eq!(pending.pc, 0);
     }
 
     #[test]

@@ -26,7 +26,7 @@ set_option maxRecDepth 2048
 namespace evm_ref
 
 /-- [evm_ref::Status]
-    Source: 'crates/evm-ref/src/lib.rs', lines 24:0-30:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 24:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive Status where
@@ -34,10 +34,11 @@ inductive Status where
 | Stop : Status
 | Invalid : Status
 | Underflow : Status
+| OutOfGas : Status
 | Pending : Status
 
 /-- [evm_ref::Machine]
-    Source: 'crates/evm-ref/src/lib.rs', lines 35:0-40:1
+    Source: 'crates/evm-ref/src/lib.rs', lines 36:0-41:1
     Visibility: public -/
 structure Machine where
   code : alloc.vec.Vec Std.U8
@@ -45,13 +46,21 @@ structure Machine where
   stack : alloc.vec.Vec (Array Std.U8 32#usize)
   status : Status
 
+/-- [evm_ref::MemoryMachine]
+    Source: 'crates/evm-ref/src/lib.rs', lines 58:0-62:1
+    Visibility: public -/
+structure MemoryMachine where
+  machine : Machine
+  memory : alloc.vec.Vec Std.U8
+  gas : Std.U64
+
 /-- [evm_ref::dest_index::{closure}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 485:29-485:40 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 510:29-510:40 -/
 @[reducible]
 def dest_index.closure := Unit
 
 /-- [evm_ref::step::{closure}]
-    Source: 'crates/evm-ref/src/lib.rs', lines 383:46-383:57 -/
+    Source: 'crates/evm-ref/src/lib.rs', lines 408:46-408:57 -/
 @[reducible]
 def step.closure := Unit
 

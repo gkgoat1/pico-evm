@@ -33,6 +33,10 @@ check() (
 check evm-ref EvmRef EvmSpec.Keccak.zero_permutation \
     EvmSpec.Keccak.sha3_permutation_prefix EvmSpec.f1600_before_fork \
     EvmSpec.f1600_out_of_gas EvmSpec.f1600_success EvmSpec.f1600_writeback \
+    PicoEvm.F1600Reference.write_loop PicoEvm.F1600Reference.f1600_prepare_eq \
+    PicoEvm.F1600Reference.step_f1600_success PicoEvm.F1600Agreement.f1600_agreement \
+    PicoEvm.F1600Agreement.f1600_underflow_agreement \
+    PicoEvm.F1600Agreement.f1600_out_of_gas_agreement \
     PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
     PicoEvm.StopRefinement.invalid_agrees PicoEvm.StopRefinement.stop_returns \

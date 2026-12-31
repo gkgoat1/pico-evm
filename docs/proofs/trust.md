@@ -90,7 +90,10 @@ silently lost on the next extraction. `mpc-ref` lacked the key until commit
 
 Keccak, Merkle/storage, precompiles, and ChaCha are outside the proof boundary.
 Their behaviour enters only through modelled host tables; the models assume the
-table entries are what the host implements.
+table entries are what the host implements. F1600 agreement likewise takes the
+host's 200-byte result as an explicit hypothesis: it proves the surrounding
+opcode semantics, not the host permutation implementation. Executable
+permutation vectors are gated separately.
 
 ### 3.5 The TripleGen idealization (Phase 8b cut)
 
@@ -122,6 +125,11 @@ the full running record.
   ordered form used by ADD/MUL is that same helper.
 - Consistency of the two independent `evm_binop` tail projections
   (`ThumbAddExit.tail` vs `ThumbBinop.route`) on branch selection and `pc`.
+- F1600: checked layout/gas arithmetic, memory growth and writeback, plus
+  memory-aware model/reference agreement for success, underflow, and out-of-gas
+  in the resident window. The actual Thumb `op_keccakf` projection and host
+  permutation correctness beyond vectors remain open; see
+  `docs/plans/lean-proof-tasks/9-f1600-agreement.md`.
 
 ### MPC reference (`crates/mpc-ref`)
 

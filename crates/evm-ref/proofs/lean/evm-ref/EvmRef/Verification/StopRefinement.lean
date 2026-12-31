@@ -527,23 +527,22 @@ theorem dup_success (m : Machine) (op : U8) (hlo : 128 ≤ op.val) (hhi : op.val
     rw [Aeneas.Std.bind_ok]
 
 /-- Mutable `Vec` indexing through the slice view at a valid position. -/
-theorem vec_index_mut_ok (v : alloc.vec.Vec (Array U8 32#usize)) (i : Usize)
+theorem vec_index_mut_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize)
     (hi : i.val < v.val.length) :
-    ∃ (back : Array U8 32#usize → alloc.vec.Vec (Array U8 32#usize)),
+    ∃ (back : α → alloc.vec.Vec α),
       alloc.vec.Vec.Insts.CoreOpsIndexIndexMut.index_mut
-        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT (Array U8 32#usize)) v i =
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT α) v i =
         ok (v.val[i.val], back) ∧
       ∀ y, (back y).val = v.val.set i.val y := by
   have h : alloc.vec.Vec.Insts.CoreOpsIndexIndexMut.index_mut
-      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT (Array U8 32#usize)) v i =
+      (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT α) v i =
       ok (v.val[i.val], fun t1 => Slice.set v i t1) := by
     simp only [alloc.vec.Vec.Insts.CoreOpsIndexIndexMut.index_mut,
       rust_primitives.sequence.seq_to_slice_mut]
-    change Std.bind (ok ((v, fun (s' : Slice (Array U8 32#usize)) => s') :
-        alloc.vec.Vec (Array U8 32#usize) ×
-          (Slice (Array U8 32#usize) → alloc.vec.Vec (Array U8 32#usize))))
+    change Std.bind (ok ((v, fun (s' : Slice α) => s') :
+        alloc.vec.Vec α × (Slice α → alloc.vec.Vec α)))
       (fun p => Std.bind (core.Slice.Insts.CoreOpsIndexIndexMut.index_mut
-        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT (Array U8 32#usize)) p.1 i)
+        (core.Usize.Insts.CoreSliceIndexSliceIndexSliceT α) p.1 i)
         (fun q => ok (q.1, fun t1 => p.2 (q.2 t1)))) = _
     rw [Aeneas.Std.bind_ok]
     dsimp only
@@ -804,7 +803,7 @@ theorem reference_truncated_push1 (m : Machine) (hrun : m.status = .Running)
       ok (t.status, {t with pc := p})) = _
   simp [hi, UScalar.le_equiv, hb]
 
-private theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
+theorem pop_last (m : Machine) (pre : List AddReference.WordBytes)
     (w : AddReference.WordBytes) (hs : m.stack.val = pre ++ [w]) :
     ∃ stk : alloc.vec.Vec AddReference.WordBytes, stk.val = pre ∧
       evm_ref.pop m = ok (.Ok w, { m with stack := stk }) := by
@@ -2228,8 +2227,7 @@ theorem target_decode (word : AddReference.WordBytes) :
   simp [hprefix, core.slice.Slice.iter, rust_primitives.sequence.seq_from_slice,
     core.iter.traits.iterator.Iterator.any.default]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
-  simp only [core.iter.traits.iterator.Iterator.any.default,
-    core.iter.traits.iterator.iter_any]
+  simp only [core.iter.traits.iterator.iter_any]
   rw [ha]
   refine (Aeneas.Std.bind_ok _ _).trans ?_
   rw [hh]
@@ -2500,7 +2498,7 @@ theorem reference_jump_underflow (m : Machine) (hrun : m.status = .Running)
     code_index _ _ hpc, hop, hp]
   rfl
 
-private theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
+theorem pop_empty (m : Machine) (hs : m.stack.val = []) :
     evm_ref.pop m = ok (.Err .Underflow, m) := by
   simp [evm_ref.pop, alloc.vec.Vec.pop, rust_primitives.sequence.seq_len, hs,
     core.option.Option.ok_or]
