@@ -1,5 +1,5 @@
-import EvmRef.Verification.ThumbF1600HandlerMain
 import EvmRef.Verification.ThumbF1600
+import EvmRef.Verification.ThumbF1600Handler
 import EvmRef.Verification.F1600Agreement
 
 open Aeneas CoreModels
@@ -12,6 +12,31 @@ open PicoEvm.ThumbF1600Handler
 namespace PicoEvm.ThumbF1600HandlerAgreement
 
 abbrev Memory := ThumbByteLoop.Memory
+
+theorem exitReads (mem : Memory) (popped : ThumbPop.Outcome) (stored expanded after : Memory)
+    (readable : Word → Bool)
+    (base height : Word) (heightAddr scratch memoryBase cap len : Nat)
+    (low : Word) (rounded : Nat) (page : Nat → Nat → Word) (permuted : Array U8 200#usize)
+    (hpopDef : popped = ThumbPop.popWordStore mem base height heightAddr scratch)
+    (hne : height ≠ 0)
+    (hstored : stored = ThumbMemory.storeWord popped.mem (scratch + 224) low)
+    (hexpandDef : expanded = (mexpand stored memoryBase cap len low.toNat 200 page).mem)
+    (_hexpand : (mexpand stored memoryBase cap len low.toNat 200 page).status = 0)
+    (hcap : rounded ≤ cap) (hround : rounded = EvmSpec.Memory.ceil32 (low.toNat + 200))
+    (hoffset : low.toNat + 200 ≤ 8192) (hlen : len ≤ 8192)
+    (hhost : HostWrite expanded after memoryBase low.toNat permuted)
+    (addrs : List Word) (hsurv : ∀ a ∈ addrs,
+      ReadSurvives a.toNat [(scratch, 32), (heightAddr, 4)] ∧
+      ReadSurvives a.toNat [(scratch + 224, 4)] ∧
+      ReadSurvives a.toNat [(memoryBase + len, rounded - len)] ∧
+      ReadSurvives a.toNat [(memoryBase + low.toNat, 200)]) :
+    ∀ a ∈ addrs, ThumbMemory.wordView after readable a = ThumbMemory.wordView mem readable a := by
+  intro a ha
+  obtain ⟨hs1, hs2, hs3, hs4⟩ := hsurv a ha
+  exact bodyReads mem popped stored expanded after readable a base height heightAddr scratch
+    memoryBase cap len low rounded page permuted hpopDef hne hstored hexpandDef _hexpand
+    hcap hround hoffset hlen hhost hs1 hs2 hs3 hs4
+
 
 theorem f1600_handler_agreement (m : evm_ref.MemoryMachine) (s : EvmSpec.State)
     (permuted : Array U8 200#usize) (pre : List PicoEvm.AddReference.WordBytes)
@@ -133,7 +158,7 @@ theorem f1600_handler_agreement (m : evm_ref.MemoryMachine) (s : EvmSpec.State)
     (ThumbJump.fitU32 popped.mem scratch.toNat).2.toNat page hoffsetL hlen' hcap
   have hexits : ∀ a ∈ ([sp + 4, succLiteral, slot] : List Word),
       ThumbMemory.wordView after readable a = ThumbMemory.wordView mem readable a :=
-    PicoEvm.ThumbF1600HandlerMain.exitReads mem popped stored expanded after readable
+    exitReads mem popped stored expanded after readable
       baseWord height (frame + 36).toNat scratch.toNat memoryBase cap len
       (ThumbJump.fitU32 popped.mem scratch.toNat).2
       (EvmSpec.Memory.ceil32 ((ThumbJump.fitU32 popped.mem scratch.toNat).2.toNat + 200))
