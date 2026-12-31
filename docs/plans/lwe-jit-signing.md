@@ -17,7 +17,7 @@ libraries, the Lean proof tree).
 | M1b return data | not started. |
 | M2 SLH-DSA | not started. |
 | M3 `KECCAKF1600` | **opcode done, model not yet** — `op_keccakf` handler in `evm.S` (0x21, native, no fork flag), `ffi_f1600` via `keccak::permute`, EvmHost field `f1600`; EIP-8563 vector 1 passes on QEMU and both vectors pass in `evm-rt` host tests (commit `a727ee7`). Still to do: `EvmSpec` model + `EvmRef` agreement theorem, and switching ML-DSA SHAKE onto 0x21. |
-| M4 device LWE core | **memory-layout prototype passing; arch 0 PIC not started** — `docs/plans/lwe-device-memory.md` records the measured layouts. Behind `lwe-device`, a whole-scheme *reference prototype* streams matrix rows and uses 35,104 B signing / 18,624 B verification heap workspaces plus a 6,564 B staged arena. Direct and sentinel QEMU tests pass, including chunked transport and secret-key read rejection. This does **not** satisfy the accepted M4 architecture: generic CoreArena, thumb1 PIC generation/dispatch/paging, and EVM calls for NTT/POINTWISE/MATVEC/ROUND remain open. |
+| M4 device LWE core | **in progress: PIC NTT/INTT and paged CoreArena pass** — the frozen prototype is in `docs/prototype/lwe-device-44a55fd/`; its memory measurements are in `docs/plans/lwe-device-memory.md`. On `feat/lwe-m4`, `lwe-jit` emits relocation-free thumb1 entries. NTT runs at two RAM bases, and a 34,320 B CoreArena runs NTT plus paged INTT with exact Rust vectors and pin/op rejection. POINTWISE/MATVEC/ROUND, generic native id 3, and EVM-resident integration remain open; see `docs/plans/lwe-m4-implementation.md`. |
 | M5–M8 | not started. |
 
 

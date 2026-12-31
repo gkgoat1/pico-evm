@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use lwe_core::{params_hash, Arch, Entry, Image, Op, Params};
 
 const NTT_ASM: &str = include_str!("../asm/ntt.S");
+const INTT_ASM: &str = include_str!("../asm/intt.S");
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
@@ -96,7 +97,8 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
     let source = temp.path().join("core.S");
     let object = temp.path().join("core.o");
     let binary = temp.path().join("code.bin");
-    fs::write(&source, NTT_ASM).map_err(|e| Error(format!("write assembly: {e}")))?;
+    fs::write(&source, format!("{NTT_ASM}\n{INTT_ASM}"))
+        .map_err(|e| Error(format!("write assembly: {e}")))?;
     run(
         "arm-none-eabi-gcc",
         &[
@@ -131,14 +133,29 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
         ],
     )?;
     let code = fs::read(&binary).map_err(|e| Error(format!("read code: {e}")))?;
-    let (off, size) = symbol(&object, "lwe_ntt")?;
-    if off != 0 || off as usize + size as usize != code.len() || size == 0 || size % 2 != 0 {
+    let (ntt_off, ntt_size) = symbol(&object, "lwe_ntt")?;
+    let (intt_off, intt_size) = symbol(&object, "lwe_intt")?;
+    if ntt_off != 0
+        || ntt_size == 0
+        || intt_off < ntt_off + ntt_size
+        || intt_off % 512 != 0
+        || intt_size == 0
+        || (ntt_off + ntt_size) % 2 != 0
+        || (intt_off + intt_size) % 2 != 0
+        || intt_off as usize + intt_size as usize != code.len()
+    {
         return err(format!(
-            "invalid NTT layout: off={off} size={size} code={}",
+            "invalid entry layout: NTT={ntt_off}+{ntt_size} INTT={intt_off}+{intt_size} code={}",
             code.len()
         ));
     }
-    let flags = u16::try_from(size / 2).map_err(|_| Error("entry too large".into()))?;
+    let entry = |op: Op, off: u32, size: u32| -> Result<Entry, Error> {
+        Ok(Entry {
+            op: op.id(),
+            flags: u16::try_from(size / 2).map_err(|_| Error("entry too large".into()))?,
+            off,
+        })
+    };
     let mut pool = Vec::with_capacity(lwe_core::mldsa::ZETAS.len() * 4);
     for zeta in lwe_core::mldsa::ZETAS {
         pool.extend_from_slice(&zeta.to_le_bytes());
@@ -150,11 +167,10 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
         scratch_bytes: 0,
         stack_bytes: 512,
         code,
-        entries: vec![Entry {
-            op: Op::Ntt.id(),
-            flags,
-            off,
-        }],
+        entries: vec![
+            entry(Op::Ntt, ntt_off, ntt_size)?,
+            entry(Op::Intt, intt_off, intt_size)?,
+        ],
         pool,
     };
     validate(&image)?;
@@ -199,8 +215,11 @@ mod tests {
         let image = generate(&lwe_core::mldsa44::PARAMS).unwrap();
         assert_eq!(image.version, 1);
         assert_eq!(image.arch, Arch::Thumb1Pic as u16);
-        assert_eq!(image.entries.len(), 1);
+        assert_eq!(image.entries.len(), 2);
         assert_eq!(image.entries[0].op, Op::Ntt.id());
+        assert_eq!(image.entries[1].op, Op::Intt.id());
+        assert_eq!(image.entries[1].off % 512, 0);
+        assert!(image.code.len() > 512);
         assert_eq!(image.pool.len(), 256 * 4);
         assert!(image.entries[0].flags as usize * 2 <= image.code.len());
         let bytes = image.encode();

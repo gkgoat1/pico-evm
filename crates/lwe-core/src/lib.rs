@@ -21,6 +21,7 @@ extern crate alloc;
 
 pub mod mldsa;
 pub mod mldsa44;
+pub mod pic;
 pub mod reduce;
 pub mod shake;
 
@@ -292,5 +293,229 @@ impl Image {
         }
         out[at..at + self.pool.len()].copy_from_slice(&self.pool);
         out
+    }
+}
+
+/// Image validation failure.  Loaders must reject the whole image on any error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageError {
+    TooShort,
+    BadMagic,
+    UnsupportedVersion,
+    UnsupportedArch,
+    BadHeader,
+    BadSection,
+    BadEntry,
+    DuplicateOp,
+}
+
+/// A validated, allocation-free view of an encoded image.
+#[derive(Clone, Copy, Debug)]
+pub struct ImageRef<'a> {
+    bytes: &'a [u8],
+    code: &'a [u8],
+    entries: &'a [u8],
+    entry_count: usize,
+    pool: &'a [u8],
+    params_hash: [u8; 32],
+    arch: u16,
+    scratch_bytes: u16,
+    stack_bytes: u16,
+}
+
+fn read_u16(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+fn read_u32(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+impl<'a> ImageRef<'a> {
+    /// Parse and validate the complete version-1 container.
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, ImageError> {
+        if bytes.len() < 64 {
+            return Err(ImageError::TooShort);
+        }
+        if bytes[..4] != MAGIC {
+            return Err(ImageError::BadMagic);
+        }
+        if read_u16(bytes, Image::OFF_VERSION) != 1 {
+            return Err(ImageError::UnsupportedVersion);
+        }
+        let arch = read_u16(bytes, Image::OFF_ARCH);
+        if arch > Arch::Host as u16 {
+            return Err(ImageError::UnsupportedArch);
+        }
+        if bytes[56..64].iter().any(|b| *b != 0) {
+            return Err(ImageError::BadHeader);
+        }
+        let code_len = read_u32(bytes, Image::OFF_CODE_LEN) as usize;
+        let entry_count = read_u32(bytes, Image::OFF_ENTRY_COUNT) as usize;
+        let entry_off = read_u16(bytes, Image::OFF_ENTRY_OFF) as usize;
+        let pool_off = read_u16(bytes, Image::OFF_POOL_OFF) as usize;
+        let code_end = 64usize.checked_add(code_len).ok_or(ImageError::BadSection)?;
+        if entry_off != code_end {
+            return Err(ImageError::BadSection);
+        }
+        let table_len = entry_count.checked_mul(8).ok_or(ImageError::BadSection)?;
+        let table_end = entry_off.checked_add(table_len).ok_or(ImageError::BadSection)?;
+        if pool_off != table_end || pool_off > bytes.len() {
+            return Err(ImageError::BadSection);
+        }
+        let mut params_hash = [0u8; 32];
+        params_hash.copy_from_slice(&bytes[8..40]);
+        let image = Self {
+            bytes,
+            code: &bytes[64..code_end],
+            entries: &bytes[entry_off..table_end],
+            entry_count,
+            pool: &bytes[pool_off..],
+            params_hash,
+            arch,
+            scratch_bytes: read_u16(bytes, Image::OFF_SCRATCH),
+            stack_bytes: read_u16(bytes, Image::OFF_STACK),
+        };
+        let mut seen = [false; 29];
+        for entry in image.entries() {
+            let len = entry.flags as usize * 2;
+            let end = (entry.off as usize).checked_add(len).ok_or(ImageError::BadEntry)?;
+            let op = Op::from_id(entry.op).ok_or(ImageError::BadEntry)?;
+            if entry.flags == 0 || entry.off % 2 != 0 || end > image.code.len() {
+                return Err(ImageError::BadEntry);
+            }
+            let slot = &mut seen[op.id() as usize];
+            if *slot {
+                return Err(ImageError::DuplicateOp);
+            }
+            *slot = true;
+        }
+        Ok(image)
+    }
+
+    pub fn arch(&self) -> u16 {
+        self.arch
+    }
+
+    pub fn params_hash(&self) -> &[u8; 32] {
+        &self.params_hash
+    }
+
+    pub fn scratch_bytes(&self) -> u16 {
+        self.scratch_bytes
+    }
+
+    pub fn stack_bytes(&self) -> u16 {
+        self.stack_bytes
+    }
+
+    pub fn code(&self) -> &'a [u8] {
+        self.code
+    }
+
+    pub fn pool(&self) -> &'a [u8] {
+        self.pool
+    }
+
+    pub fn entry_count(&self) -> usize {
+        self.entry_count
+    }
+
+    pub fn entries(&self) -> Entries<'a> {
+        Entries {
+            table: self.entries,
+            remaining: self.entry_count,
+        }
+    }
+
+    pub fn entry(&self, op: u16) -> Option<Entry> {
+        self.entries().find(|entry| entry.op == op)
+    }
+
+    /// Absolute image offset of an entry, including the 64-byte header.
+    pub fn entry_image_offset(&self, entry: Entry) -> Option<usize> {
+        let offset = 64usize.checked_add(entry.off as usize)?;
+        let end = offset.checked_add(entry.flags as usize * 2)?;
+        (end <= 64 + self.code.len()).then_some(offset)
+    }
+
+    /// The encoded bytes, retained for pin verification.
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.bytes
+    }
+}
+
+/// Iterator over validated entry-table records.
+#[derive(Clone, Copy, Debug)]
+pub struct Entries<'a> {
+    table: &'a [u8],
+    remaining: usize,
+}
+
+impl Iterator for Entries<'_> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 {
+            return None;
+        }
+        let entry = Entry {
+            op: read_u16(self.table, 0),
+            flags: read_u16(self.table, 2),
+            off: read_u32(self.table, 4),
+        };
+        self.table = &self.table[8..];
+        self.remaining -= 1;
+        Some(entry)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl ExactSizeIterator for Entries<'_> {}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    fn image() -> Image {
+        Image {
+            version: 1,
+            arch: Arch::Thumb1Pic as u16,
+            params_hash: [7; 32],
+            scratch_bytes: 16,
+            stack_bytes: 512,
+            code: vec![0; 8],
+            entries: vec![Entry {
+                op: Op::Ntt.id(),
+                flags: 2,
+                off: 0,
+            }],
+            pool: vec![1, 2, 3, 4],
+        }
+    }
+
+    #[test]
+    fn image_roundtrip_and_validation() {
+        let encoded = image().encode();
+        let parsed = ImageRef::parse(&encoded).unwrap();
+        assert_eq!(parsed.code(), &[0; 8]);
+        assert_eq!(parsed.pool(), &[1, 2, 3, 4]);
+        assert_eq!(parsed.params_hash(), &[7; 32]);
+        assert_eq!(parsed.entry(Op::Ntt.id()).unwrap().flags, 2);
+        assert_eq!(parsed.entry_image_offset(parsed.entry(Op::Ntt.id()).unwrap()), Some(64));
+
+        let mut short = encoded.clone();
+        short.truncate(63);
+        assert_eq!(ImageRef::parse(&short).unwrap_err(), ImageError::TooShort);
+        let mut bad_entry = encoded.clone();
+        bad_entry[64 + 8 + 2] = 0;
+        bad_entry[64 + 8 + 3] = 0;
+        assert_eq!(ImageRef::parse(&bad_entry).unwrap_err(), ImageError::BadEntry);
+        let mut reserved = encoded;
+        reserved[56] = 1;
+        assert_eq!(ImageRef::parse(&reserved).unwrap_err(), ImageError::BadHeader);
     }
 }
