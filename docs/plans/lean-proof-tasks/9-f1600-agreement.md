@@ -15,12 +15,22 @@
 - `F1600Agreement` proves `MemoryFrameMatch` preservation for success, empty
   stack underflow, and insufficient gas. The model uses its draft `HEGOTA` gate;
   the reference device path remains native and unconditional.
+- `ThumbF1600` projects `pop1`, fit/decode, scratch+224 offset store/reload,
+  resident and paged expansion, low-window checks, host writeback, all status
+  routes, and `DONE`. `body_agrees` composes the initial-frame body with
+  `step_f1600_success`; `handler_success` composes a proved body/reference step
+  with the continuation, and `handler_underflow` joins EvmSpec, reference,
+  Thumb status 3, and the halt exit in one theorem.
 
 ## Scope and trust boundary
 
 - The agreement is for the resident window: `offset + 200 ≤ 8192` and current
   memory size at most 8192. Within that bound, reference casts and gas
-  arithmetic are exact.
+  arithmetic are exact. The Thumb proof uses explicit `PopLayout`/`BodyLayout`
+  disjointness for stack, scratch, frame words, and active EVM memory.
+- The native Thumb handler is unmetered. Gas remains in `F1600Agreement`; no
+  gas effect is invented for the device handler. Frame cap/length/base values
+  and host callback results are explicit parameters at this proof layer.
 - `hostBytes permuted = Keccak.permuteBytes (...)` is an explicit hypothesis.
   The proof covers stack, PC, gas, memory expansion, and writeback; it does not
   claim a functional correctness proof of the host `keccak::f1600` callback.
@@ -38,12 +48,24 @@
 - `PicoEvm.F1600Agreement.f1600_agreement`
 - `PicoEvm.F1600Agreement.f1600_underflow_agreement`
 - `PicoEvm.F1600Agreement.f1600_out_of_gas_agreement`
+- `PicoEvm.ThumbF1600.popWordStore_success`
+- `PicoEvm.ThumbF1600.mexpand_resident_agrees`
+- `PicoEvm.ThumbF1600.hostWrite_agrees`
+- `PicoEvm.ThumbF1600.bodyAfterPop_agrees`
+- `PicoEvm.ThumbF1600.body_agrees`
+- `PicoEvm.ThumbF1600.handler_success`
+- `PicoEvm.ThumbF1600.handler_error`
+- `PicoEvm.ThumbF1600.handler_underflow`
+- `PicoEvm.ThumbF1600.bodyAfterPop_{fit,expand,inLow,host}_error`
 
 ## Remaining
 
-- Project the actual Thumb `op_keccakf` handler: frame-word loads, `pop1`,
-  `evm_fit_u32`, `evm_mexpand`, `evm_in_low`, host `blx`, status routing, and
-  `DONE`, then compose that projection with `f1600_agreement`.
+- Instantiate the remaining ABI seam: handler-entry prologue, dispatch/fetch PC,
+  cap/length/memory-base frame reads, and the `EvmHost` function/user loads.
+  The current handler theorems take those values and post-body continuation
+  reads as explicit premises. Compose the resulting instantiated theorem with
+  `f1600_agreement` for a single monolithic statement if desired; the present
+  proofs are already composable through their shared `m'` and body equation.
 - Prove or explicitly assume the host permutation implementation beyond the
   existing executable vectors. Do not silently turn the host hypothesis into a
   claimed host correctness theorem.

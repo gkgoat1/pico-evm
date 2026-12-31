@@ -37,6 +37,15 @@ check evm-ref EvmRef EvmSpec.Keccak.zero_permutation \
     PicoEvm.F1600Reference.step_f1600_success PicoEvm.F1600Agreement.f1600_agreement \
     PicoEvm.F1600Agreement.f1600_underflow_agreement \
     PicoEvm.F1600Agreement.f1600_out_of_gas_agreement \
+    PicoEvm.ThumbF1600.popWordStore_success \
+    PicoEvm.ThumbF1600.mexpand_resident_agrees PicoEvm.ThumbF1600.hostWrite_agrees \
+    PicoEvm.ThumbF1600.bodyAfterPop_agrees PicoEvm.ThumbF1600.body_agrees \
+    PicoEvm.ThumbF1600.handler_success PicoEvm.ThumbF1600.handler_error \
+    PicoEvm.ThumbF1600.handler_underflow \
+    PicoEvm.ThumbF1600.bodyAfterPop_fit_error \
+    PicoEvm.ThumbF1600.bodyAfterPop_expand_error \
+    PicoEvm.ThumbF1600.bodyAfterPop_inLow_error \
+    PicoEvm.ThumbF1600.bodyAfterPop_host_error \
     PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
     PicoEvm.StopRefinement.invalid_agrees PicoEvm.StopRefinement.stop_returns \

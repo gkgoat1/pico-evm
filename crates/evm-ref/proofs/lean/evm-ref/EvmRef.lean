@@ -35,3 +35,4 @@ import EvmRef.Verification.F1600Model
 import EvmRef.Verification.F1600Reference
 import EvmRef.Verification.F1600Memory
 import EvmRef.Verification.F1600Agreement
+import EvmRef.Verification.ThumbF1600

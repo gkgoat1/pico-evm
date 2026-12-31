@@ -127,8 +127,10 @@ the full running record.
   (`ThumbAddExit.tail` vs `ThumbBinop.route`) on branch selection and `pc`.
 - F1600: checked layout/gas arithmetic, memory growth and writeback, plus
   memory-aware model/reference agreement for success, underflow, and out-of-gas
-  in the resident window. The actual Thumb `op_keccakf` projection and host
-  permutation correctness beyond vectors remain open; see
+  in the resident window. `ThumbF1600` proves the core pop/fit/offset/expansion/
+  host-writeback/status/`DONE` projection and its reference stack/memory
+  agreement. Handler-entry/dispatch and host-table ABI instantiation, and host
+  permutation correctness beyond vectors, remain open; see
   `docs/plans/lean-proof-tasks/9-f1600-agreement.md`.
 
 ### MPC reference (`crates/mpc-ref`)
