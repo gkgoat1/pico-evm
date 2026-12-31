@@ -33,6 +33,9 @@ mod fw {
     use evm_rt::spec::{Load, Step};
     use evm_rt::word::{self, Word};
 
+    #[cfg(feature = "lwe-device")]
+    mod lwe_device;
+
     const CODE_ROOT: [u8; 32] = *include_bytes!("../../../fixtures/ROOT.bin");
     const RAW_ADDR: [u8; 20] = raw_addr(1);
     const CUSTOM_ADDR: [u8; 20] = raw_addr(2);
@@ -2366,6 +2369,8 @@ mod fw {
         check_abi()?;
         check_add_primitive()?;
         check_pipe()?;
+        #[cfg(feature = "lwe-device")]
+        lwe_device::init()?;
         step("machine");
         if fixtures::fixture_root() != CODE_ROOT {
             return Err("root mismatch");
@@ -2391,10 +2396,18 @@ mod fw {
             if !mach.register_native(2, native_pipe) {
                 return Err("pipe native");
             }
+            #[cfg(feature = "lwe-device")]
+            if !mach.register_native(3, lwe_device::native_lwe) {
+                return Err("lwe native");
+            }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
+        #[cfg(feature = "lwe-device")]
+        lwe_device::self_test()?;
         op_suite(m)?;
+        #[cfg(feature = "lwe-device")]
+        lwe_device::sentinel_test(m)?;
         solidity(m)?;
         unsafe extern "C" {
             static evm_threads: u32;
@@ -2529,6 +2542,8 @@ mod fw {
 
     #[cfg(feature = "prod")]
     fn prod_boot() -> Result<(), &'static str> {
+        #[cfg(feature = "lwe-device")]
+        lwe_device::init()?;
         set_aot_lookup(lookup);
         unsafe {
             let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
@@ -2546,6 +2561,10 @@ mod fw {
             );
             let _ = mach.register_native(1, native_add);
             let _ = mach.register_native(2, native_pipe);
+            #[cfg(feature = "lwe-device")]
+            if !mach.register_native(3, lwe_device::native_lwe) {
+                return Err("lwe native");
+            }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };

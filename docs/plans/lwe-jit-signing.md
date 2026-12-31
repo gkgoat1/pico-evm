@@ -1,7 +1,7 @@
 # Plan: EVM-resident post-quantum signing and verification, with a pluggable LWE core
 
-Status: accepted decisions (2026-12-31). Nothing here is implemented. Where this
-plan disagrees with `docs/plans/state-machine-and-mpc.md` or
+Status: accepted decisions (2026-12-31), with implementation progress recorded
+below. Where this plan disagrees with `docs/plans/state-machine-and-mpc.md` or
 `docs/plans/lean-proof-stack.md`, those files still win for the parts they
 already decide; this plan adds a workstream that uses the same machinery
 (sentinel, pending/resume, code windows, sealed storage, evm-build pin
@@ -17,7 +17,7 @@ libraries, the Lean proof tree).
 | M1b return data | not started. |
 | M2 SLH-DSA | not started. |
 | M3 `KECCAKF1600` | **opcode done, model not yet** — `op_keccakf` handler in `evm.S` (0x21, native, no fork flag), `ffi_f1600` via `keccak::permute`, EvmHost field `f1600`; EIP-8563 vector 1 passes on QEMU and both vectors pass in `evm-rt` host tests (commit `a727ee7`). Still to do: `EvmSpec` model + `EvmRef` agreement theorem, and switching ML-DSA SHAKE onto 0x21. |
-| M4 device LWE core | **in progress (blocked)** — native id 3 (`LWE_OP_SIGN/VERIFY/LOAD/READ`) written with a 3-slot arena (pk 1312, sig 2420, msg 96 B) and the heap `Work` workspace (73 KB > 64 KiB heap: the first blocker). On the 35 KiB firmware stack the by-value big returns (`Sk` ~12 KB, arrays) overflow; the in-place `*_into`/`*_work` refactor fixed those but the sign call still hangs in QEMU (>15 min for a 0.37 ms host operation) — cause not isolated (suspect the 60 KB heap `Work` in `embedded-alloc` / residual stack). Rolled back to the M1 host reference state; needs a fresh approach (likely smaller `Work`: compute `matrix` rows one at a time). |
+| M4 device LWE core | **memory-layout prototype passing; arch 0 PIC not started** — `docs/plans/lwe-device-memory.md` records the measured layouts. Behind `lwe-device`, a whole-scheme *reference prototype* streams matrix rows and uses 35,104 B signing / 18,624 B verification heap workspaces plus a 6,564 B staged arena. Direct and sentinel QEMU tests pass, including chunked transport and secret-key read rejection. This does **not** satisfy the accepted M4 architecture: generic CoreArena, thumb1 PIC generation/dispatch/paging, and EVM calls for NTT/POINTWISE/MATVEC/ROUND remain open. |
 | M5–M8 | not started. |
 
 

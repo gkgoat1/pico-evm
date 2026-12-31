@@ -13,6 +13,9 @@ use crate::mldsa::{invntt_tomont, ntt, pointwise_montgomery, N};
 use crate::reduce::*;
 use crate::shake::Shake;
 
+mod device;
+pub use device::{sign_pre_into, verify_pre_into, SignWorkspace, VerifyWorkspace};
+
 pub const K: usize = 4;
 pub const L: usize = 4;
 pub const ETA: i32 = 2;
@@ -66,33 +69,27 @@ fn rej_uniform(a: &mut [i32], buf: &[u8]) -> usize {
 
 /// `RejPoly` (uniform in [0,q)): SHAKE128(seed || nonce_le16).
 pub fn poly_uniform(seed: &[u8], nonce: u16) -> Poly {
+    let mut a = zero_poly();
+    poly_uniform_into(seed, nonce, &mut a);
+    a
+}
+
+/// Stack-safe form of [`poly_uniform`].
+pub fn poly_uniform_into(seed: &[u8], nonce: u16, a: &mut Poly) {
     let mut h = Shake::new128();
     h.absorb(seed);
     h.absorb(&nonce.to_le_bytes());
     h.finalize();
-    let mut a = [0i32; N];
-    let mut buf = [0u8; 168 * 5];
+    *a = zero_poly();
+    let mut buf = [0u8; 168];
     let mut ctr = 0usize;
     while ctr < N {
         h.squeeze_blocks(&mut buf, 1);
-        let mut start = 0;
-        let mut blen = 168;
-        if ctr > 0 && (buf.len() >= 168) {
-            // fold the leftover bytes (reference reuses the tail of the
-            // previous block; here a fresh block is always whole, which the
-            // reference's algorithm tolerates because sampling is from the
-            // same byte stream at the same offsets).
-        }
-        let _ = start;
-        ctr += rej_uniform(&mut a[ctr..], &buf[..blen]);
-        // The reference keeps stream position across blocks; squeezing one
-        // whole block at a time is the same stream, so this loop matches.
-        start = 0;
-        blen = 168;
-        let _ = start;
-        let _ = blen;
+        // A whole rate block is consumed whenever more coefficients are
+        // needed, so this is the same byte stream as the reference's
+        // multi-block rejection sampler.
+        ctr += rej_uniform(&mut a[ctr..], &buf);
     }
-    a
 }
 
 fn rej_eta(a: &mut [i32], buf: &[u8]) -> usize {
@@ -120,33 +117,44 @@ fn rej_eta(a: &mut [i32], buf: &[u8]) -> usize {
 
 /// `RejEta` (centred in [-ETA, ETA]): SHAKE256(seed || nonce_le16).
 pub fn poly_uniform_eta(seed: &[u8], nonce: u16) -> Poly {
+    let mut a = zero_poly();
+    poly_uniform_eta_into(seed, nonce, &mut a);
+    a
+}
+
+/// Stack-safe form of [`poly_uniform_eta`].
+pub fn poly_uniform_eta_into(seed: &[u8], nonce: u16, a: &mut Poly) {
     let mut h = Shake::new256();
     h.absorb(seed);
     h.absorb(&nonce.to_le_bytes());
     h.finalize();
-    let mut a = [0i32; N];
+    *a = zero_poly();
     let mut buf = [0u8; 136];
     let mut ctr = 0;
     while ctr < N {
         h.squeeze_blocks(&mut buf, 1);
         ctr += rej_eta(&mut a[ctr..], &buf);
     }
-    a
 }
 
 /// `ExpandMask` for GAMMA1 = 2^17: SHAKE256(seed || nonce_le16), 576 bytes.
 pub fn poly_uniform_gamma1(seed: &[u8], nonce: u16) -> Poly {
+    let mut a = zero_poly();
+    poly_uniform_gamma1_into(seed, nonce, &mut a);
+    a
+}
+
+/// Stack-safe form of [`poly_uniform_gamma1`].
+pub fn poly_uniform_gamma1_into(seed: &[u8], nonce: u16, a: &mut Poly) {
     let mut h = Shake::new256();
     h.absorb(seed);
     h.absorb(&nonce.to_le_bytes());
     h.finalize();
     let mut buf = [0u8; POLYZ_PACKEDBYTES];
     h.squeeze(&mut buf);
-    let mut a = [0i32; N];
     for i in 0..N / 4 {
-        let t0 = (buf[9 * i] as u32)
-            | ((buf[9 * i + 1] as u32) << 8)
-            | ((buf[9 * i + 2] as u32) << 16);
+        let t0 =
+            (buf[9 * i] as u32) | ((buf[9 * i + 1] as u32) << 8) | ((buf[9 * i + 2] as u32) << 16);
         let t1 = ((buf[9 * i + 2] as u32) >> 2)
             | ((buf[9 * i + 3] as u32) << 6)
             | ((buf[9 * i + 4] as u32) << 14);
@@ -161,11 +169,17 @@ pub fn poly_uniform_gamma1(seed: &[u8], nonce: u16) -> Poly {
         a[4 * i + 2] = GAMMA1 - (t2 & 0x3FFFF) as i32;
         a[4 * i + 3] = GAMMA1 - (t3 & 0x3FFFF) as i32;
     }
-    a
 }
 
 /// `SampleInBall` from the challenge hash c~.
 pub fn sample_in_ball(seed: &[u8]) -> Poly {
+    let mut c = zero_poly();
+    sample_in_ball_into(seed, &mut c);
+    c
+}
+
+/// Stack-safe form of [`sample_in_ball`].
+pub fn sample_in_ball_into(seed: &[u8], c: &mut Poly) {
     let mut h = Shake::new256();
     h.absorb(seed);
     h.finalize();
@@ -176,7 +190,7 @@ pub fn sample_in_ball(seed: &[u8]) -> Poly {
         signs |= (buf[i] as u64) << (8 * i);
     }
     let mut pos = 8usize;
-    let mut c = [0i32; N];
+    *c = zero_poly();
     for i in (N - TAU)..N {
         let mut b;
         loop {
@@ -194,7 +208,6 @@ pub fn sample_in_ball(seed: &[u8]) -> Poly {
         c[b] = 1 - 2 * ((signs & 1) as i32);
         signs >>= 1;
     }
-    c
 }
 
 // ---- vectors --------------------------------------------------------------
@@ -214,6 +227,7 @@ fn polyvec_k_invntt(v: &mut PolyVecK) {
         invntt_tomont(p);
     }
 }
+#[cfg(test)]
 fn polyvec_l_invntt(v: &mut PolyVecL) {
     for p in v.iter_mut() {
         invntt_tomont(p);
@@ -233,6 +247,7 @@ fn polyvec_k_caddq(v: &mut PolyVecK) {
         }
     }
 }
+#[cfg(test)]
 fn polyvec_l_reduce(v: &mut PolyVecL) {
     for p in v.iter_mut() {
         for c in p.iter_mut() {
@@ -247,6 +262,7 @@ fn polyvec_k_add_inplace(u: &mut PolyVecK, v: &PolyVecK) {
         }
     }
 }
+#[cfg(test)]
 fn polyvec_k_sub_inplace(u: &mut PolyVecK, v: &PolyVecK) {
     for i in 0..K {
         for j in 0..N {
@@ -254,6 +270,7 @@ fn polyvec_k_sub_inplace(u: &mut PolyVecK, v: &PolyVecK) {
         }
     }
 }
+#[cfg(test)]
 fn polyvec_l_add_inplace(u: &mut PolyVecL, v: &PolyVecL) {
     for i in 0..L {
         for j in 0..N {
@@ -310,11 +327,13 @@ fn matrix_pointwise_montgomery(w: &mut PolyVecK, mat: &[[Poly; L]; K], v: &PolyV
     }
 }
 
+#[cfg(test)]
 fn polyvec_l_pointwise_poly_montgomery(r: &mut PolyVecL, a: &Poly, v: &PolyVecL) {
     for i in 0..L {
         r[i] = pointwise_montgomery(a, &v[i]);
     }
 }
+#[cfg(test)]
 fn polyvec_k_pointwise_poly_montgomery(r: &mut PolyVecK, a: &Poly, v: &PolyVecK) {
     for i in 0..K {
         r[i] = pointwise_montgomery(a, &v[i]);
@@ -338,7 +357,13 @@ pub fn polyeta_pack(a: &Poly) -> [u8; POLYETA_PACKEDBYTES] {
 }
 
 pub fn polyeta_unpack(a: &[u8]) -> Poly {
-    let mut r = [0i32; N];
+    let mut r = zero_poly();
+    polyeta_unpack_into(a, &mut r);
+    r
+}
+
+/// Stack-safe form of [`polyeta_unpack`].
+pub fn polyeta_unpack_into(a: &[u8], r: &mut Poly) {
     for i in 0..N / 8 {
         let mut t = [0i32; 8];
         t[0] = (a[3 * i] & 7) as i32;
@@ -353,7 +378,6 @@ pub fn polyeta_unpack(a: &[u8]) -> Poly {
             r[8 * i + j] = ETA - t[j];
         }
     }
-    r
 }
 
 pub fn polyt1_pack(a: &Poly) -> [u8; POLYT1_PACKEDBYTES] {
@@ -370,17 +394,19 @@ pub fn polyt1_pack(a: &Poly) -> [u8; POLYT1_PACKEDBYTES] {
 }
 
 pub fn polyt1_unpack(a: &[u8]) -> Poly {
-    let mut r = [0i32; N];
+    let mut r = zero_poly();
+    polyt1_unpack_into(a, &mut r);
+    r
+}
+
+/// Stack-safe form of [`polyt1_unpack`].
+pub fn polyt1_unpack_into(a: &[u8], r: &mut Poly) {
     for i in 0..N / 4 {
         r[4 * i] = (((a[5 * i] as u32) | ((a[5 * i + 1] as u32) << 8)) & 0x3FF) as i32;
-        r[4 * i + 1] =
-            (((a[5 * i + 1] >> 2) as u32 | ((a[5 * i + 2] as u32) << 6)) & 0x3FF) as i32;
-        r[4 * i + 2] =
-            (((a[5 * i + 2] >> 4) as u32 | ((a[5 * i + 3] as u32) << 4)) & 0x3FF) as i32;
-        r[4 * i + 3] =
-            (((a[5 * i + 3] >> 6) as u32 | ((a[5 * i + 4] as u32) << 2)) & 0x3FF) as i32;
+        r[4 * i + 1] = (((a[5 * i + 1] >> 2) as u32 | ((a[5 * i + 2] as u32) << 6)) & 0x3FF) as i32;
+        r[4 * i + 2] = (((a[5 * i + 2] >> 4) as u32 | ((a[5 * i + 3] as u32) << 4)) & 0x3FF) as i32;
+        r[4 * i + 3] = (((a[5 * i + 3] >> 6) as u32 | ((a[5 * i + 4] as u32) << 2)) & 0x3FF) as i32;
     }
-    r
 }
 
 pub fn polyt0_pack(a: &Poly) -> [u8; POLYT0_PACKEDBYTES] {
@@ -415,7 +441,13 @@ pub fn polyt0_pack(a: &Poly) -> [u8; POLYT0_PACKEDBYTES] {
 }
 
 pub fn polyt0_unpack(a: &[u8]) -> Poly {
-    let mut r = [0i32; N];
+    let mut r = zero_poly();
+    polyt0_unpack_into(a, &mut r);
+    r
+}
+
+/// Stack-safe form of [`polyt0_unpack`].
+pub fn polyt0_unpack_into(a: &[u8], r: &mut Poly) {
     for i in 0..N / 8 {
         let mut t = [0i32; 8];
         let g = |j: usize| a[13 * i + j] as u32;
@@ -431,7 +463,6 @@ pub fn polyt0_unpack(a: &[u8]) -> Poly {
             r[8 * i + j] = (1 << (D - 1)) - t[j];
         }
     }
-    r
 }
 
 pub fn polyz_pack(a: &Poly) -> [u8; POLYZ_PACKEDBYTES] {
@@ -460,7 +491,13 @@ pub fn polyz_pack(a: &Poly) -> [u8; POLYZ_PACKEDBYTES] {
 }
 
 pub fn polyz_unpack(a: &[u8]) -> Poly {
-    let mut r = [0i32; N];
+    let mut r = zero_poly();
+    polyz_unpack_into(a, &mut r);
+    r
+}
+
+/// Stack-safe form of [`polyz_unpack`].
+pub fn polyz_unpack_into(a: &[u8], r: &mut Poly) {
     for i in 0..N / 4 {
         let g = |j: usize| a[9 * i + j] as u32;
         let t0 = (g(0) | (g(1) << 8) | (g(2) << 16)) & 0x3FFFF;
@@ -472,7 +509,6 @@ pub fn polyz_unpack(a: &[u8]) -> Poly {
         r[4 * i + 2] = GAMMA1 - t2 as i32;
         r[4 * i + 3] = GAMMA1 - t3 as i32;
     }
-    r
 }
 
 pub fn polyw1_pack(a: &Poly) -> [u8; POLYW1_PACKEDBYTES] {
@@ -580,7 +616,14 @@ pub fn unpack_sk(sk: &[u8]) -> Sk {
         t0[i] = polyt0_unpack(&sk[at..at + POLYT0_PACKEDBYTES]);
         at += POLYT0_PACKEDBYTES;
     }
-    Sk { rho, tr, key, t0, s1, s2 }
+    Sk {
+        rho,
+        tr,
+        key,
+        t0,
+        s1,
+        s2,
+    }
 }
 
 pub fn pack_sig(c: &[u8], z: &PolyVecL, h: &PolyVecK) -> [u8; SIGBYTES] {
@@ -698,7 +741,19 @@ pub fn keygen(seed: &[u8; SEEDBYTES]) -> ([u8; PKBYTES], [u8; SKBYTES]) {
 /// HashML-DSA-44 deterministic sign over a pre-hashed message `ph` with the
 /// pre-hash OID.  `pre` is the FIPS 204 message wrapper
 /// `0x01 || len(ctx) || ctx || OID || ph`.
+///
+/// This convenience API boxes the bounded workspace for host callers.  Device
+/// code should call [`sign_pre_into`] with its own zeroed workspace.
 pub fn sign_pre(sk: &[u8], pre: &[u8]) -> [u8; SIGBYTES] {
+    let mut w = alloc::boxed::Box::new(SignWorkspace::new());
+    let mut sig = [0u8; SIGBYTES];
+    assert!(sign_pre_into(sk, pre, &mut sig, &mut w));
+    sig
+}
+
+/// Simple array-expression reference, retained as a differential test oracle.
+#[cfg(test)]
+fn sign_pre_reference(sk: &[u8], pre: &[u8]) -> [u8; SIGBYTES] {
     let s = unpack_sk(sk);
     let mut ihash = Shake::new256();
     ihash.absorb(&s.tr);
@@ -804,7 +859,17 @@ pub fn sign_pre(sk: &[u8], pre: &[u8]) -> [u8; SIGBYTES] {
 }
 
 /// HashML-DSA-44 verify over the pre-hash message wrapper `pre`.
+///
+/// This convenience API boxes the bounded workspace for host callers.  Device
+/// code should call [`verify_pre_into`] with its own zeroed workspace.
 pub fn verify_pre(pk: &[u8], pre: &[u8], sig: &[u8]) -> bool {
+    let mut w = alloc::boxed::Box::new(VerifyWorkspace::new());
+    verify_pre_into(pk, pre, sig, &mut w)
+}
+
+/// Simple array-expression reference, retained as a differential test oracle.
+#[cfg(test)]
+fn verify_pre_reference(pk: &[u8], pre: &[u8], sig: &[u8]) -> bool {
     if pk.len() != PKBYTES || sig.len() != SIGBYTES {
         return false;
     }
@@ -891,7 +956,44 @@ mod tests {
         let pre = [0x01u8, 0x00, 0x11, 0x22];
         let sig = sign_pre(&sk, &pre);
         assert_eq!(&sig[..], SIG, "sig");
+        assert_eq!(sig, sign_pre_reference(&sk, &pre), "streaming sign");
         assert!(verify_pre(PK, &pre, SIG));
+        assert_eq!(
+            verify_pre(PK, &pre, SIG),
+            verify_pre_reference(PK, &pre, SIG),
+            "streaming verify"
+        );
         assert!(!verify_pre(PK, &[0x01, 0x00, 0x11, 0x23], SIG));
+        assert!(!verify_pre_reference(PK, &[0x01, 0x00, 0x11, 0x23], SIG));
+
+        let mut bad_hints = [0u8; SIGBYTES];
+        bad_hints.copy_from_slice(SIG);
+        bad_hints[SIGBYTES - 1] = (OMEGA + 1) as u8;
+        assert!(!verify_pre(PK, &pre, &bad_hints));
+        assert!(!verify_pre_reference(PK, &pre, &bad_hints));
+    }
+
+    #[test]
+    fn bounded_workspaces_fit_device_heap() {
+        let sign = core::mem::size_of::<SignWorkspace>();
+        let verify = core::mem::size_of::<VerifyWorkspace>();
+        println!("SignWorkspace = {sign} B; VerifyWorkspace = {verify} B");
+        // The firmware heap is 64 KiB.  Leave headroom for allocator metadata
+        // and transient host-machine allocations around a native call.
+        assert!(sign <= 40 * 1024, "sign workspace: {sign}");
+        assert!(verify <= 24 * 1024, "verify workspace: {verify}");
+
+        let mut sign_w = alloc::boxed::Box::new(SignWorkspace::new());
+        let mut verify_w = alloc::boxed::Box::new(VerifyWorkspace::new());
+        let mut short_sig = [0u8; SIGBYTES - 1];
+        assert!(!sign_pre_into(SK, &[1, 0], &mut short_sig, &mut sign_w));
+        assert!(!verify_pre_into(PK, &[1, 0], SIG, &mut verify_w));
+        let short_pk = [0u8; PKBYTES - 1];
+        assert!(!verify_pre_into(&short_pk, &[1, 0], SIG, &mut verify_w));
+        assert!(!verify_pre_into(PK, &[1, 0], &short_sig, &mut verify_w));
+
+        // Rejection paths must not poison a reused workspace.
+        let pre = [0x01, 0x00, 0x11, 0x22];
+        assert!(verify_pre_into(PK, &pre, SIG, &mut verify_w));
     }
 }

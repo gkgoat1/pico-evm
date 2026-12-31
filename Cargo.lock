@@ -1172,6 +1172,7 @@ dependencies = [
  "embedded-alloc",
  "evm-pipe",
  "evm-rt",
+ "lwe-core",
 ]
 
 [[package]]
