@@ -123,18 +123,20 @@ host running QEMU. The default suite also passes and contains no LWE test steps.
 
 ## Current M4 status
 
-The separate `feat/lwe-m4` branch now implements the generic CoreArena and
-thumb1 PIC entries that this prototype lacked. See
+The separate `feat/lwe-m4` branch now implements the generic CoreArena,
+thumb1 PIC entries, native transport, and checked Solidity signer/verifier.
+The deterministic signer produces the exact reference signature and the
+verifier accepts it and rejects tampering. See
 `docs/plans/lwe-m4-implementation.md` for the passing relocation, paging,
 differential, and native-transport tests. The prototype remains available for
 cross-checks and disassembly.
 
 Remaining work:
 
-- Build the EVM-resident signer/verifier (M1) and differentially connect it to
-  the core operations.
 - Add sealed backing storage and data-page eviction if the resident data arena
-  must grow beyond its current 32 KiB.
+  must grow beyond its current 52 KiB (55,188 B including code, pool, and
+  metadata).
 - Measure cycle count and actual stack high-water mark on hardware as well as
   QEMU. Streaming trades matrix expansion work for a 16 KiB memory saving,
   especially across rejection attempts.
+- Complete the Lean correctness and cryptographic-security tracks.

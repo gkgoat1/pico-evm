@@ -71,7 +71,7 @@ Prototype: `lwe-device-prototype-44a55fd`
 - **Approach:** connect the M1 signer/verifier to manifest entries. Use a small EVM driver first, then the full program when M1 lands.
 - **Touches:** EVM contracts and pin libraries.
 - **Test seam:** EVM bytecode transactions on QEMU.
-- **Acceptance:** [x] an EVM driver calls NTT and reads the result　[ ] the M1 program matches the prototype　[x] unsupported entries revert.
+- **Acceptance:** [x] an EVM driver calls NTT and reads the result　[x] the M1 program matches the prototype　[x] unsupported entries revert.
 - **Hard part:** M1 is not implemented, so full M4 cannot be claimed before that dependency lands.
 
 ## 3. Phases
@@ -170,3 +170,4 @@ Prototype: `lwe-device-prototype-44a55fd`
 - 2026-12-31: Phase 4 passed. Native id 3 completed public NTT/POINTWISE calls, PARAMS, chunked LOAD/READ, and negative tests. Secret inputs and derived outputs reject READ. M4-only, prototype-only, combined, and default QEMU builds pass; CoreArena is 34,516 B with secret metadata.
 - 2026-12-31: Phase 5 driver passed. A 220-byte EVM program performed LOAD, NTT, and READ through the interpreter and returned the exact 1,024-byte result. Full Phase 5 remains open because the M1 Solidity signer/verifier is not implemented.
 - 2026-12-31: Solidity verifier passed. The 5,949-byte contract verified the frozen ML-DSA-44 signature and rejected a modified message, with every intermediate stage matching Rust. Fourteen PIC entries now cover LinComb, Reduce, and Pack modes. A separate 1,088-byte RETURN test confirms the corrected 2,048-byte top-level cap; nested returns remain capped at 1,024 bytes. Signer integration and hardware cost measurement remain open.
+- 2026-12-31: Deterministic signer passed. The contract produced the exact 2,420-byte reference signature on the fourth attempt with 60 hints, and the verifier accepted it and rejected tampering. Current artifacts are 6,097 B signer, 5,935 B attempt helper, and 6,493 B verifier. The PIC image is 8,220 B and CoreArena is 55,188 B. M4-only, default, and combined prototype+M4 QEMU suites pass. Hardware cycle measurement and the Lean/security tracks remain open.

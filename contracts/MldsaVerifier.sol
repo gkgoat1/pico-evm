@@ -121,13 +121,15 @@ library Shake {
         }
     }
 
-    function absorb(
+    function absorbN(
         Workspace memory w,
         uint256 rate,
         uint256 pos,
-        bytes memory data
+        bytes memory data,
+        uint256 len
     ) internal pure returns (uint256) {
-        for (uint256 i = 0; i < data.length; ++i) {
+        require(len <= data.length, "absorb length");
+        for (uint256 i = 0; i < len; ++i) {
             w.state[pos / 8] ^= uint64(uint8(data[i])) << (8 * (pos % 8));
             ++pos;
             if (pos == rate) {
@@ -136,6 +138,15 @@ library Shake {
             }
         }
         return pos;
+    }
+
+    function absorb(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory data
+    ) internal pure returns (uint256) {
+        return absorbN(w, rate, pos, data, data.length);
     }
 
     function absorbCalldata(
@@ -162,14 +173,16 @@ library Shake {
         keccakF(w);
     }
 
-    function squeezeInto(
+    function squeezeIntoN(
         Workspace memory w,
         uint256 rate,
         uint256 pos,
-        bytes memory out
+        bytes memory out,
+        uint256 len
     ) internal pure returns (uint256 newPos) {
+        require(len <= out.length, "squeeze length");
         newPos = pos;
-        for (uint256 i = 0; i < out.length; ++i) {
+        for (uint256 i = 0; i < len; ++i) {
             if (newPos == rate) {
                 keccakF(w);
                 newPos = 0;
@@ -177,6 +190,15 @@ library Shake {
             out[i] = bytes1(uint8(w.state[newPos / 8] >> (8 * (newPos % 8))));
             ++newPos;
         }
+    }
+
+    function squeezeInto(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory out
+    ) internal pure returns (uint256 newPos) {
+        return squeezeIntoN(w, rate, pos, out, out.length);
     }
 
     function squeeze(
@@ -209,29 +231,60 @@ library Shake {
 }
 
 /// @custom:solar-optimize size
-contract MldsaVerifier {
-    address private constant LWE = address(0xb000000000000000000000000000000000000006);
-    uint256 private constant NO_HANDLE = 0xffffffff;
-    uint256 private constant OP_LOAD = 0xfffe;
-    uint256 private constant OP_READ = 0xffff;
-    uint256 private constant HEADER = 160;
+contract MldsaCommon {
+    bytes internal constant EMPTY = "";
+    address internal constant LWE = address(0xb000000000000000000000000000000000000006);
+    uint256 internal constant NO_HANDLE = 0xffffffff;
+    uint256 internal constant OP_LOAD = 0xfffe;
+    uint256 internal constant OP_READ = 0xffff;
+    uint256 internal constant HEADER = 160;
 
-    function writeWord(bytes memory out, uint256 at, uint256 value) private pure {
+    function writeWord(bytes memory out, uint256 at, uint256 value) internal pure {
         for (uint256 i = 0; i < 32; ++i) out[at + i] = 0;
         for (uint256 i = 0; i < 4; ++i) {
             out[at + 28 + i] = bytes1(uint8(value >> (8 * (3 - i))));
         }
     }
 
-    function nativeCall(bytes memory request) private returns (bytes memory) {
+    function nativeCall(bytes memory request) internal returns (bytes memory) {
         (bool ok, bytes memory out) = LWE.call(request);
         require(ok, "lwe call");
         return out;
     }
 
-    function nativeCallStatus(bytes memory request) private returns (bool) {
+    function nativeCallStatus(bytes memory request) internal returns (bool) {
         (bool ok, ) = LWE.call(request);
         return ok;
+    }
+
+    function readWord(bytes memory input, uint256 at) internal pure returns (uint256 value) {
+        for (uint256 i = 0; i < 32; ++i) {
+            value = (value << 8) | uint256(uint8(input[at + i]));
+        }
+    }
+
+    function loadBytesN(
+        bytes memory request,
+        uint256 handle,
+        uint256 offset,
+        bytes memory data,
+        uint256 len,
+        bool secret
+    ) internal {
+        require(len <= data.length && request.length == HEADER + len, "load size");
+        requestHeaderInto(request, OP_LOAD, handle, offset, len, secret ? 1 : 0, len);
+        for (uint256 i = 0; i < len; ++i) request[HEADER + i] = data[i];
+        require(nativeCallStatus(request), "lwe load");
+    }
+
+    function loadBytes(
+        bytes memory request,
+        uint256 handle,
+        uint256 offset,
+        bytes memory data,
+        bool secret
+    ) internal {
+        loadBytesN(request, handle, offset, data, data.length, secret);
     }
 
     function requestInto(
@@ -242,7 +295,7 @@ contract MldsaVerifier {
         uint256 c,
         uint256 flags,
         bytes memory payload
-    ) private pure {
+    ) internal pure {
         require(out.length == HEADER + payload.length, "request size");
         writeWord(out, 0, op);
         writeWord(out, 32, a);
@@ -253,10 +306,10 @@ contract MldsaVerifier {
     }
 
     function readChunkInto(bytes memory request, uint256 handle, uint256 offset, uint256 len)
-        private
+        internal
         returns (bytes memory)
     {
-        requestInto(request, OP_READ, handle, offset, len, 0, new bytes(0));
+        requestInto(request, OP_READ, handle, offset, len, 0, EMPTY);
         return nativeCall(request);
     }
 
@@ -267,21 +320,58 @@ contract MldsaVerifier {
         uint256 b,
         uint256 outHandle,
         uint256 flags
-    ) private {
-        requestInto(request, op, a, b, outHandle, flags, new bytes(0));
+    ) internal {
+        requestInto(request, op, a, b, outHandle, flags, EMPTY);
         require(nativeCallStatus(request), "lwe core");
     }
 
-    uint256 private constant Q = 8380417;
-    uint256 private constant A_HANDLE = 0;
-    uint256 private constant Z_HANDLE = 16384;
-    uint256 private constant T1_HANDLE = 20480;
-    uint256 private constant W1_HANDLE = 24576;
-    uint256 private constant CP_HANDLE = 28672;
-    uint256 private constant TEMP_HANDLE = 29696;
-    uint256 private constant PACK_HANDLE = 30720;
+    function coreCallResultInto(
+        bytes memory request,
+        uint256 op,
+        uint256 a,
+        uint256 b,
+        uint256 outHandle,
+        uint256 flags
+    ) internal returns (bytes memory) {
+        requestInto(request, op, a, b, outHandle, flags, EMPTY);
+        return nativeCall(request);
+    }
 
-    function writeLE32(bytes memory out, uint256 index, uint32 value) private pure {
+    function normPoly(bytes memory request, uint256 handle, uint256 mode)
+        internal
+        returns (bool)
+    {
+        bytes memory result = coreCallResultInto(request, 0, handle, NO_HANDLE, handle, mode);
+        return result.length == 32 && readWord(result, 0) == 1;
+    }
+
+    function makeHintCount(
+        bytes memory request,
+        uint256 w0,
+        uint256 high,
+        uint256 outHandle
+    ) internal returns (uint256) {
+        bytes memory result = coreCallResultInto(request, 19, w0, high, outHandle, 1);
+        require(result.length == 32, "hint count");
+        return readWord(result, 0);
+    }
+
+    uint256 internal constant Q = 8380417;
+    uint256 internal constant OP_PUBLISH = 0xfffc;
+    uint256 internal constant S_A = 0;
+    uint256 internal constant S_Y = 16384;
+    uint256 internal constant S_Z = 20480;
+    uint256 internal constant S_S1 = 24576;
+    uint256 internal constant S_S2 = 28672;
+    uint256 internal constant S_T0 = 32768;
+    uint256 internal constant S_W1 = 36864;
+    uint256 internal constant S_W0 = 40960;
+    uint256 internal constant S_H = 45056;
+    uint256 internal constant S_CP = 49152;
+    uint256 internal constant S_SIG = 50176;
+    uint256 internal constant S_SIG_BYTES = 2420;
+
+    function writeLE32(bytes memory out, uint256 index, uint32 value) internal pure {
         uint256 at = index * 4;
         out[at] = bytes1(uint8(value));
         out[at + 1] = bytes1(uint8(value >> 8));
@@ -289,7 +379,7 @@ contract MldsaVerifier {
         out[at + 3] = bytes1(uint8(value >> 24));
     }
 
-    function readLE32(bytes memory input, uint256 index) private pure returns (uint32) {
+    function readLE32(bytes memory input, uint256 index) internal pure returns (uint32) {
         uint256 at = index * 4;
         return uint32(uint8(input[at]))
             | (uint32(uint8(input[at + 1])) << 8)
@@ -297,7 +387,7 @@ contract MldsaVerifier {
             | (uint32(uint8(input[at + 3])) << 24);
     }
 
-    function zeroPoly(bytes memory out) private pure {
+    function zeroPoly(bytes memory out) internal pure {
         for (uint256 i = 0; i < 1024; ++i) out[i] = 0;
     }
 
@@ -309,7 +399,7 @@ contract MldsaVerifier {
         uint256 c,
         uint256 flags,
         uint256 payloadLen
-    ) private pure {
+    ) internal pure {
         require(out.length == HEADER + payloadLen, "request size");
         writeWord(out, 0, op);
         writeWord(out, 32, a);
@@ -318,21 +408,17 @@ contract MldsaVerifier {
         writeWord(out, 128, flags);
     }
 
-    function loadPoly(bytes memory request, uint256 handle, bytes memory poly, bool secret) private {
-        require(poly.length == 1024 && request.length == HEADER + 1024, "poly size");
-        requestHeaderInto(request, OP_LOAD, handle, 0, 1024, secret ? 1 : 0, 1024);
-        for (uint256 j = 0; j < 1024; ++j) request[HEADER + j] = poly[j];
-        require(nativeCallStatus(request), "lwe load");
-    }
-
-    function hash256Calldata(Shake.Workspace memory w, bytes calldata data, bytes memory out)
-        private
-        pure
-    {
-        Shake.reset(w);
-        uint256 pos = Shake.absorbCalldata(w, 136, 0, data);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeInto(w, 136, 0, out);
+    function loadPoly(bytes memory request, uint256 handle, bytes memory poly, bool secret) internal {
+        require(poly.length == 1024, "poly size");
+        if (request.length == HEADER + 256) {
+            for (uint256 offset = 0; offset < 1024; offset += 256) {
+                requestHeaderInto(request, OP_LOAD, handle, offset, 256, secret ? 1 : 0, 256);
+                for (uint256 j = 0; j < 256; ++j) request[HEADER + j] = poly[offset + j];
+                require(nativeCallStatus(request), "lwe load");
+            }
+        } else {
+            loadBytes(request, handle, 0, poly, secret);
+        }
     }
 
     function hashPre(
@@ -340,7 +426,7 @@ contract MldsaVerifier {
         bytes memory tr,
         bytes calldata pre,
         bytes memory out
-    ) private pure {
+    ) internal pure {
         Shake.reset(w);
         uint256 pos = Shake.absorb(w, 136, 0, tr);
         pos = Shake.absorbCalldata(w, 136, pos, pre);
@@ -353,7 +439,7 @@ contract MldsaVerifier {
         bytes memory mu,
         bytes memory packed,
         bytes memory out
-    ) private pure {
+    ) internal pure {
         Shake.reset(w);
         uint256 pos = Shake.absorb(w, 136, 0, mu);
         pos = Shake.absorb(w, 136, pos, packed);
@@ -368,13 +454,13 @@ contract MldsaVerifier {
         bytes memory poly,
         bytes memory block,
         bytes memory seed
-    ) private pure {
-        require(rho.length == 32 && block.length == 168 && seed.length == 34, "expand size");
+    ) internal pure {
+        require(rho.length == 32 && block.length == 168 && seed.length >= 34, "expand size");
         for (uint256 i = 0; i < 32; ++i) seed[i] = rho[i];
         seed[32] = bytes1(uint8(nonce));
         seed[33] = bytes1(uint8(nonce >> 8));
         Shake.reset(w);
-        uint256 pos = Shake.absorb(w, 168, 0, seed);
+        uint256 pos = Shake.absorbN(w, 168, 0, seed, 34);
         Shake.pad(w, 168, pos);
         uint256 ctr = 0;
         uint256 spongePos = 0;
@@ -393,7 +479,170 @@ contract MldsaVerifier {
         }
     }
 
-    function unpackZCoeff(bytes memory out, uint256 index, uint32 t) private pure returns (bool) {
+    function sampleInBall(
+        Shake.Workspace memory w,
+        bytes memory c,
+        bytes memory out,
+        bytes memory block
+    ) internal pure {
+        require(c.length >= 32 && block.length >= 136, "ball size");
+        zeroPoly(out);
+        Shake.reset(w);
+        uint256 pos = Shake.absorbN(w, 136, 0, c, 32);
+        Shake.pad(w, 136, pos);
+        pos = Shake.squeezeIntoN(w, 136, 0, block, 136);
+        uint64 signs = 0;
+        for (uint256 i = 0; i < 8; ++i) {
+            signs |= uint64(uint8(block[i])) << (8 * i);
+        }
+        uint256 bufPos = 8;
+        for (uint256 i = 217; i < 256; ++i) {
+            uint256 b;
+            while (true) {
+                if (bufPos >= 136) {
+                    pos = Shake.squeezeIntoN(w, 136, pos, block, 136);
+                    bufPos = 0;
+                }
+                b = uint8(block[bufPos]);
+                ++bufPos;
+                if (b <= i) break;
+            }
+            uint32 cb = readLE32(out, b);
+            writeLE32(out, i, cb);
+            writeLE32(out, b, (signs & 1) == 0 ? 1 : 0xffffffff);
+            signs >>= 1;
+        }
+    }
+
+    function writeEta(bytes memory out, uint256 index, uint32 t) internal pure {
+        writeLE32(out, index, uint32(int32(2) - int32(t)));
+    }
+
+    function unpackEta(bytes calldata sk, uint256 base, bytes memory out) internal pure {
+        for (uint256 i = 0; i < 32; ++i) {
+            uint256 at = base + 3 * i;
+            uint32 b0 = uint8(sk[at]);
+            uint32 b1 = uint8(sk[at + 1]);
+            uint32 b2 = uint8(sk[at + 2]);
+            writeEta(out, 8 * i, b0 & 7);
+            writeEta(out, 8 * i + 1, (b0 >> 3) & 7);
+            writeEta(out, 8 * i + 2, ((b0 >> 6) | (b1 << 2)) & 7);
+            writeEta(out, 8 * i + 3, (b1 >> 1) & 7);
+            writeEta(out, 8 * i + 4, (b1 >> 4) & 7);
+            writeEta(out, 8 * i + 5, ((b1 >> 7) | (b2 << 1)) & 7);
+            writeEta(out, 8 * i + 6, (b2 >> 2) & 7);
+            writeEta(out, 8 * i + 7, (b2 >> 5) & 7);
+        }
+    }
+
+    function writeT0(bytes memory out, uint256 index, uint32 t) internal pure {
+        writeLE32(out, index, uint32(int32(4096) - int32(t)));
+    }
+
+    function unpackT0(bytes calldata sk, uint256 base, bytes memory out) internal pure {
+        for (uint256 i = 0; i < 32; ++i) {
+            uint256 at = base + 13 * i;
+            uint32 b0 = uint8(sk[at]);
+            uint32 b1 = uint8(sk[at + 1]);
+            uint32 b2 = uint8(sk[at + 2]);
+            uint32 b3 = uint8(sk[at + 3]);
+            uint32 b4 = uint8(sk[at + 4]);
+            uint32 b5 = uint8(sk[at + 5]);
+            uint32 b6 = uint8(sk[at + 6]);
+            uint32 b7 = uint8(sk[at + 7]);
+            uint32 b8 = uint8(sk[at + 8]);
+            uint32 b9 = uint8(sk[at + 9]);
+            uint32 b10 = uint8(sk[at + 10]);
+            uint32 b11 = uint8(sk[at + 11]);
+            uint32 b12 = uint8(sk[at + 12]);
+            writeT0(out, 8 * i, (b0 | (b1 << 8)) & 0x1fff);
+            writeT0(out, 8 * i + 1, ((b1 >> 5) | (b2 << 3) | (b3 << 11)) & 0x1fff);
+            writeT0(out, 8 * i + 2, ((b3 >> 2) | (b4 << 6)) & 0x1fff);
+            writeT0(out, 8 * i + 3, ((b4 >> 7) | (b5 << 1) | (b6 << 9)) & 0x1fff);
+            writeT0(out, 8 * i + 4, ((b6 >> 4) | (b7 << 4) | (b8 << 12)) & 0x1fff);
+            writeT0(out, 8 * i + 5, ((b8 >> 1) | (b9 << 7)) & 0x1fff);
+            writeT0(out, 8 * i + 6, ((b9 >> 6) | (b10 << 2) | (b11 << 10)) & 0x1fff);
+            writeT0(out, 8 * i + 7, ((b11 >> 3) | (b12 << 5)) & 0x1fff);
+        }
+    }
+
+    function expandGamma1(
+        Shake.Workspace memory w,
+        bytes memory rhoprime,
+        uint256 nonce,
+        bytes memory out,
+        bytes memory seed
+    ) internal pure {
+        require(rhoprime.length == 64 && out.length == 1024 && seed.length >= 66, "gamma size");
+        for (uint256 i = 0; i < 64; ++i) seed[i] = rhoprime[i];
+        seed[64] = bytes1(uint8(nonce));
+        seed[65] = bytes1(uint8(nonce >> 8));
+        Shake.reset(w);
+        uint256 pos = Shake.absorbN(w, 136, 0, seed, 66);
+        Shake.pad(w, 136, pos);
+        Shake.squeezeIntoN(w, 136, 0, out, 576);
+        for (uint256 i = 64; i > 0; --i) {
+            uint256 group = i - 1;
+            uint256 at = 9 * group;
+            uint32 b0 = uint8(out[at]);
+            uint32 b1 = uint8(out[at + 1]);
+            uint32 b2 = uint8(out[at + 2]);
+            uint32 b3 = uint8(out[at + 3]);
+            uint32 b4 = uint8(out[at + 4]);
+            uint32 b5 = uint8(out[at + 5]);
+            uint32 b6 = uint8(out[at + 6]);
+            uint32 b7 = uint8(out[at + 7]);
+            uint32 b8 = uint8(out[at + 8]);
+            uint32 t0 = (b0 | (b1 << 8) | (b2 << 16)) & 0x3ffff;
+            uint32 t1 = ((b2 >> 2) | (b3 << 6) | (b4 << 14)) & 0x3ffff;
+            uint32 t2 = ((b4 >> 4) | (b5 << 4) | (b6 << 12)) & 0x3ffff;
+            uint32 t3 = ((b6 >> 6) | (b7 << 2) | (b8 << 10)) & 0x3ffff;
+            writeLE32(out, 4 * group, uint32(int32(131072) - int32(t0)));
+            writeLE32(out, 4 * group + 1, uint32(int32(131072) - int32(t1)));
+            writeLE32(out, 4 * group + 2, uint32(int32(131072) - int32(t2)));
+            writeLE32(out, 4 * group + 3, uint32(int32(131072) - int32(t3)));
+        }
+    }
+
+    function hashRhoPrime(
+        Shake.Workspace memory w,
+        bytes calldata key,
+        bytes memory rnd,
+        bytes memory mu,
+        bytes memory out
+    ) internal pure {
+        require(key.length == 32 && rnd.length == 32 && mu.length == 64 && out.length == 64, "rho size");
+        Shake.reset(w);
+        uint256 pos = Shake.absorbCalldata(w, 136, 0, key);
+        pos = Shake.absorb(w, 136, pos, rnd);
+        pos = Shake.absorb(w, 136, pos, mu);
+        Shake.pad(w, 136, pos);
+        Shake.squeezeInto(w, 136, 0, out);
+    }
+
+}
+
+/// @custom:solar-optimize size
+contract MldsaVerifier is MldsaCommon {
+    uint256 internal constant A_HANDLE = 0;
+    uint256 internal constant Z_HANDLE = 16384;
+    uint256 internal constant T1_HANDLE = 20480;
+    uint256 internal constant W1_HANDLE = 24576;
+    uint256 internal constant CP_HANDLE = 28672;
+    uint256 internal constant TEMP_HANDLE = 29696;
+    uint256 internal constant PACK_HANDLE = 30720;
+
+    function hash256Calldata(Shake.Workspace memory w, bytes calldata data, bytes memory out)
+        internal
+        pure
+    {
+        Shake.reset(w);
+        uint256 pos = Shake.absorbCalldata(w, 136, 0, data);
+        Shake.pad(w, 136, pos);
+        Shake.squeezeInto(w, 136, 0, out);
+    }
+
+    function unpackZCoeff(bytes memory out, uint256 index, uint32 t) internal pure returns (bool) {
         int32 v = int32(131072) - int32(t);
         int32 magnitude = v < 0 ? -v : v;
         if (magnitude >= 131072 - 78) return false;
@@ -401,7 +650,7 @@ contract MldsaVerifier {
         return true;
     }
 
-    function unpackZ(bytes calldata sig, uint256 row, bytes memory out) private pure returns (bool) {
+    function unpackZ(bytes calldata sig, uint256 row, bytes memory out) internal pure returns (bool) {
         uint256 base = 32 + row * 576;
         for (uint256 i = 0; i < 64; ++i) {
             uint256 at = base + 9 * i;
@@ -426,7 +675,7 @@ contract MldsaVerifier {
         return true;
     }
 
-    function unpackT1(bytes calldata pk, uint256 row, bytes memory out) private pure {
+    function unpackT1(bytes calldata pk, uint256 row, bytes memory out) internal pure {
         uint256 base = 32 + row * 320;
         for (uint256 i = 0; i < 64; ++i) {
             uint256 at = base + 5 * i;
@@ -447,7 +696,7 @@ contract MldsaVerifier {
     }
 
     function unpackHintRow(bytes calldata sig, uint256 row, bytes memory out)
-        private
+        internal
         pure
         returns (bool)
     {
@@ -466,41 +715,6 @@ contract MldsaVerifier {
             }
         }
         return true;
-    }
-
-    function sampleInBall(
-        Shake.Workspace memory w,
-        bytes calldata c,
-        bytes memory out,
-        bytes memory block
-    ) private pure {
-        require(c.length == 32 && block.length == 136, "ball size");
-        zeroPoly(out);
-        Shake.reset(w);
-        uint256 pos = Shake.absorbCalldata(w, 136, 0, c);
-        Shake.pad(w, 136, pos);
-        pos = Shake.squeezeInto(w, 136, 0, block);
-        uint64 signs = 0;
-        for (uint256 i = 0; i < 8; ++i) {
-            signs |= uint64(uint8(block[i])) << (8 * i);
-        }
-        uint256 bufPos = 8;
-        for (uint256 i = 217; i < 256; ++i) {
-            uint256 b;
-            while (true) {
-                if (bufPos >= 136) {
-                    pos = Shake.squeezeInto(w, 136, pos, block);
-                    bufPos = 0;
-                }
-                b = uint8(block[bufPos]);
-                ++bufPos;
-                if (b <= i) break;
-            }
-            uint32 cb = readLE32(out, b);
-            writeLE32(out, i, cb);
-            writeLE32(out, b, (signs & 1) == 0 ? 1 : 0xffffffff);
-            signs >>= 1;
-        }
     }
 
     /// HashML-DSA-44 verification over raw `selector || pk || sig || M'`.
@@ -569,4 +783,176 @@ contract MldsaVerifier {
         }
         return true;
     }
+
+}
+
+interface IChallenge {
+    function attempt(bytes memory rhoprime, bytes memory mu, uint256 nonce) external returns (bool);
+}
+
+/// @custom:solar-optimize size
+contract MldsaSigner is MldsaCommon {
+    IChallenge internal constant CHALLENGER = IChallenge(address(0xb000000000000000000000000000000000000003));
+
+    /// Deterministic HashML-DSA-44 signing over raw `selector || sk || M'`.
+    /// The signature is staged in CoreArena and published for chunked READ.
+    function sign() external returns (bool) {
+        bytes calldata data = msg.data;
+        if (data.length <= 2564) return false;
+        bytes calldata sk = data[4:2564];
+        bytes calldata pre = data[2564:];
+        bytes calldata rho = sk[0:32];
+        bytes calldata key = sk[32:64];
+
+        Shake.Workspace memory w;
+        bytes memory poly = new bytes(1024);
+        bytes memory block168 = new bytes(168);
+        bytes memory block136 = new bytes(136);
+        bytes memory seed66 = new bytes(66);
+        bytes memory rnd = new bytes(32);
+        bytes memory tr = new bytes(64);
+        bytes memory rhoprime = new bytes(64);
+        bytes memory header = new bytes(HEADER);
+        bytes memory loadRequest = new bytes(HEADER + 1024);
+        for (uint256 i = 0; i < 64; ++i) tr[i] = sk[64 + i];
+        hashPre(w, tr, pre, tr);
+        hashRhoPrime(w, key, rnd, tr, rhoprime);
+
+        for (uint256 row = 0; row < 4; ++row) {
+            unpackEta(sk, 128 + row * 96, poly);
+            uint256 handle = S_S1 + row * 1024;
+            loadPoly(loadRequest, handle, poly, true);
+            coreCallFlagsInto(header, 4, handle, NO_HANDLE, handle, 0);
+        }
+        for (uint256 row = 0; row < 4; ++row) {
+            unpackEta(sk, 512 + row * 96, poly);
+            uint256 handle = S_S2 + row * 1024;
+            loadPoly(loadRequest, handle, poly, true);
+            coreCallFlagsInto(header, 4, handle, NO_HANDLE, handle, 0);
+        }
+        for (uint256 row = 0; row < 4; ++row) {
+            unpackT0(sk, 896 + row * 416, poly);
+            uint256 handle = S_T0 + row * 1024;
+            loadPoly(loadRequest, handle, poly, true);
+            coreCallFlagsInto(header, 4, handle, NO_HANDLE, handle, 0);
+        }
+        for (uint256 row = 0; row < 4; ++row) {
+            for (uint256 col = 0; col < 4; ++col) {
+                uint256 index = row * 4 + col;
+                expandA(w, rho, (row << 8) + col, poly, block168, seed66);
+                loadPoly(loadRequest, S_A + index * 1024, poly, false);
+            }
+        }
+
+        uint256 nonce = 0;
+        uint256 hints = 0;
+        while (true) {
+            if (CHALLENGER.attempt(rhoprime, tr, nonce)) {
+                hints = 0;
+                for (uint256 row = 0; row < 4; ++row) {
+                    hints += makeHintCount(header, S_W0 + row * 1024, S_Z + row * 1024, S_H + row * 1024);
+                }
+                if (hints <= 80) {
+                    coreCallFlagsInto(header, 21, S_W1, S_H, S_SIG, 4);
+                    coreCallFlagsInto(header, OP_PUBLISH, S_SIG, 0, S_SIG_BYTES, 0);
+                    return true;
+                }
+            }
+            nonce += 4;
+        }
+
+    }
+}
+
+/// @custom:solar-optimize size
+contract MldsaChallenge is MldsaCommon {
+    function attempt(
+        bytes calldata rhoprime,
+        bytes calldata mu,
+        uint256 nonce
+    ) external returns (bool) {
+        Shake.Workspace memory w;
+        bytes memory poly = new bytes(1024);
+        bytes memory block136 = new bytes(136);
+        bytes memory ctilde = new bytes(32);
+        bytes memory header = new bytes(HEADER);
+        bytes memory loadRequest = new bytes(HEADER + 256);
+        bytes memory ctildeRequest = new bytes(HEADER + 32);
+
+            for (uint256 row = 0; row < 4; ++row) {
+                expandGamma1(w, rhoprime, nonce + row, poly, block136);
+                uint256 y = S_Y + row * 1024;
+                uint256 z = S_Z + row * 1024;
+                loadPoly(loadRequest, y, poly, true);
+                coreCallFlagsInto(header, 4, y, NO_HANDLE, z, 0);
+            }
+            coreCallFlagsInto(header, 12, S_A, S_Z, S_W1, 0);
+
+            for (uint256 row = 0; row < 4; ++row) {
+                uint256 w1 = S_W1 + row * 1024;
+                uint256 high = S_Z + row * 1024;
+                uint256 low = S_W0 + row * 1024;
+                coreCallFlagsInto(header, 5, w1, NO_HANDLE, w1, 0);
+                coreCallFlagsInto(header, 0, w1, NO_HANDLE, w1, 1);
+                coreCallFlagsInto(header, 16, w1, low, high, 0);
+                coreCallFlagsInto(header, 21, high, NO_HANDLE, S_W1 + row * 192, 1);
+            }
+            bytes memory packed = readChunkInto(header, S_W1, 0, 768);
+            require(packed.length == 768, "packed");
+            hashChallenge(w, mu, packed, ctilde);
+            sampleInBall(w, ctilde, poly, block136);
+            loadPoly(loadRequest, S_CP, poly, true);
+            coreCallFlagsInto(header, 4, S_CP, NO_HANDLE, S_CP, 0);
+
+            bool zOk = true;
+            for (uint256 row = 0; row < 4; ++row) {
+                uint256 z2 = S_W1 + row * 1024;
+                coreCallFlagsInto(header, 6, S_CP, S_S1 + row * 1024, z2, 0);
+                coreCallFlagsInto(header, 5, z2, NO_HANDLE, z2, 0);
+                coreCallFlagsInto(header, 14, z2, S_Y + row * 1024, z2, 0);
+                if (!normPoly(header, z2, 2)) {
+                    zOk = false;
+                    break;
+                }
+            }
+            if (!zOk) {
+                return false;
+            }
+
+            bool w0Ok = true;
+            for (uint256 row = 0; row < 4; ++row) {
+                uint256 h = S_H + row * 1024;
+                uint256 low = S_W0 + row * 1024;
+                coreCallFlagsInto(header, 6, S_CP, S_S2 + row * 1024, h, 0);
+                coreCallFlagsInto(header, 5, h, NO_HANDLE, h, 0);
+                coreCallFlagsInto(header, 14, low, h, low, 1);
+                if (!normPoly(header, low, 3)) {
+                    w0Ok = false;
+                    break;
+                }
+            }
+            if (!w0Ok) {
+                return false;
+            }
+
+            bool hOk = true;
+            for (uint256 row = 0; row < 4; ++row) {
+                uint256 h = S_H + row * 1024;
+                uint256 low = S_W0 + row * 1024;
+                coreCallFlagsInto(header, 6, S_CP, S_T0 + row * 1024, h, 0);
+                coreCallFlagsInto(header, 5, h, NO_HANDLE, h, 0);
+                coreCallFlagsInto(header, 0, h, NO_HANDLE, h, 0);
+                if (!normPoly(header, h, 4)) {
+                    hOk = false;
+                    break;
+                }
+                coreCallFlagsInto(header, 14, low, h, low, 2);
+            }
+            if (!hOk) {
+                return false;
+            }
+
+            loadBytesN(ctildeRequest, S_SIG, 0, ctilde, 32, false);
+            return true;
+            }
 }

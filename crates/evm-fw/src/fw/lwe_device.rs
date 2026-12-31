@@ -65,6 +65,19 @@ pub fn init() -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Wipe and release the prototype arena so the M4 arena can use the heap.
+pub fn deinit() {
+    unsafe {
+        let ptr = core::ptr::addr_of!(ARENA).read();
+        if !ptr.is_null() {
+            let layout = Layout::new::<LweArena>();
+            core::ptr::write_bytes(ptr, 0, layout.size());
+            alloc::alloc::dealloc(ptr as *mut u8, layout);
+            core::ptr::addr_of_mut!(ARENA).write(core::ptr::null_mut());
+        }
+    }
+}
+
 fn arena() -> &'static mut LweArena {
     unsafe { &mut *core::ptr::addr_of!(ARENA).read() }
 }
@@ -142,12 +155,7 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
             result_word(out, 1)
         }
         OP_SIGN => {
-            if ctx.is_static
-                || ctx.input.len() != HEADER
-                || slot != 0
-                || offset != 0
-                || len != 0
-            {
+            if ctx.is_static || ctx.input.len() != HEADER || slot != 0 || offset != 0 || len != 0 {
                 return Err(());
             }
             let a = arena();

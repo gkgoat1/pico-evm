@@ -9,6 +9,7 @@ use super::*;
 const HEADER: usize = 160;
 const MAX_CHUNK: usize = 1024;
 const MAX_REQUEST: usize = HEADER + MAX_CHUNK;
+const OP_PUBLISH: u32 = 0xFFFC;
 const OP_PARAMS: u32 = 0xFFFD;
 const OP_LOAD: u32 = 0xFFFE;
 const OP_READ: u32 = 0xFFFF;
@@ -17,8 +18,13 @@ const FLAG_SECRET: u32 = 1;
 
 pub const ADDRESS: [u8; 20] = super::super::raw_addr(6);
 pub const CODE: [u8; 8] = [0xFE, b'S', b'N', b'T', 0, 0, 0, 3];
+const SIGNER_ADDRESS: [u8; 20] = super::super::RAW_ADDR;
+const CHALLENGE_ADDRESS: [u8; 20] = super::super::raw_addr(3);
 
 const VERIFIER_CODE: &[u8] = include_bytes!("../../../../../fixtures/MldsaVerifier.bin");
+const SIGNER_CODE: &[u8] = include_bytes!("../../../../../fixtures/MldsaSigner.bin");
+const CHALLENGE_CODE: &[u8] = include_bytes!("../../../../../fixtures/MldsaChallenge.bin");
+const VERIFIER_SK: &[u8] = include_bytes!("../../../../../crates/lwe-core/testdata/mldsa44_sk.bin");
 const VERIFIER_PK: &[u8] = include_bytes!("../../../../../crates/lwe-core/testdata/mldsa44_pk.bin");
 const VERIFIER_SIG: &[u8] = include_bytes!("../../../../../crates/lwe-core/testdata/mldsa44_sig.bin");
 const VERIFIER_PRE: [u8; 4] = [0x01, 0x00, 0x11, 0x22];
@@ -91,7 +97,7 @@ fn checked_dispatch(
     a: *mut u8,
     b: *mut u8,
     c: *mut u8,
-) -> Result<(), ()> {
+) -> Result<u32, ()> {
     checked_dispatch_flags(arena, op, 0, inputs, outputs, a, b, c)
 }
 
@@ -104,7 +110,7 @@ fn checked_dispatch_flags(
     a: *mut u8,
     b: *mut u8,
     c: *mut u8,
-) -> Result<(), ()> {
+) -> Result<u32, ()> {
     let secret = inputs
         .iter()
         .any(|(start, len)| arena.is_secret(*start, *len));
@@ -115,17 +121,13 @@ fn checked_dispatch_flags(
             arena.mark_secret(*start, *len)?;
         }
     }
-    if arena
+    let status = arena
         .dispatch_flags(op.id(), flags, a, b, c)
-        .map_err(|_| ())?
-        != 0
-    {
-        return Err(());
-    }
+        .map_err(|_| ())?;
     for (start, len) in outputs {
         arena.note_written(*start, *len)?;
     }
-    Ok(())
+    Ok(status)
 }
 
 fn normal_call(
@@ -135,20 +137,38 @@ fn normal_call(
     b: u32,
     out: u32,
     flags: u32,
-) -> Result<(), ()> {
+) -> Result<u32, ()> {
     if op > u16::MAX as u32 {
         return Err(());
     }
     let op = Op::from_id(op as u16).ok_or(())?;
     let valid_flags = match op {
-        Op::LinComb | Op::Reduce => flags <= 1,
-        Op::Pack => flags == 1,
+        Op::LinComb => flags <= 3,
+        Op::Reduce => flags <= 4,
+        Op::MakeHint => flags <= 1,
+        Op::Pack => flags == 1 || flags == 4,
         _ => flags == 0,
     };
     if !valid_flags {
         return Err(());
     }
     match op {
+        Op::Reduce if flags >= 2 => {
+            if b != NO_HANDLE || out != a {
+                return Err(());
+            }
+            let (input, input_ptr) = buffer(arena, a, N * 4)?;
+            checked_dispatch_flags(
+                arena,
+                op,
+                flags,
+                &[(input, N * 4)],
+                &[],
+                input_ptr,
+                input_ptr,
+                core::ptr::null_mut(),
+            )
+        }
         Op::Ntt | Op::Intt | Op::Reduce => {
             if b != NO_HANDLE {
                 return Err(());
@@ -212,24 +232,46 @@ fn normal_call(
             )
         }
         Op::Pack => {
-            if b != NO_HANDLE {
-                return Err(());
+            if flags == 1 {
+                if b != NO_HANDLE {
+                    return Err(());
+                }
+                let (input, input_ptr) = buffer(arena, a, N * 4)?;
+                let (output, output_ptr) = buffer(arena, out, 192)?;
+                if overlaps(input, N * 4, output, 192) {
+                    return Err(());
+                }
+                checked_dispatch_flags(
+                    arena,
+                    op,
+                    flags,
+                    &[(input, N * 4)],
+                    &[(output, 192)],
+                    output_ptr,
+                    input_ptr,
+                    core::ptr::null_mut(),
+                )
+            } else {
+                let (z_start, z_ptr) = buffer(arena, a, 4 * N * 4)?;
+                let (h_start, h_ptr) = buffer(arena, b, 4 * N * 4)?;
+                let (out_start, out_ptr) = buffer(arena, out, SIGN_SIG_BYTES)?;
+                if overlaps(z_start, 4 * N * 4, out_start, SIGN_SIG_BYTES)
+                    || overlaps(h_start, 4 * N * 4, out_start, SIGN_SIG_BYTES)
+                    || overlaps(z_start, 4 * N * 4, h_start, 4 * N * 4)
+                {
+                    return Err(());
+                }
+                checked_dispatch_flags(
+                    arena,
+                    op,
+                    flags,
+                    &[(z_start, 4 * N * 4), (h_start, 4 * N * 4)],
+                    &[(out_start, SIGN_SIG_BYTES)],
+                    out_ptr,
+                    z_ptr,
+                    h_ptr,
+                )
             }
-            let (input, input_ptr) = buffer(arena, a, N * 4)?;
-            let (output, output_ptr) = buffer(arena, out, 192)?;
-            if overlaps(input, N * 4, output, 192) {
-                return Err(());
-            }
-            checked_dispatch_flags(
-                arena,
-                op,
-                flags,
-                &[(input, N * 4)],
-                &[(output, 192)],
-                output_ptr,
-                input_ptr,
-                core::ptr::null_mut(),
-            )
         }
         Op::MatVec => {
             let (a_start, a_ptr) = buffer(arena, a, 16 * N * 4)?;
@@ -316,6 +358,20 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
     let arena = arena()?;
 
     match op {
+        OP_PUBLISH => {
+            if ctx.is_static
+                || ctx.input.len() != HEADER
+                || flags != 0
+                || ctx.caller != &SIGNER_ADDRESS
+                || a != SIGN_SIG as u32
+                || b != 0
+                || c != SIGN_SIG_BYTES as u32
+            {
+                return Err(());
+            }
+            arena.publish(SIGN_SIG, SIGN_SIG_BYTES)?;
+            result_word(out, 1)
+        }
         OP_PARAMS => {
             if ctx.input.len() != HEADER
                 || a != 0
@@ -350,7 +406,13 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
             }
             let (start, len) = staged_range(a, b, c)?;
             let end = start + len;
-            if end > arena.data_used || arena.is_secret(start, len) || out.len() < len {
+            if end > arena.data_used || out.len() < len {
+                return Err(());
+            }
+            if arena.is_secret(start, len)
+                && ctx.caller != &SIGNER_ADDRESS
+                && ctx.caller != &CHALLENGE_ADDRESS
+            {
                 return Err(());
             }
             out[..len].copy_from_slice(&arena.data[start..end]);
@@ -360,8 +422,17 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
             if ctx.is_static || ctx.input.len() != HEADER {
                 return Err(());
             }
-            normal_call(arena, op, a, b, c, flags)?;
-            result_word(out, 1)
+            let status = normal_call(arena, op, a, b, c, flags)?;
+            if op == Op::Reduce.id() as u32 && (2..=4).contains(&flags) {
+                result_word(out, if status == 0 { 1 } else { 0 })
+            } else if op == Op::MakeHint.id() as u32 && flags == 1 {
+                result_word(out, status)
+            } else {
+                if status != 0 {
+                    return Err(());
+                }
+                result_word(out, 1)
+            }
         }
     }
 }
@@ -449,6 +520,128 @@ fn poly_bytes(poly: &[i32; N], bytes: &mut [u8; N * 4]) {
     for (i, c) in poly.iter().enumerate() {
         bytes[i * 4..i * 4 + 4].copy_from_slice(&c.to_le_bytes());
     }
+}
+
+fn signature_pack_test(m: &mut Machine) -> Result<(), &'static str> {
+    init()?;
+    step("m4-signature-pack");
+    let a = arena().map_err(|_| "m4 pack arena")?;
+    a.init(LWE_M4_IMAGE, &LWE_M4_PIN)?;
+    a.data[SIGN_SIG..SIGN_SIG + 32].copy_from_slice(&VERIFIER_SIG[..32]);
+    unsafe {
+        with_zeroed::<[i32; N], _>(|poly| {
+            for row in 0..4 {
+                let at = 32 + row * 576;
+                *poly = lwe_core::mldsa44::polyz_unpack(&VERIFIER_SIG[at..at + 576]);
+                write_poly(a, SIGN_Z + row * 1024, poly)?;
+
+                poly.fill(0);
+                let base = 2336;
+                let start = if row == 0 {
+                    0
+                } else {
+                    VERIFIER_SIG[base + 80 + row - 1] as usize
+                };
+                let end = VERIFIER_SIG[base + 80 + row] as usize;
+                if end < start || end > 80 {
+                    return Err("m4 pack hints");
+                }
+                for j in start..end {
+                    if j > start && VERIFIER_SIG[base + j] <= VERIFIER_SIG[base + j - 1] {
+                        return Err("m4 pack hint order");
+                    }
+                    poly[VERIFIER_SIG[base + j] as usize] = 1;
+                }
+                write_poly(a, SIGN_A + row * 1024, poly)?;
+            }
+
+            let out = a.data_ptr(SIGN_SIG, SIGN_SIG_BYTES)?;
+            let z = a.data_ptr(SIGN_Z, 4 * N * 4)?;
+            let h = a.data_ptr(SIGN_A, 4 * N * 4)?;
+            if a.dispatch_flags(Op::Pack.id(), 4, out, z, h)? != 0 {
+                return Err("m4 signature pack status");
+            }
+            if a.data[SIGN_SIG..SIGN_SIG + SIGN_SIG_BYTES] != VERIFIER_SIG[..] {
+                return Err("m4 signature pack vector");
+            }
+            a.note_written(SIGN_SIG, SIGN_SIG_BYTES)
+                .map_err(|_| "m4 pack written")?;
+            a.mark_secret(SIGN_SIG, SIGN_SIG_BYTES)
+                .map_err(|_| "m4 pack secret")?;
+            if !a.is_secret(SIGN_SIG, SIGN_SIG_BYTES) {
+                return Err("m4 pack secret missing");
+            }
+            a.publish(SIGN_SIG, SIGN_SIG_BYTES)
+                .map_err(|_| "m4 pack publish")?;
+            if a.is_secret(SIGN_SIG, SIGN_SIG_BYTES) {
+                return Err("m4 pack publish secret");
+            }
+            let o = request(
+                m,
+                OP_PUBLISH,
+                SIGN_SIG as u32,
+                0,
+                SIGN_SIG_BYTES as u32,
+                0,
+                &[],
+            );
+            super::super::expect_status("m4-publish-caller", &o, Status::Revert)?;
+            let _ = hprintln!("m4 signature pack/publish ok {}", SIGN_SIG_BYTES);
+            Ok(())
+        })
+        .ok_or("m4 pack poly alloc")?
+    }
+}
+
+fn signer_test(m: &mut Machine) -> Result<(), &'static str> {
+    init()?;
+    step("m4-signer");
+    let a = arena().map_err(|_| "m4 signer arena")?;
+    a.init(LWE_M4_IMAGE, &LWE_M4_PIN)?;
+    super::super::wipe_store();
+    super::super::upsert(
+        CHALLENGE_ADDRESS,
+        CHALLENGE_CODE.as_ptr(),
+        CHALLENGE_CODE.len(),
+        &[],
+    );
+    super::super::upsert(SIGNER_ADDRESS, SIGNER_CODE.as_ptr(), SIGNER_CODE.len(), &[]);
+    m.clear_code_cache();
+    let selector = evm_rt::keccak::calldata("sign()", &[]);
+    let far = unsafe { &mut *core::ptr::addr_of_mut!(super::super::FAR) };
+    far[..4].copy_from_slice(selector.as_slice());
+    far[4..2564].copy_from_slice(VERIFIER_SK);
+    far[2564..2568].copy_from_slice(&VERIFIER_PRE);
+    let o = m.transact(
+        &super::super::alice(),
+        &SIGNER_ADDRESS,
+        Word::ZERO,
+        &far[..2568],
+        false,
+    );
+    let one = super::super::word_u(1);
+    if o.status != Status::Success || o.output_len != 32 || o.bytes() != &one.0[..] {
+        return super::super::fail("m4-signer", &o);
+    }
+    for (chunk, offset) in VERIFIER_SIG.chunks(MAX_CHUNK).zip((0..).step_by(MAX_CHUNK)) {
+        let o = request(
+            m,
+            OP_READ,
+            (SIGN_SIG + offset) as u32,
+            0,
+            chunk.len() as u32,
+            0,
+            &[],
+        );
+        if o.status != Status::Success
+            || o.output_len != chunk.len()
+            || o.bytes() != chunk
+        {
+            return super::super::fail("m4-signer-read", &o);
+        }
+    }
+    let _ = hprintln!("m4 signer ok code {}", SIGNER_CODE.len());
+    Ok(())
 }
 
 fn return_cap_test(m: &mut Machine) -> Result<(), &'static str> {
@@ -619,6 +812,8 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                         }
                         let _ = hprintln!("m4 EVM driver ok code {}", driver.len);
 
+                        signature_pack_test(m)?;
+                        signer_test(m)?;
                         return_cap_test(m)?;
                         arena()
                             .map_err(|_| "m4 verifier arena")?

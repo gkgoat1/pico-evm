@@ -6,10 +6,10 @@
 .global lwe_lincomb
 .type lwe_lincomb,%function
 
-@ r0 = out, r1 = a, r2 = b, r3 = mode (0 add, 1 subtract).
-@ Both modes apply reduce32 after the wrapping 32-bit addition/subtraction.
+@ r0 = out, r1 = a, r2 = b, r3 = mode.
+@ 0 = add/reduce32, 1 = subtract/reduce32, 2 = raw add, 3 = raw subtract.
 lwe_lincomb:
-    cmp r3, #1
+    cmp r3, #3
     bhi .Llincomb_error
     push {r4, r5, r6, r7, lr}
     sub sp, #12
@@ -23,12 +23,23 @@ lwe_lincomb:
     lsls r0, r7, #2
     ldr r1, [r6, r0]
     ldr r0, [r5, r0]
+    cmp r3, #1
+    bhi .Llincomb_raw
     cmp r3, #0
     bne .Llincomb_sub
     adds r0, r0, r1
     b .Llincomb_reduce
 .Llincomb_sub:
     subs r0, r0, r1
+    b .Llincomb_reduce
+.Llincomb_raw:
+    cmp r3, #2
+    beq .Llincomb_add_raw
+    subs r0, r0, r1
+    b .Llincomb_store
+.Llincomb_add_raw:
+    adds r0, r0, r1
+    b .Llincomb_store
 .Llincomb_reduce:
     movs r1, r0
     ldr r2, =4194304
@@ -37,6 +48,7 @@ lwe_lincomb:
     ldr r2, =8380417
     muls r1, r2
     subs r0, r0, r1
+.Llincomb_store:
     lsls r1, r7, #2
     adds r1, r4
     str r0, [r1, #0]

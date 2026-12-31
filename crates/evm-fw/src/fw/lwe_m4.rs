@@ -23,7 +23,19 @@ include!(concat!(env!("OUT_DIR"), "/lwe_m4.rs"));
 
 const CODE_WINDOW: usize = 512;
 const POOL_WINDOW: usize = 1024;
-const DATA_BYTES: usize = 32 * 1024;
+const DATA_BYTES: usize = 52 * 1024;
+pub const SIGN_A: usize = 0;
+pub const SIGN_Y: usize = 16384;
+pub const SIGN_Z: usize = 20480;
+pub const SIGN_S1: usize = 24576;
+pub const SIGN_S2: usize = 28672;
+pub const SIGN_T0: usize = 32768;
+pub const SIGN_W1: usize = 36864;
+pub const SIGN_W0: usize = 40960;
+pub const SIGN_H: usize = 45056;
+pub const SIGN_CP: usize = 49152;
+pub const SIGN_SIG: usize = 50176;
+pub const SIGN_SIG_BYTES: usize = 2420;
 const MAX_ENTRY_STACK: u16 = 512;
 
 const MAT_A: usize = 0;
@@ -208,7 +220,7 @@ struct CoreArena {
     pool_len: usize,
     code_base: usize,
     data_used: usize,
-    secret: [SecretRange; 16],
+    secret: [SecretRange; 32],
 }
 
 impl CoreArena {
@@ -224,7 +236,7 @@ impl CoreArena {
         self.pool_len = image.pool().len();
         self.code_base = usize::MAX;
         self.data_used = 0;
-        self.secret = [SecretRange::EMPTY; 16];
+        self.secret = [SecretRange::EMPTY; 32];
         Ok(())
     }
 
@@ -279,6 +291,61 @@ impl CoreArena {
         Ok(())
     }
 
+    /// Declassify exactly `start..end`, splitting a spanning secret range so
+    /// bytes on both sides remain secret. A missing split slot fails closed
+    /// before any range is modified.
+    fn publish(&mut self, start: usize, len: usize) -> Result<(), ()> {
+        let end = start.checked_add(len).ok_or(())?;
+        if len == 0 || end > DATA_BYTES || end > self.data_used {
+            return Err(());
+        }
+        let split_count = self
+            .secret
+            .iter()
+            .filter(|range| range.used && range.start < start && range.end > end)
+            .count();
+        if split_count > 1 {
+            return Err(());
+        }
+        let free = if split_count == 1 {
+            Some(
+                self.secret
+                    .iter()
+                    .position(|range| !range.used)
+                    .ok_or(())?,
+            )
+        } else {
+            None
+        };
+        let mut split_end = None;
+        for index in 0..self.secret.len() {
+            let mut range = self.secret[index];
+            if !range.used || start >= range.end || range.start >= end {
+                continue;
+            }
+            if range.start >= start && range.end <= end {
+                range.used = false;
+            } else if range.start < start && range.end > end {
+                split_end = Some(range.end);
+                range.end = start;
+            } else if range.start < start {
+                range.end = start;
+            } else {
+                range.start = end;
+            }
+            self.secret[index] = range;
+        }
+        if let Some(old_end) = split_end {
+            let slot = free.ok_or(())?;
+            self.secret[slot] = SecretRange {
+                start: end,
+                end: old_end,
+                used: true,
+            };
+        }
+        Ok(())
+    }
+
     fn dispatch(
         &mut self,
         op: u16,
@@ -316,7 +383,7 @@ impl CoreArena {
             .ok_or("m4 entry address")?
             | 1;
         let function: CoreEntry = unsafe { core::mem::transmute(address) };
-        let pool = if matches!(op, x if x == Op::LinComb.id() || x == Op::Reduce.id() || x == Op::Pack.id()) {
+        let pool = if matches!(op, x if x == Op::LinComb.id() || x == Op::Reduce.id() || x == Op::Pack.id() || x == Op::MakeHint.id()) {
             flags as usize as *const u8
         } else {
             self.pool.as_ptr() as *const u8

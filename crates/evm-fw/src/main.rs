@@ -2413,6 +2413,8 @@ mod fw {
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
         #[cfg(feature = "lwe-device")]
         lwe_device::self_test()?;
+        #[cfg(all(feature = "lwe-device", feature = "lwe-m4"))]
+        lwe_device::deinit();
         op_suite(m)?;
         #[cfg(all(feature = "lwe-device", not(feature = "lwe-m4")))]
         lwe_device::sentinel_test(m)?;
@@ -2558,6 +2560,8 @@ mod fw {
         lwe_device::init()?;
         #[cfg(feature = "lwe-m4")]
         lwe_m4::init()?;
+        #[cfg(all(feature = "lwe-device", feature = "lwe-m4"))]
+        lwe_device::deinit();
         set_aot_lookup(lookup);
         unsafe {
             let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
