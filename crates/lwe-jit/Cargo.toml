@@ -1,0 +1,10 @@
+[package]
+name = "lwe-jit"
+version = "0.0.1"
+edition = "2021"
+description = "Host-side generator for position-independent LWE core images"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+lwe-core = { path = "../lwe-core" }

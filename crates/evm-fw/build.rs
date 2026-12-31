@@ -11,6 +11,28 @@ fn main() {
     }
 
     let out = std::env::var("OUT_DIR").unwrap();
+    if std::env::var_os("CARGO_FEATURE_LWE_M4").is_some() {
+        let image = lwe_jit::generate(&lwe_core::mldsa44::PARAMS).expect("generate LWE PIC");
+        let bytes = image.encode();
+        let pin = evm_rt::keccak::keccak(&bytes);
+        std::fs::write(out.clone() + "/lwe_m4.bin", &bytes).unwrap();
+        let ntt = image
+            .entries
+            .iter()
+            .find(|entry| entry.op == lwe_core::Op::Ntt.id())
+            .expect("NTT entry");
+        let mut meta = format!(
+            "pub const LWE_M4_IMAGE: &[u8] = include_bytes!(\"lwe_m4.bin\");\n\
+             pub const LWE_M4_PIN: [u8; 32] = {:?};\n\
+             pub const LWE_M4_NTT_OFF: usize = {};\n\
+             pub const LWE_M4_NTT_LEN: usize = {};\n",
+            pin, ntt.off, ntt.flags as usize * 2
+        );
+        meta.push_str(&format!("pub const LWE_M4_IMAGE_LEN: usize = {};\n", bytes.len()));
+        std::fs::write(out.clone() + "/lwe_m4.rs", meta).unwrap();
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/ntt.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/src/lib.rs");
+    }
     let evm = std::fs::read_to_string("asm/evm.S").expect("evm.S");
     let ops = opcode_names(&evm);
     let (aot_asm, rust) = aot_images(&ops);

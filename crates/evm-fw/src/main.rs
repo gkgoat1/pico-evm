@@ -35,6 +35,8 @@ mod fw {
 
     #[cfg(feature = "lwe-device")]
     mod lwe_device;
+    #[cfg(feature = "lwe-m4")]
+    mod lwe_m4;
 
     const CODE_ROOT: [u8; 32] = *include_bytes!("../../../fixtures/ROOT.bin");
     const RAW_ADDR: [u8; 20] = raw_addr(1);
@@ -2369,6 +2371,8 @@ mod fw {
         check_abi()?;
         check_add_primitive()?;
         check_pipe()?;
+        #[cfg(feature = "lwe-m4")]
+        lwe_m4::self_test()?;
         #[cfg(feature = "lwe-device")]
         lwe_device::init()?;
         step("machine");

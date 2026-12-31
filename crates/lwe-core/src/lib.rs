@@ -21,8 +21,8 @@ extern crate alloc;
 
 pub mod mldsa;
 pub mod mldsa44;
-pub mod shake;
 pub mod reduce;
+pub mod shake;
 
 /// One parameter block covers LWE, RLWE and MLWE.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,10 +74,9 @@ pub struct Params {
     pub glwe: Glwe,
 }
 
-/// Canonical hash of a parameter block (offset basis 32-bit FNV-1a over its
-/// little-endian encoding; the image header binds the exact bytes).
+/// Keccak-256 of the canonical 68-byte little-endian parameter encoding.
 pub fn params_hash(p: &Params) -> [u8; 32] {
-    let mut bytes = [0u8; 124];
+    let mut bytes = [0u8; 68];
     let mut put = |at: usize, v: u32| {
         bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     };
@@ -99,9 +98,7 @@ pub fn params_hash(p: &Params) -> [u8; 32] {
     put(60, p.glwe.ct_modulus);
     put(64, p.glwe.gadget);
     let mut out = [0u8; 32];
-    for i in 0..32 {
-        out[i] = bytes[i] ^ bytes[i + 32] ^ bytes[i + 64] ^ bytes[i + 92];
-    }
+    crate::shake::keccak256(&bytes, &mut out);
     out
 }
 
@@ -216,8 +213,10 @@ impl Op {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub op: u16,
+    /// Entry byte length divided by two.  This lets a loader prove that the
+    /// entry and its local literal pool fit in one resident code window.
     pub flags: u16,
-    /// Base-relative offset into `code`, in bytes.
+    /// Offset from the start of `code[]` (image offset 64), in bytes.
     pub off: u32,
 }
 
@@ -233,6 +232,8 @@ pub enum Arch {
 /// A position-independent core image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
+    /// Format version.  Version 1 defines the entry-length flags above.
+    pub version: u16,
     pub arch: u16,
     pub params_hash: [u8; 32],
     pub scratch_bytes: u16,
@@ -249,6 +250,7 @@ impl Image {
     /// Header field offsets inside the 64-byte header.
     pub const OFF_MAGIC: usize = 0;
     pub const OFF_ARCH: usize = 4;
+    pub const OFF_VERSION: usize = 6;
     pub const OFF_PARAM_HASH: usize = 8;
     pub const OFF_CODE_LEN: usize = 40;
     pub const OFF_ENTRY_COUNT: usize = 44;
@@ -260,9 +262,11 @@ impl Image {
     /// Encode the image to bytes.  The caller must supply the fixed header
     /// offsets so the encoding is unambiguous and total.
     pub fn encode(&self) -> alloc::vec::Vec<u8> {
-        let mut out = alloc::vec![0u8; 64 + self.code.len() + self.entries.len() * 8 + self.pool.len()];
+        let mut out =
+            alloc::vec![0u8; 64 + self.code.len() + self.entries.len() * 8 + self.pool.len()];
         out[Self::OFF_MAGIC..Self::OFF_MAGIC + 4].copy_from_slice(&MAGIC);
         out[Self::OFF_ARCH..Self::OFF_ARCH + 2].copy_from_slice(&self.arch.to_le_bytes());
+        out[Self::OFF_VERSION..Self::OFF_VERSION + 2].copy_from_slice(&self.version.to_le_bytes());
         out[Self::OFF_PARAM_HASH..Self::OFF_PARAM_HASH + 32].copy_from_slice(&self.params_hash);
         let code_len = self.code.len() as u32;
         let entry_count = self.entries.len() as u32;
@@ -274,7 +278,8 @@ impl Image {
         out[Self::OFF_ENTRY_OFF..Self::OFF_ENTRY_OFF + 2].copy_from_slice(&entry_off.to_le_bytes());
         out[Self::OFF_POOL_OFF..Self::OFF_POOL_OFF + 2]
             .copy_from_slice(&(pool_off as u16).to_le_bytes());
-        out[Self::OFF_SCRATCH..Self::OFF_SCRATCH + 2].copy_from_slice(&self.scratch_bytes.to_le_bytes());
+        out[Self::OFF_SCRATCH..Self::OFF_SCRATCH + 2]
+            .copy_from_slice(&self.scratch_bytes.to_le_bytes());
         out[Self::OFF_STACK..Self::OFF_STACK + 2].copy_from_slice(&self.stack_bytes.to_le_bytes());
         let mut at = 64;
         out[at..at + self.code.len()].copy_from_slice(&self.code);
@@ -289,4 +294,3 @@ impl Image {
         out
     }
 }
-

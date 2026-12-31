@@ -3,12 +3,30 @@
 //! EVM `KECCAKF1600` program runs).
 
 const RC: [u64; 24] = [
-    0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
-    0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
-    0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
-    0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
-    0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
-    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+    0x0000000000000001,
+    0x0000000000008082,
+    0x800000000000808a,
+    0x8000000080008000,
+    0x000000000000808b,
+    0x0000000080000001,
+    0x8000000080008081,
+    0x8000000000008009,
+    0x000000000000008a,
+    0x0000000000000088,
+    0x0000000080008009,
+    0x000000008000000a,
+    0x000000008000808b,
+    0x800000000000008b,
+    0x8000000000008089,
+    0x8000000000008003,
+    0x8000000000008002,
+    0x8000000000000080,
+    0x000000000000800a,
+    0x800000008000000a,
+    0x8000000080008081,
+    0x8000000000008080,
+    0x0000000080000001,
+    0x8000000080008008,
 ];
 
 const ROT: [u32; 25] = [
@@ -61,7 +79,12 @@ pub struct Shake {
 
 impl Shake {
     pub fn new(rate: usize) -> Self {
-        Shake { st: [0u64; 25], rate, pos: 0, finalized: false }
+        Shake {
+            st: [0u64; 25],
+            rate,
+            pos: 0,
+            finalized: false,
+        }
     }
     pub fn new128() -> Self {
         Self::new(168)
@@ -80,10 +103,13 @@ impl Shake {
         }
     }
     pub fn finalize(&mut self) {
+        self.finalize_domain(0x1f);
+    }
+    fn finalize_domain(&mut self, domain: u8) {
         if self.finalized {
             return;
         }
-        self.st[self.pos / 8] ^= 0x1f << (8 * (self.pos % 8));
+        self.st[self.pos / 8] ^= (domain as u64) << (8 * (self.pos % 8));
         self.pos = self.rate - 1;
         self.st[self.pos / 8] ^= 0x80 << (8 * (self.pos % 8));
         permute(&mut self.st);
@@ -125,6 +151,14 @@ impl Shake {
     }
 }
 
+/// Keccak-256 (domain 0x01), used for parameter and image pins.
+pub fn keccak256(data: &[u8], out: &mut [u8; 32]) {
+    let mut h = Shake::new(136);
+    h.absorb(data);
+    h.finalize_domain(0x01);
+    h.squeeze(out);
+}
+
 /// Convenience: SHAKE128 over `data` into `out`.
 pub fn shake128(data: &[u8], out: &mut [u8]) {
     let mut h = Shake::new128();
@@ -152,6 +186,21 @@ mod tests {
             let _ = write!(s, "{x:02x}");
         }
         s
+    }
+
+    #[test]
+    fn keccak_vectors() {
+        let mut out = [0u8; 32];
+        keccak256(b"", &mut out);
+        assert_eq!(
+            hex(&out),
+            "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+        );
+        keccak256(b"abc", &mut out);
+        assert_eq!(
+            hex(&out),
+            "4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+        );
     }
 
     #[test]

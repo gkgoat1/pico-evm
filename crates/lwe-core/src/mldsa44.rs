@@ -40,6 +40,35 @@ pub const PKBYTES: usize = 1312;
 pub const SKBYTES: usize = 2560;
 pub const SIGBYTES: usize = 2420;
 
+/// Canonical ML-DSA-44 parameter block used by the PIC generator.
+pub const PARAMS: crate::Params = crate::Params {
+    ring: crate::Ring {
+        degree: N as u32,
+        modulus: Q as u32,
+        qinv: QINV as u32,
+        mont: MONT,
+        root: 1753,
+    },
+    shape: crate::Shape {
+        k: K as u32,
+        l: L as u32,
+    },
+    bounds: crate::Bounds {
+        eta: ETA,
+        tau: TAU as u32,
+        beta: BETA,
+        gamma1: GAMMA1,
+        gamma2: GAMMA2,
+        omega: OMEGA as u32,
+        d: D,
+    },
+    glwe: crate::Glwe {
+        rank: 0,
+        ct_modulus: 0,
+        gadget: 0,
+    },
+};
+
 pub type Poly = [i32; N];
 pub type PolyVecL = [Poly; L];
 pub type PolyVecK = [Poly; K];

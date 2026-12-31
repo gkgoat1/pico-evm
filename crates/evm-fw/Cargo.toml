@@ -12,12 +12,16 @@ evm-pipe = { path = "../evm-pipe" }
 
 [build-dependencies]
 evm-rt = { path = "../evm-rt" }
+lwe-jit = { path = "../lwe-jit" }
+lwe-core = { path = "../lwe-core" }
 
 [features]
 prod = []
 # Experimental whole-scheme device reference for memory-layout measurements.
 # Not the accepted EVM/PIC-core split; see docs/plans/lwe-device-memory.md.
 lwe-device = ["dep:lwe-core"]
+# Generated thumb1 PIC core and CoreArena (M4).
+lwe-m4 = ["dep:lwe-core"]
 
 [target.'cfg(target_arch = "arm")'.dependencies]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
