@@ -7,7 +7,20 @@ already decide; this plan adds a workstream that uses the same machinery
 (sentinel, pending/resume, code windows, sealed storage, evm-build pin
 libraries, the Lean proof tree).
 
-### Decisions taken
+### Implementation status (2026-12-31)
+
+| Milestone | State |
+| --- | --- |
+| M0 `crates/lwe-core` | **done** — `Params`/`Op`/`Image` (64-byte header PIC format), ML-DSA ring ops (`ntt`, `invntt_tomont`, `pointwise_montgomery`, `montgomery_reduce`, `reduce32`, `power2round`, `decompose`, `make_hint`, `use_hint`) bit-exact against pq-crystals/dilithium (commit `bfb966e`). |
+| M1 host reference | **done** — `shake.rs` (SHAKE128/256 over keccak-f[1600]) and `mldsa44.rs`: keygen from 32-byte seed, deterministic `sign_pre` (`rnd = 0^32`), `verify_pre`, pre-hash wrapper `M' = 0x01 || len(ctx) || ctx || OID || PH(M)`; pk/sk/sig bit-exact against the C reference (commit `9caed5d`). |
+| M1 EVM signer/verifier | **not started** — the Solidity contract compiled by `evm-build` still has to be written (solar feature builds). |
+| M1b return data | not started. |
+| M2 SLH-DSA | not started. |
+| M3 `KECCAKF1600` | **opcode done, model not yet** — `op_keccakf` handler in `evm.S` (0x21, native, no fork flag), `ffi_f1600` via `keccak::permute`, EvmHost field `f1600`; EIP-8563 vector 1 passes on QEMU and both vectors pass in `evm-rt` host tests (commit `a727ee7`). Still to do: `EvmSpec` model + `EvmRef` agreement theorem, and switching ML-DSA SHAKE onto 0x21. |
+| M4 device LWE core | **in progress (blocked)** — native id 3 (`LWE_OP_SIGN/VERIFY/LOAD/READ`) written with a 3-slot arena (pk 1312, sig 2420, msg 96 B) and the heap `Work` workspace (73 KB > 64 KiB heap: the first blocker). On the 35 KiB firmware stack the by-value big returns (`Sk` ~12 KB, arrays) overflow; the in-place `*_into`/`*_work` refactor fixed those but the sign call still hangs in QEMU (>15 min for a 0.37 ms host operation) — cause not isolated (suspect the 60 KB heap `Work` in `embedded-alloc` / residual stack). Rolled back to the M1 host reference state; needs a fresh approach (likely smaller `Work`: compute `matrix` rows one at a time). |
+| M5–M8 | not started. |
+
+
 
 | # | Question | Decision |
 | --- | --- | --- |
