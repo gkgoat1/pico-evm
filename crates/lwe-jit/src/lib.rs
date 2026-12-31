@@ -25,6 +25,9 @@ const HIGHBITS_ASM: &str = include_str!("../asm/highbits.S");
 const LOWBITS_ASM: &str = include_str!("../asm/lowbits.S");
 const MAKEHINT_ASM: &str = include_str!("../asm/makehint.S");
 const USEHINT_ASM: &str = include_str!("../asm/usehint.S");
+const LINCOMB_ASM: &str = include_str!("../asm/lincomb.S");
+const REDUCE_ASM: &str = include_str!("../asm/reduce.S");
+const PACK_ASM: &str = include_str!("../asm/pack.S");
 
 struct ExtraEntry {
     name: &'static str,
@@ -88,6 +91,24 @@ const EXTRA_ENTRIES: &[ExtraEntry] = &[
         asm: USEHINT_ASM,
         suffix: "",
     },
+    ExtraEntry {
+        name: "lwe_lincomb",
+        op: Op::LinComb,
+        asm: LINCOMB_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_reduce",
+        op: Op::Reduce,
+        asm: REDUCE_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_pack",
+        op: Op::Pack,
+        asm: PACK_ASM,
+        suffix: "",
+    },
 ];
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -112,10 +133,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new() -> Result<Self, Error> {
         let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "lwe-jit-{}-{serial}",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir().join(format!("lwe-jit-{}-{serial}", std::process::id()));
         fs::create_dir_all(&path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
         Ok(Self(path))
     }
@@ -147,7 +165,12 @@ fn run(tool: &str, args: &[&str]) -> Result<String, Error> {
 fn symbol(object: &Path, name: &str) -> Result<(u32, u32), Error> {
     let output = run(
         "arm-none-eabi-nm",
-        &["-n", "-S", "--defined-only", object.to_str().ok_or_else(|| Error("object path".into()))?],
+        &[
+            "-n",
+            "-S",
+            "--defined-only",
+            object.to_str().ok_or_else(|| Error("object path".into()))?,
+        ],
     )?;
     for line in output.lines() {
         let fields: Vec<_> = line.split_whitespace().collect();
@@ -196,7 +219,9 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
             "-ffreestanding",
             "-fno-builtin",
             "-c",
-            source.to_str().ok_or_else(|| Error("assembly path".into()))?,
+            source
+                .to_str()
+                .ok_or_else(|| Error("assembly path".into()))?,
             "-o",
             object.to_str().ok_or_else(|| Error("object path".into()))?,
         ],
@@ -204,7 +229,10 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
 
     let relocations = run(
         "arm-none-eabi-readelf",
-        &["-r", object.to_str().ok_or_else(|| Error("object path".into()))?],
+        &[
+            "-r",
+            object.to_str().ok_or_else(|| Error("object path".into()))?,
+        ],
     )?;
     if !relocations.contains("There are no relocations in this file") {
         return err(format!("PIC entry has relocations: {relocations}"));
@@ -231,13 +259,17 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
     }
     let mut previous_end = 0u32;
     for (index, (_, (off, size))) in symbols.iter().enumerate() {
-        let end = off.checked_add(*size).ok_or_else(|| Error("entry overflow".into()))?;
+        let end = off
+            .checked_add(*size)
+            .ok_or_else(|| Error("entry overflow".into()))?;
         if *size == 0
             || size % 2 != 0
             || (index == 0 && *off != 0)
             || (index > 0 && (*off % 512 != 0 || *off < previous_end))
         {
-            return err(format!("invalid entry layout at index {index}: {off}+{size}"));
+            return err(format!(
+                "invalid entry layout at index {index}: {off}+{size}"
+            ));
         }
         previous_end = end;
     }
@@ -313,7 +345,7 @@ mod tests {
         let image = generate(&lwe_core::mldsa44::PARAMS).unwrap();
         assert_eq!(image.version, 1);
         assert_eq!(image.arch, Arch::Thumb1Pic as u16);
-        assert_eq!(image.entries.len(), 11);
+        assert_eq!(image.entries.len(), 14);
         assert_eq!(image.entries[0].op, Op::Ntt.id());
         assert_eq!(image.entries[1].op, Op::Intt.id());
         assert_eq!(image.entries[2].op, Op::Pointwise.id());
@@ -325,8 +357,11 @@ mod tests {
         assert_eq!(image.entries[8].op, Op::LowBits.id());
         assert_eq!(image.entries[9].op, Op::MakeHint.id());
         assert_eq!(image.entries[10].op, Op::UseHint.id());
+        assert_eq!(image.entries[11].op, Op::LinComb.id());
+        assert_eq!(image.entries[12].op, Op::Reduce.id());
+        assert_eq!(image.entries[13].op, Op::Pack.id());
         assert!(image.entries.iter().all(|entry| entry.off % 512 == 0));
-        assert!(image.code.len() > 5120);
+        assert!(image.code.len() > 6656);
         assert_eq!(image.pool.len(), 256 * 4);
         assert!(image.entries[0].flags as usize * 2 <= image.code.len());
         let bytes = image.encode();

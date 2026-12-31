@@ -675,12 +675,12 @@ impl Machine {
                 origin: spec.origin,
                 value: spec.value.0,
             };
-            // Return data and the return buffer share storage only until a nested
-            // call overwrites returndata. Give returndata its own tail of `ret`
-            // by splitting: low half is RETURN output, high half is returndata.
-            // Both caps are RET_BYTES/2 so a 1KB return still fits the fixtures.
+            // Nested calls split `ret` between RETURN output and returndata, with
+            // each capped at RET_BYTES/2. A top-level RETURN may use the full
+            // RET_BYTES output buffer; its returndata tail remains capped at half.
             let split = RET_BYTES / 2;
-            frame.ret_cap = split as u32;
+            let return_cap = if level == 0 { RET_BYTES } else { split };
+            frame.ret_cap = return_cap as u32;
             frame.returndata = unsafe { pool.ret[level].as_mut_ptr().add(split) };
             frame.returndata_cap = split as u32;
 
@@ -752,7 +752,7 @@ impl Machine {
             self.acts[level].pending = false;
             let n = pool.frames[level].ret_len as usize;
             let n = core::cmp::min(n, out.len());
-            let n = core::cmp::min(n, split);
+            let n = core::cmp::min(n, return_cap);
             out[..n].copy_from_slice(&pool.ret[level][..n]);
             let status = map_status(st);
             let len = if matches!(status, Status::Success | Status::Revert) {

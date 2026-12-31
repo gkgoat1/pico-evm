@@ -33,9 +33,16 @@ fn main() {
              pub const LWE_M4_NTT_LEN: usize = {};\n\
              pub const LWE_M4_INTT_OFF: usize = {};\n\
              pub const LWE_M4_INTT_LEN: usize = {};\n",
-            pin, ntt.off, ntt.flags as usize * 2, intt.off, intt.flags as usize * 2
+            pin,
+            ntt.off,
+            ntt.flags as usize * 2,
+            intt.off,
+            intt.flags as usize * 2
         );
-        meta.push_str(&format!("pub const LWE_M4_IMAGE_LEN: usize = {};\n", bytes.len()));
+        meta.push_str(&format!(
+            "pub const LWE_M4_IMAGE_LEN: usize = {};\n",
+            bytes.len()
+        ));
         std::fs::write(out.clone() + "/lwe_m4.rs", meta).unwrap();
         println!("cargo:rerun-if-changed=../lwe-jit/asm/ntt.S");
         println!("cargo:rerun-if-changed=../lwe-jit/asm/intt.S");
@@ -49,6 +56,9 @@ fn main() {
         println!("cargo:rerun-if-changed=../lwe-jit/asm/lowbits.S");
         println!("cargo:rerun-if-changed=../lwe-jit/asm/makehint.S");
         println!("cargo:rerun-if-changed=../lwe-jit/asm/usehint.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/lincomb.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/reduce.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pack.S");
         println!("cargo:rerun-if-changed=../lwe-jit/src/lib.rs");
     }
     let evm = std::fs::read_to_string("asm/evm.S").expect("evm.S");
@@ -153,7 +163,9 @@ fn aot_images(ops: &[String]) -> (String, String) {
             continue;
         }
         let hash = evm_rt::keccak::keccak(code);
-        asm.push_str(&format!(".align 2\n.global aot_stream_{i}\naot_stream_{i}:\n"));
+        asm.push_str(&format!(
+            ".align 2\n.global aot_stream_{i}\naot_stream_{i}:\n"
+        ));
         for insn in insns.iter().take(n) {
             let handler = thr_name(&ops[insn.op as usize]);
             asm.push_str(&format!("    .word {handler}+1\n"));
@@ -173,7 +185,9 @@ fn aot_images(ops: &[String]) -> (String, String) {
             asm.push_str("    .word 0\n");
             at += 1;
         }
-        asm.push_str(&format!(".align 2\n.global aot_hash_{i}\naot_hash_{i}:\n    .byte "));
+        asm.push_str(&format!(
+            ".align 2\n.global aot_hash_{i}\naot_hash_{i}:\n    .byte "
+        ));
         for (b, byte) in hash.iter().enumerate() {
             if b > 0 {
                 asm.push_str(", ");

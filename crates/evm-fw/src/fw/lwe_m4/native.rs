@@ -18,6 +18,11 @@ const FLAG_SECRET: u32 = 1;
 pub const ADDRESS: [u8; 20] = super::super::raw_addr(6);
 pub const CODE: [u8; 8] = [0xFE, b'S', b'N', b'T', 0, 0, 0, 3];
 
+const VERIFIER_CODE: &[u8] = include_bytes!("../../../../../fixtures/MldsaVerifier.bin");
+const VERIFIER_PK: &[u8] = include_bytes!("../../../../../crates/lwe-core/testdata/mldsa44_pk.bin");
+const VERIFIER_SIG: &[u8] = include_bytes!("../../../../../crates/lwe-core/testdata/mldsa44_sig.bin");
+const VERIFIER_PRE: [u8; 4] = [0x01, 0x00, 0x11, 0x22];
+
 static mut ARENA: *mut CoreArena = core::ptr::null_mut();
 
 /// Allocate and validate the persistent native CoreArena.
@@ -87,6 +92,19 @@ fn checked_dispatch(
     b: *mut u8,
     c: *mut u8,
 ) -> Result<(), ()> {
+    checked_dispatch_flags(arena, op, 0, inputs, outputs, a, b, c)
+}
+
+fn checked_dispatch_flags(
+    arena: &mut CoreArena,
+    op: Op,
+    flags: u32,
+    inputs: &[(usize, usize)],
+    outputs: &[(usize, usize)],
+    a: *mut u8,
+    b: *mut u8,
+    c: *mut u8,
+) -> Result<(), ()> {
     let secret = inputs
         .iter()
         .any(|(start, len)| arena.is_secret(*start, *len));
@@ -97,7 +115,11 @@ fn checked_dispatch(
             arena.mark_secret(*start, *len)?;
         }
     }
-    if arena.dispatch(op.id(), a, b, c).map_err(|_| ())? != 0 {
+    if arena
+        .dispatch_flags(op.id(), flags, a, b, c)
+        .map_err(|_| ())?
+        != 0
+    {
         return Err(());
     }
     for (start, len) in outputs {
@@ -106,17 +128,32 @@ fn checked_dispatch(
     Ok(())
 }
 
-fn normal_call(arena: &mut CoreArena, op: u32, a: u32, b: u32, out: u32, flags: u32) -> Result<(), ()> {
-    if flags != 0 || op > u16::MAX as u32 {
+fn normal_call(
+    arena: &mut CoreArena,
+    op: u32,
+    a: u32,
+    b: u32,
+    out: u32,
+    flags: u32,
+) -> Result<(), ()> {
+    if op > u16::MAX as u32 {
         return Err(());
     }
     let op = Op::from_id(op as u16).ok_or(())?;
+    let valid_flags = match op {
+        Op::LinComb | Op::Reduce => flags <= 1,
+        Op::Pack => flags == 1,
+        _ => flags == 0,
+    };
+    if !valid_flags {
+        return Err(());
+    }
     match op {
-        Op::Ntt | Op::Intt => {
+        Op::Ntt | Op::Intt | Op::Reduce => {
             if b != NO_HANDLE {
                 return Err(());
             }
-            let (input, _) = buffer(arena, a, N * 4)?;
+            let (input, input_ptr) = buffer(arena, a, N * 4)?;
             let (output, output_ptr) = buffer(arena, out, N * 4)?;
             if arena.is_secret(input, N * 4) {
                 arena.mark_secret(output, N * 4)?;
@@ -124,13 +161,14 @@ fn normal_call(arena: &mut CoreArena, op: u32, a: u32, b: u32, out: u32, flags: 
             if input != output {
                 arena.data.copy_within(input..input + N * 4, output);
             }
-            checked_dispatch(
+            checked_dispatch_flags(
                 arena,
                 op,
+                flags,
                 &[(input, N * 4)],
                 &[(output, N * 4)],
                 output_ptr,
-                core::ptr::null_mut(),
+                input_ptr,
                 core::ptr::null_mut(),
             )
         }
@@ -151,6 +189,46 @@ fn normal_call(arena: &mut CoreArena, op: u32, a: u32, b: u32, out: u32, flags: 
                 out_ptr,
                 a_ptr,
                 b_ptr,
+            )
+        }
+        Op::LinComb => {
+            let (a_start, a_ptr) = buffer(arena, a, N * 4)?;
+            let (b_start, b_ptr) = buffer(arena, b, N * 4)?;
+            let (out_start, out_ptr) = buffer(arena, out, N * 4)?;
+            if (overlaps(out_start, N * 4, a_start, N * 4) && out_start != a_start)
+                || (overlaps(out_start, N * 4, b_start, N * 4) && out_start != b_start)
+            {
+                return Err(());
+            }
+            checked_dispatch_flags(
+                arena,
+                op,
+                flags,
+                &[(a_start, N * 4), (b_start, N * 4)],
+                &[(out_start, N * 4)],
+                out_ptr,
+                a_ptr,
+                b_ptr,
+            )
+        }
+        Op::Pack => {
+            if b != NO_HANDLE {
+                return Err(());
+            }
+            let (input, input_ptr) = buffer(arena, a, N * 4)?;
+            let (output, output_ptr) = buffer(arena, out, 192)?;
+            if overlaps(input, N * 4, output, 192) {
+                return Err(());
+            }
+            checked_dispatch_flags(
+                arena,
+                op,
+                flags,
+                &[(input, N * 4)],
+                &[(output, 192)],
+                output_ptr,
+                input_ptr,
+                core::ptr::null_mut(),
             )
         }
         Op::MatVec => {
@@ -239,7 +317,13 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
 
     match op {
         OP_PARAMS => {
-            if ctx.input.len() != HEADER || a != 0 || b != 0 || c != 0 || flags != 0 || out.len() < 32 {
+            if ctx.input.len() != HEADER
+                || a != 0
+                || b != 0
+                || c != 0
+                || flags != 0
+                || out.len() < 32
+            {
                 return Err(());
             }
             out[..32].copy_from_slice(&params_hash(&PARAMS));
@@ -367,6 +451,31 @@ fn poly_bytes(poly: &[i32; N], bytes: &mut [u8; N * 4]) {
     }
 }
 
+fn return_cap_test(m: &mut Machine) -> Result<(), &'static str> {
+    step("m4-return-cap");
+    let mut code = Bc::new();
+    code.push_u64(1088).push1(0).op(0xf3);
+    let far = unsafe { &mut *core::ptr::addr_of_mut!(super::super::FAR) };
+    far[..code.len].copy_from_slice(code.as_slice());
+    super::super::upsert(super::super::RAW_ADDR, far.as_ptr(), code.len, &[]);
+    m.clear_code_cache();
+    let o = m.transact(
+        &super::super::alice(),
+        &super::super::RAW_ADDR,
+        Word::ZERO,
+        &[],
+        false,
+    );
+    if o.status != Status::Success
+        || o.output_len != 1088
+        || o.bytes().iter().any(|b| *b != 0)
+    {
+        return super::super::fail("m4-return-cap", &o);
+    }
+    let _ = hprintln!("m4 top-level return cap ok {}", o.output_len);
+    Ok(())
+}
+
 /// End-to-end sentinel tests for manifest calls, transport, and secret flow.
 pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
     init()?;
@@ -404,13 +513,25 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                         // output unreadable.
                         poly_bytes(input, bytes);
                         let o = request(m, OP_LOAD, 2048, 0, (N * 4) as u32, FLAG_SECRET, bytes);
-                        super::super::expect_word("m4-native-secret-load", &o, &super::super::word_u(1))?;
+                        super::super::expect_word(
+                            "m4-native-secret-load",
+                            &o,
+                            &super::super::word_u(1),
+                        )?;
                         let o = request(m, Op::Ntt.id() as u32, 2048, NO_HANDLE, 3072, 0, &[]);
-                        super::super::expect_word("m4-native-secret-ntt", &o, &super::super::word_u(1))?;
+                        super::super::expect_word(
+                            "m4-native-secret-ntt",
+                            &o,
+                            &super::super::word_u(1),
+                        )?;
                         let o = request(m, OP_READ, 2048, 0, (N * 4) as u32, 0, &[]);
                         super::super::expect_status("m4-native-secret-source", &o, Status::Revert)?;
                         let o = request(m, OP_READ, 3072, 0, (N * 4) as u32, 0, &[]);
-                        super::super::expect_status("m4-native-secret-derived", &o, Status::Revert)?;
+                        super::super::expect_status(
+                            "m4-native-secret-derived",
+                            &o,
+                            Status::Revert,
+                        )?;
 
                         // POINTWISE uses the same five-word handle convention.
                         for (i, c) in other.iter_mut().enumerate() {
@@ -419,12 +540,24 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                         pointwise_montgomery_into(input, other, expected);
                         poly_bytes(input, bytes);
                         let o = request(m, OP_LOAD, 4096, 0, (N * 4) as u32, 0, bytes);
-                        super::super::expect_word("m4-native-pw-load-a", &o, &super::super::word_u(1))?;
+                        super::super::expect_word(
+                            "m4-native-pw-load-a",
+                            &o,
+                            &super::super::word_u(1),
+                        )?;
                         poly_bytes(other, bytes);
                         let o = request(m, OP_LOAD, 5120, 0, (N * 4) as u32, 0, bytes);
-                        super::super::expect_word("m4-native-pw-load-b", &o, &super::super::word_u(1))?;
+                        super::super::expect_word(
+                            "m4-native-pw-load-b",
+                            &o,
+                            &super::super::word_u(1),
+                        )?;
                         let o = request(m, Op::Pointwise.id() as u32, 4096, 5120, 6144, 0, &[]);
-                        super::super::expect_word("m4-native-pointwise", &o, &super::super::word_u(1))?;
+                        super::super::expect_word(
+                            "m4-native-pointwise",
+                            &o,
+                            &super::super::word_u(1),
+                        )?;
                         poly_bytes(expected, bytes);
                         let o = request(m, OP_READ, 6144, 0, (N * 4) as u32, 0, &[]);
                         if o.status != Status::Success || o.bytes() != bytes {
@@ -435,7 +568,15 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                         if o.status != Status::Success || o.bytes() != params_hash(&PARAMS) {
                             return super::super::fail("m4-native-params", &o);
                         }
-                        let o = request(m, Op::Ntt.id() as u32, (DATA_BYTES - 512) as u32, NO_HANDLE, 0, 0, &[]);
+                        let o = request(
+                            m,
+                            Op::Ntt.id() as u32,
+                            (DATA_BYTES - 512) as u32,
+                            NO_HANDLE,
+                            0,
+                            0,
+                            &[],
+                        );
                         super::super::expect_status("m4-native-bad-handle", &o, Status::Revert)?;
                         let o = request(m, Op::Dot.id() as u32, 0, NO_HANDLE, 1024, 0, &[]);
                         super::super::expect_status("m4-native-unknown-op", &o, Status::Revert)?;
@@ -453,12 +594,7 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                             return Err("m4 driver too large");
                         }
                         far[..driver.len].copy_from_slice(driver.as_slice());
-                        super::super::upsert(
-                            super::super::RAW_ADDR,
-                            far.as_ptr(),
-                            driver.len,
-                            &[],
-                        );
+                        super::super::upsert(super::super::RAW_ADDR, far.as_ptr(), driver.len, &[]);
                         m.clear_code_cache();
                         let o = m.transact(
                             &super::super::alice(),
@@ -482,7 +618,59 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                             return Err("m4-evm-driver-vector");
                         }
                         let _ = hprintln!("m4 EVM driver ok code {}", driver.len);
-                        let _ = hprintln!("m4 native ok arena {}", core::mem::size_of::<CoreArena>());
+
+                        return_cap_test(m)?;
+                        arena()
+                            .map_err(|_| "m4 verifier arena")?
+                            .init(LWE_M4_IMAGE, &LWE_M4_PIN)
+                            .map_err(|_| "m4 verifier reset")?;
+                        super::super::wipe_store();
+                        step("m4-solidity-verify");
+                        super::super::upsert(
+                            super::super::CUSTOM_ADDR,
+                            VERIFIER_CODE.as_ptr(),
+                            VERIFIER_CODE.len(),
+                            &[],
+                        );
+                        m.clear_code_cache();
+                        let selector = evm_rt::keccak::calldata("verify()", &[]);
+                        let far = &mut *core::ptr::addr_of_mut!(super::super::FAR);
+                        far[..4].copy_from_slice(selector.as_slice());
+                        far[4..1316].copy_from_slice(VERIFIER_PK);
+                        far[1316..3736].copy_from_slice(VERIFIER_SIG);
+                        far[3736..3740].copy_from_slice(&VERIFIER_PRE);
+                        let o = m.transact(
+                            &super::super::alice(),
+                            &super::super::CUSTOM_ADDR,
+                            Word::ZERO,
+                            &far[..3740],
+                            false,
+                        );
+                        let one = super::super::word_u(1);
+                        if o.status != Status::Success
+                            || o.output_len != 32
+                            || o.bytes() != &one.0[..]
+                        {
+                            return super::super::fail("m4-solidity-verify", &o);
+                        }
+                        far[3739] = 0x23;
+                        let o = m.transact(
+                            &super::super::alice(),
+                            &super::super::CUSTOM_ADDR,
+                            Word::ZERO,
+                            &far[..3740],
+                            false,
+                        );
+                        let zero = super::super::word_u(0);
+                        if o.status != Status::Success
+                            || o.output_len != 32
+                            || o.bytes() != &zero.0[..]
+                        {
+                            return super::super::fail("m4-solidity-verify-reject", &o);
+                        }
+                        let _ = hprintln!("m4 Solidity verify ok code {}", VERIFIER_CODE.len());
+                        let _ =
+                            hprintln!("m4 native ok arena {}", core::mem::size_of::<CoreArena>());
                         Ok(())
                     })
                     .ok_or("m4 native bytes alloc")?

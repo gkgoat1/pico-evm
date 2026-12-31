@@ -9,9 +9,9 @@ use core::alloc::Layout;
 use cortex_m_semihosting::hprintln;
 use evm_rt::keccak::keccak;
 use lwe_core::mldsa::{invntt_tomont, ntt, pointwise_montgomery_into, N};
-use lwe_core::mldsa44::{PARAMS, D, GAMMA2};
+use lwe_core::mldsa44::{D, GAMMA2, PARAMS};
 use lwe_core::pic::entry_window;
-use lwe_core::reduce::{decompose, make_hint, power2round, use_hint, Q};
+use lwe_core::reduce::{caddq, decompose, make_hint, power2round, reduce32, use_hint, Q};
 use lwe_core::{params_hash, ImageRef, Op};
 
 use super::step;
@@ -149,23 +149,13 @@ fn relocation_test() -> Result<(), &'static str> {
                                 if base_a == base_b {
                                     return Err("m4 relocation addresses");
                                 }
-                                let status = call_poly_entry(
-                                    base_a,
-                                    LWE_M4_NTT_OFF,
-                                    input,
-                                    actual,
-                                    pool,
-                                );
+                                let status =
+                                    call_poly_entry(base_a, LWE_M4_NTT_OFF, input, actual, pool);
                                 if status != 0 || actual != expected {
                                     return Err("m4 NTT first base");
                                 }
-                                let status = call_poly_entry(
-                                    base_b,
-                                    LWE_M4_NTT_OFF,
-                                    input,
-                                    actual,
-                                    pool,
-                                );
+                                let status =
+                                    call_poly_entry(base_b, LWE_M4_NTT_OFF, input, actual, pool);
                                 if status != 0 || actual != expected {
                                     return Err("m4 NTT second base");
                                 }
@@ -263,9 +253,9 @@ impl CoreArena {
         let Some(end) = start.checked_add(len) else {
             return true;
         };
-        self.secret.iter().any(|range| {
-            range.used && start < range.end && range.start < end
-        })
+        self.secret
+            .iter()
+            .any(|range| range.used && start < range.end && range.start < end)
     }
 
     fn mark_secret(&mut self, start: usize, len: usize) -> Result<(), ()> {
@@ -296,6 +286,17 @@ impl CoreArena {
         b: *mut u8,
         c: *mut u8,
     ) -> Result<u32, &'static str> {
+        self.dispatch_flags(op, 0, a, b, c)
+    }
+
+    fn dispatch_flags(
+        &mut self,
+        op: u16,
+        flags: u32,
+        a: *mut u8,
+        b: *mut u8,
+        c: *mut u8,
+    ) -> Result<u32, &'static str> {
         let image = validated_image(self.image(), &LWE_M4_PIN).map_err(|_| "m4 dispatch image")?;
         if image.pool().len() != self.pool_len {
             return Err("m4 pool changed");
@@ -303,13 +304,9 @@ impl CoreArena {
         let entry = image.entry(op).ok_or("m4 unknown op")?;
         let image_offset = image.entry_image_offset(entry).ok_or("m4 entry offset")?;
         let entry_len = entry.flags as usize * 2;
-        let (window, within) = entry_window(
-            image_offset,
-            entry_len,
-            CODE_WINDOW,
-            image.as_bytes().len(),
-        )
-        .ok_or("m4 entry window")?;
+        let (window, within) =
+            entry_window(image_offset, entry_len, CODE_WINDOW, image.as_bytes().len())
+                .ok_or("m4 entry window")?;
         if self.code_base != window {
             evm_rt::page::fill_window(image.as_bytes(), window, &mut self.code);
             self.code_base = window;
@@ -319,16 +316,16 @@ impl CoreArena {
             .ok_or("m4 entry address")?
             | 1;
         let function: CoreEntry = unsafe { core::mem::transmute(address) };
-        let pool = self.pool.as_ptr() as *const u8;
+        let pool = if matches!(op, x if x == Op::LinComb.id() || x == Op::Reduce.id() || x == Op::Pack.id()) {
+            flags as usize as *const u8
+        } else {
+            self.pool.as_ptr() as *const u8
+        };
         Ok(unsafe { function(a, b, c, pool) })
     }
 }
 
-fn write_poly(
-    arena: &mut CoreArena,
-    handle: usize,
-    poly: &[i32; N],
-) -> Result<(), &'static str> {
+fn write_poly(arena: &mut CoreArena, handle: usize, poly: &[i32; N]) -> Result<(), &'static str> {
     let end = handle.checked_add(N * 4).ok_or("m4 poly handle")?;
     let dst = arena.data.get_mut(handle..end).ok_or("m4 poly bounds")?;
     for (i, c) in poly.iter().enumerate() {
@@ -337,20 +334,11 @@ fn write_poly(
     Ok(())
 }
 
-fn read_poly(
-    arena: &CoreArena,
-    handle: usize,
-    poly: &mut [i32; N],
-) -> Result<(), &'static str> {
+fn read_poly(arena: &CoreArena, handle: usize, poly: &mut [i32; N]) -> Result<(), &'static str> {
     let end = handle.checked_add(N * 4).ok_or("m4 poly handle")?;
     let src = arena.data.get(handle..end).ok_or("m4 poly bounds")?;
     for (i, c) in poly.iter_mut().enumerate() {
-        *c = i32::from_le_bytes([
-            src[i * 4],
-            src[i * 4 + 1],
-            src[i * 4 + 2],
-            src[i * 4 + 3],
-        ]);
+        *c = i32::from_le_bytes([src[i * 4], src[i * 4 + 1], src[i * 4 + 2], src[i * 4 + 3]]);
     }
     Ok(())
 }
@@ -371,7 +359,13 @@ fn core_arena_test() -> Result<(), &'static str> {
                     with_zeroed::<[i32; N], _>(|actual| {
                         write_poly(arena, 0, input)?;
                         let ptr = arena.data_ptr(0, N * 4)?;
-                        if arena.dispatch(Op::Ntt.id(), ptr, core::ptr::null_mut(), core::ptr::null_mut())? != 0 {
+                        if arena.dispatch(
+                            Op::Ntt.id(),
+                            ptr,
+                            core::ptr::null_mut(),
+                            core::ptr::null_mut(),
+                        )? != 0
+                        {
                             return Err("m4 arena NTT status");
                         }
                         read_poly(arena, 0, actual)?;
@@ -381,7 +375,13 @@ fn core_arena_test() -> Result<(), &'static str> {
 
                         invntt_tomont(expected);
                         let ptr = arena.data_ptr(0, N * 4)?;
-                        if arena.dispatch(Op::Intt.id(), ptr, core::ptr::null_mut(), core::ptr::null_mut())? != 0 {
+                        if arena.dispatch(
+                            Op::Intt.id(),
+                            ptr,
+                            core::ptr::null_mut(),
+                            core::ptr::null_mut(),
+                        )? != 0
+                        {
                             return Err("m4 arena INTT status");
                         }
                         read_poly(arena, 0, actual)?;
@@ -406,7 +406,12 @@ fn core_arena_test() -> Result<(), &'static str> {
                         }
                         let ptr = arena.data_ptr(0, N * 4)?;
                         if arena
-                            .dispatch(Op::Dot.id(), ptr, core::ptr::null_mut(), core::ptr::null_mut())
+                            .dispatch(
+                                Op::Dot.id(),
+                                ptr,
+                                core::ptr::null_mut(),
+                                core::ptr::null_mut(),
+                            )
                             .is_ok()
                         {
                             return Err("m4 unknown op accepted");
@@ -432,9 +437,8 @@ fn fill_poly(arena: &mut CoreArena, handle: usize, poly_index: usize) -> Result<
     let end = handle.checked_add(N * 4).ok_or("m4 fill handle")?;
     let dst = arena.data.get_mut(handle..end).ok_or("m4 fill bounds")?;
     for (i, out) in dst.chunks_exact_mut(4).enumerate() {
-        let c = (((i as i32 + 1) * (poly_index as i32 + 1) * 7919
-            + poly_index as i32 * 13)
-            % Q) as i32;
+        let c =
+            (((i as i32 + 1) * (poly_index as i32 + 1) * 7919 + poly_index as i32 * 13) % Q) as i32;
         out.copy_from_slice(&c.to_le_bytes());
     }
     Ok(())
@@ -547,6 +551,112 @@ fn ring_ops_test() -> Result<(), &'static str> {
     }
 }
 
+/// Differential tests for flag-controlled LinComb, Reduce, and Pack entries.
+fn flag_ops_test() -> Result<(), &'static str> {
+    step("m4-flag-ops");
+    unsafe {
+        with_zeroed::<CoreArena, _>(|arena| {
+            arena.init(LWE_M4_IMAGE, &LWE_M4_PIN)?;
+            with_zeroed::<[i32; N], _>(|a| {
+                with_zeroed::<[i32; N], _>(|b| {
+                    with_zeroed::<[i32; N], _>(|expected| {
+                        with_zeroed::<[i32; N], _>(|actual| {
+                            for i in 0..N {
+                                a[i] = (i as i32 * 7919 + 13) % Q;
+                                b[i] = (i as i32 * 104729 + 17) % Q;
+                                expected[i] = reduce32(a[i].wrapping_sub(b[i]));
+                            }
+                            write_poly(arena, 0, a)?;
+                            write_poly(arena, 1024, b)?;
+                            let out = arena.data_ptr(2048, N * 4)?;
+                            let pa = arena.data_ptr(0, N * 4)?;
+                            let pb = arena.data_ptr(1024, N * 4)?;
+                            if arena.dispatch_flags(Op::LinComb.id(), 1, out, pa, pb)? != 0 {
+                                return Err("m4 lincomb status");
+                            }
+                            read_poly(arena, 2048, actual)?;
+                            if actual != expected {
+                                return Err("m4 lincomb vector");
+                            }
+
+                            for i in 0..N {
+                                expected[i] = reduce32(a[i]);
+                            }
+                            let out = arena.data_ptr(2048, N * 4)?;
+                            let input = arena.data_ptr(0, N * 4)?;
+                            if arena.dispatch_flags(
+                                Op::Reduce.id(),
+                                0,
+                                out,
+                                input,
+                                core::ptr::null_mut(),
+                            )? != 0
+                            {
+                                return Err("m4 reduce status");
+                            }
+                            read_poly(arena, 2048, actual)?;
+                            if actual != expected {
+                                return Err("m4 reduce vector");
+                            }
+
+                            for i in 0..N {
+                                expected[i] = caddq(a[i]);
+                            }
+                            let out = arena.data_ptr(2048, N * 4)?;
+                            let input = arena.data_ptr(0, N * 4)?;
+                            if arena.dispatch_flags(
+                                Op::Reduce.id(),
+                                1,
+                                out,
+                                input,
+                                core::ptr::null_mut(),
+                            )? != 0
+                            {
+                                return Err("m4 caddq status");
+                            }
+                            read_poly(arena, 2048, actual)?;
+                            if actual != expected {
+                                return Err("m4 caddq vector");
+                            }
+
+                            for (i, c) in a.iter_mut().enumerate() {
+                                *c = (i % 44) as i32;
+                            }
+                            write_poly(arena, 0, a)?;
+                            let packed = lwe_core::mldsa44::polyw1_pack(a);
+                            let out = arena.data_ptr(3072, 192)?;
+                            let input = arena.data_ptr(0, N * 4)?;
+                            if arena.dispatch_flags(
+                                Op::Pack.id(),
+                                1,
+                                out,
+                                input,
+                                core::ptr::null_mut(),
+                            )? != 0
+                            {
+                                return Err("m4 pack status");
+                            }
+                            if arena.data[3072..3072 + 192] != packed[..] {
+                                return Err("m4 pack vector");
+                            }
+                            if arena.code_base != 6656 {
+                                return Err("m4 pack was not paged");
+                            }
+                            let _ = hprintln!("m4 flag ops ok code-window {}", arena.code_base);
+                            Ok(())
+                        })
+                        .ok_or("m4 flag actual alloc")?
+                    })
+                    .ok_or("m4 flag expected alloc")?
+                })
+                .ok_or("m4 flag b alloc")?
+            })
+            .ok_or("m4 flag a alloc")?
+        })
+        .ok_or("m4 flag CoreArena alloc")?
+    }
+}
+
 fn rounding_input(poly: &mut [i32; N]) {
     for (i, c) in poly.iter_mut().enumerate() {
         *c = (i as i32 * 7919 + 13) % Q;
@@ -621,7 +731,13 @@ fn rounding_test() -> Result<(), &'static str> {
                             }
                             let out = arena.data_ptr(R_OUT, N * 4)?;
                             let input = arena.data_ptr(R_IN, N * 4)?;
-                            if arena.dispatch(Op::HighBits.id(), out, input, core::ptr::null_mut())? != 0 {
+                            if arena.dispatch(
+                                Op::HighBits.id(),
+                                out,
+                                input,
+                                core::ptr::null_mut(),
+                            )? != 0
+                            {
                                 return Err("m4 highbits status");
                             }
                             read_poly(arena, R_OUT, b)?;
@@ -630,7 +746,13 @@ fn rounding_test() -> Result<(), &'static str> {
                             }
                             let out = arena.data_ptr(R_OUT, N * 4)?;
                             let input = arena.data_ptr(R_IN, N * 4)?;
-                            if arena.dispatch(Op::LowBits.id(), out, input, core::ptr::null_mut())? != 0 {
+                            if arena.dispatch(
+                                Op::LowBits.id(),
+                                out,
+                                input,
+                                core::ptr::null_mut(),
+                            )? != 0
+                            {
                                 return Err("m4 lowbits status");
                             }
                             read_poly(arena, R_OUT, b)?;
@@ -711,5 +833,6 @@ pub fn self_test() -> Result<(), &'static str> {
     relocation_test()?;
     core_arena_test()?;
     ring_ops_test()?;
+    flag_ops_test()?;
     rounding_test()
 }
