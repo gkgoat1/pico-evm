@@ -71,7 +71,7 @@ Prototype: `lwe-device-prototype-44a55fd`
 - **Approach:** connect the M1 signer/verifier to manifest entries. Use a small EVM driver first, then the full program when M1 lands.
 - **Touches:** EVM contracts and pin libraries.
 - **Test seam:** EVM bytecode transactions on QEMU.
-- **Acceptance:** [ ] an EVM driver calls NTT and reads the result　[ ] the M1 program matches the prototype　[ ] unsupported entries revert.
+- **Acceptance:** [x] an EVM driver calls NTT and reads the result　[ ] the M1 program matches the prototype　[x] unsupported entries revert.
 - **Hard part:** M1 is not implemented, so full M4 cannot be claimed before that dependency lands.
 
 ## 3. Phases
@@ -168,3 +168,4 @@ Prototype: `lwe-device-prototype-44a55fd`
 - 2026-12-31: Phase 2 passed. Strict parsing and 512-byte CoreArena windows ran NTT and paged INTT with exact vectors; bad pins and unknown ops failed closed.
 - 2026-12-31: Phase 3 passed. All 11 NTT/INTT/pointwise/MATVEC/rounding entries matched Rust in QEMU. The complete image is 6,464 B and CoreArena is 34,320 B.
 - 2026-12-31: Phase 4 passed. Native id 3 completed public NTT/POINTWISE calls, PARAMS, chunked LOAD/READ, and negative tests. Secret inputs and derived outputs reject READ. M4-only, prototype-only, combined, and default QEMU builds pass; CoreArena is 34,516 B with secret metadata.
+- 2026-12-31: Phase 5 driver passed. A 220-byte EVM program performed LOAD, NTT, and READ through the interpreter and returned the exact 1,024-byte result. Full Phase 5 remains open because the M1 Solidity signer/verifier is not implemented.

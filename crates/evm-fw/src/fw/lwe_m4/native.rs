@@ -1,7 +1,8 @@
 //! Native id 3 transport for generated core images.
 
+use evm_rt::bc::Bc;
 use evm_rt::machine::{Machine, NativeCtx, Outcome, Status, VerifyMode};
-use evm_rt::word::Word;
+use evm_rt::word::{self, Word};
 
 use super::*;
 
@@ -281,6 +282,51 @@ pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
     }
 }
 
+fn mstore_word(code: &mut Bc, offset: usize, value: u32) {
+    let word = super::super::word_u(value as u64);
+    code.push_word(&word.0);
+    code.push_u64(offset as u64);
+    code.op(0x52);
+}
+
+fn write_header(code: &mut Bc, op: u32, a: u32, b: u32, c: u32, flags: u32) {
+    mstore_word(code, 0, op);
+    mstore_word(code, 32, a);
+    mstore_word(code, 64, b);
+    mstore_word(code, 96, c);
+    mstore_word(code, 128, flags);
+}
+
+fn call_native(code: &mut Bc, args_size: usize, return_size: usize) {
+    code.push_u64(return_size as u64);
+    code.push1(0); // return offset
+    code.push_u64(args_size as u64);
+    code.push1(0); // argument offset
+    code.push1(0); // value
+    code.push_word(&word::address_word(&ADDRESS).0);
+    code.push1(0); // gas
+    code.op(0xf1);
+    // Revert through an invalid jump when CALL returns zero.
+    code.push1(0).op(0x14).push1(0).op(0x57);
+}
+
+/// EVM-resident LOAD -> NTT -> READ driver.  Calldata is one polynomial.
+fn driver_code() -> Bc {
+    let mut code = Bc::new();
+    code.push_u64((N * 4) as u64)
+        .push1(0)
+        .push_u64(HEADER as u64)
+        .op(0x37); // CALLDATACOPY (160, 0, 1024)
+    write_header(&mut code, OP_LOAD, 0, 0, (N * 4) as u32, 0);
+    call_native(&mut code, HEADER + N * 4, 32);
+    write_header(&mut code, Op::Ntt.id() as u32, 0, NO_HANDLE, 1024, 0);
+    call_native(&mut code, HEADER, 32);
+    write_header(&mut code, OP_READ, 1024, 0, (N * 4) as u32, 0);
+    call_native(&mut code, HEADER, N * 4);
+    code.push_u64((N * 4) as u64).push1(0).op(0xf3);
+    code
+}
+
 fn put_word(buf: &mut [u8], at: usize, value: u32) {
     buf[at..at + 32].fill(0);
     buf[at + 28..at + 32].copy_from_slice(&value.to_be_bytes());
@@ -393,6 +439,49 @@ pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
                         super::super::expect_status("m4-native-bad-handle", &o, Status::Revert)?;
                         let o = request(m, Op::Dot.id() as u32, 0, NO_HANDLE, 1024, 0, &[]);
                         super::super::expect_status("m4-native-unknown-op", &o, Status::Revert)?;
+
+                        // Execute the same flow as EVM bytecode, not a direct
+                        // native call.  Reuse the post-op_suite FAR storage so
+                        // this test adds no static buffer to the image.
+                        step("m4-evm-driver");
+                        expected.copy_from_slice(input);
+                        ntt(expected);
+                        poly_bytes(input, bytes);
+                        let driver = driver_code();
+                        let far = &mut *core::ptr::addr_of_mut!(super::super::FAR);
+                        if driver.len > far.len() {
+                            return Err("m4 driver too large");
+                        }
+                        far[..driver.len].copy_from_slice(driver.as_slice());
+                        super::super::upsert(
+                            super::super::RAW_ADDR,
+                            far.as_ptr(),
+                            driver.len,
+                            &[],
+                        );
+                        m.clear_code_cache();
+                        let o = m.transact(
+                            &super::super::alice(),
+                            &super::super::RAW_ADDR,
+                            Word::ZERO,
+                            bytes,
+                            false,
+                        );
+                        if o.status != Status::Success || o.output_len != N * 4 {
+                            return super::super::fail("m4-evm-driver", &o);
+                        }
+                        for (i, c) in other.iter_mut().enumerate() {
+                            *c = i32::from_le_bytes([
+                                o.bytes()[i * 4],
+                                o.bytes()[i * 4 + 1],
+                                o.bytes()[i * 4 + 2],
+                                o.bytes()[i * 4 + 3],
+                            ]);
+                        }
+                        if other != expected {
+                            return Err("m4-evm-driver-vector");
+                        }
+                        let _ = hprintln!("m4 EVM driver ok code {}", driver.len);
                         let _ = hprintln!("m4 native ok arena {}", core::mem::size_of::<CoreArena>());
                         Ok(())
                     })
