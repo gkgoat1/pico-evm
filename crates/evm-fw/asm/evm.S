@@ -248,8 +248,9 @@ FN evm_push_u32
     pop {r4, r5, r6, pc}
 
 @ r0 offset, r1 size. Size 0 does not expand. Returns 0 or ST_OOM.
-@ Growth inside the 8192-byte window is zeroed in place. Past that, the
-@ logical length moves and the cold bytes stay in the sealed store.
+@ The logical end rounds up to a 32-byte word, with overflow checked before
+@ rounding. Growth inside the 8192-byte window is zeroed in place. Past that,
+@ the logical length moves and the cold bytes stay in the sealed store.
 FN evm_mexpand
     PRO
     cmp r1, #0
@@ -257,6 +258,10 @@ FN evm_mexpand
     adds r2, r0, r1
     cmp r2, r0
     blo 1f
+    adds r2, #31
+    bcs 1f
+    lsrs r2, r2, #5
+    lsls r2, r2, #5
     ldr r3, [r4, #20]
     cmp r2, r3
     bhi 1f

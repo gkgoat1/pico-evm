@@ -644,6 +644,15 @@ mod fw {
             return fail("revert", &o);
         }
 
+        step("msize-rounds-memory");
+        b.len = 0;
+        b.push1(0x2a).push1(0).op(0x53).op(0x59).ret_top();
+        expect_word(
+            "msize-rounds-memory",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &word_u(32),
+        )?;
+
         step("calldata");
         b.len = 0;
         b.push1(0).op(0x35).ret_top();
@@ -821,6 +830,15 @@ mod fw {
             "keccakf1600",
             &run_bc(m, &b, &[], Word::ZERO),
             &Word(want_kf),
+        )?;
+
+        step("keccakf1600-msize");
+        b.len = 0;
+        b.push1(1).op(0x21).op(0x59).ret_top();
+        expect_word(
+            "keccakf1600-msize",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &word_u(224),
         )?;
 
         step("call-sha256");

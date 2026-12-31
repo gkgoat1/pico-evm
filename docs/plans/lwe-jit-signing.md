@@ -363,7 +363,11 @@ little-endian bytes and calls 0x21 through the checked `evm-build` IR transform.
 The previous `Shake` library is retained unchanged for chain targets. Exact
 ML-DSA sign/verify vectors, default, M4-only, and combined QEMU suites pass.
 The executable `EvmSpec` model and vectors also pass through the Lean axiom
-gate. The memory-aware `EvmRef`/Thumb agreement theorem remains open.
+gate. Preparing the agreement proof exposed and fixed a shared firmware bug:
+`evm_mexpand` now rounds the logical end up to 32 bytes with overflow checks.
+QEMU regressions cover `MSIZE` after a one-byte write and `KECCAKF1600` at
+offset 1; default, M4-only, and combined suites pass. The memory-aware
+`EvmRef`/Thumb agreement theorem remains open.
 
 Both schemes hash through Keccak-f[1600], and neither can use `KECCAK256`:
 
