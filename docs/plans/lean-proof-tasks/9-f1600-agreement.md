@@ -60,12 +60,13 @@
 
 ## Remaining
 
-- Instantiate the remaining ABI seam: handler-entry prologue, dispatch/fetch PC,
-  cap/length/memory-base frame reads, and the `EvmHost` function/user loads.
-  The current handler theorems take those values and post-body continuation
-  reads as explicit premises. Compose the resulting instantiated theorem with
-  `f1600_agreement` for a single monolithic statement if desired; the present
-  proofs are already composable through their shared `m'` and body equation.
+- `ThumbF1600HandlerAgreement.f1600_handler_agreement` is the monolithic join
+  of EvmSpec, the extracted reference, the Thumb body, `DONE`, and
+  `MemoryFrameMatch`, gated alongside the layer theorems. Frame fields, host
+  table entries, exit-read layouts, and the host callback contract remain
+  explicit premises; handler-entry prologue and dispatch/fetch PC stay in
+  `ThumbDispatch`/`ThumbReturn` as before.
+- Host permutation correctness beyond the existing vectors remains separate.
 - Prove or explicitly assume the host permutation implementation beyond the
   existing executable vectors. Do not silently turn the host hypothesis into a
   claimed host correctness theorem.

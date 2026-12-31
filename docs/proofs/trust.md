@@ -129,8 +129,10 @@ the full running record.
   memory-aware model/reference agreement for success, underflow, and out-of-gas
   in the resident window. `ThumbF1600` proves the core pop/fit/offset/expansion/
   host-writeback/status/`DONE` projection and its reference stack/memory
-  agreement. Handler-entry/dispatch and host-table ABI instantiation, and host
-  permutation correctness beyond vectors, remain open; see
+  agreement, joined monolithically by
+  `ThumbF1600HandlerAgreement.f1600_handler_agreement` with frame fields, host
+  table entries, and the host callback contract as explicit premises. Host
+  permutation correctness beyond vectors remains open; see
   `docs/plans/lean-proof-tasks/9-f1600-agreement.md`.
 
 ### MPC reference (`crates/mpc-ref`)
