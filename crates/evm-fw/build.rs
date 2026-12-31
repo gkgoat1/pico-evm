@@ -39,6 +39,16 @@ fn main() {
         std::fs::write(out.clone() + "/lwe_m4.rs", meta).unwrap();
         println!("cargo:rerun-if-changed=../lwe-jit/asm/ntt.S");
         println!("cargo:rerun-if-changed=../lwe-jit/asm/intt.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/mont.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pointwise.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pointwise_acc.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/matvec.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/power2round.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/decompose.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/highbits.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/lowbits.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/makehint.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/usehint.S");
         println!("cargo:rerun-if-changed=../lwe-jit/src/lib.rs");
     }
     let evm = std::fs::read_to_string("asm/evm.S").expect("evm.S");

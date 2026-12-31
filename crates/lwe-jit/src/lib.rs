@@ -15,6 +15,81 @@ use lwe_core::{params_hash, Arch, Entry, Image, Op, Params};
 
 const NTT_ASM: &str = include_str!("../asm/ntt.S");
 const INTT_ASM: &str = include_str!("../asm/intt.S");
+const MONT_ASM: &str = include_str!("../asm/mont.S");
+const POINTWISE_ASM: &str = include_str!("../asm/pointwise.S");
+const POINTWISE_ACC_ASM: &str = include_str!("../asm/pointwise_acc.S");
+const MATVEC_ASM: &str = include_str!("../asm/matvec.S");
+const POWER2ROUND_ASM: &str = include_str!("../asm/power2round.S");
+const DECOMPOSE_ASM: &str = include_str!("../asm/decompose.S");
+const HIGHBITS_ASM: &str = include_str!("../asm/highbits.S");
+const LOWBITS_ASM: &str = include_str!("../asm/lowbits.S");
+const MAKEHINT_ASM: &str = include_str!("../asm/makehint.S");
+const USEHINT_ASM: &str = include_str!("../asm/usehint.S");
+
+struct ExtraEntry {
+    name: &'static str,
+    op: Op,
+    asm: &'static str,
+    suffix: &'static str,
+}
+
+const EXTRA_ENTRIES: &[ExtraEntry] = &[
+    ExtraEntry {
+        name: "lwe_pointwise",
+        op: Op::Pointwise,
+        asm: POINTWISE_ASM,
+        suffix: "_pw",
+    },
+    ExtraEntry {
+        name: "lwe_pointwise_acc",
+        op: Op::PointwiseAcc,
+        asm: POINTWISE_ACC_ASM,
+        suffix: "_pa",
+    },
+    ExtraEntry {
+        name: "lwe_matvec",
+        op: Op::MatVec,
+        asm: MATVEC_ASM,
+        suffix: "_mv",
+    },
+    ExtraEntry {
+        name: "lwe_power2round",
+        op: Op::Power2Round,
+        asm: POWER2ROUND_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_decompose",
+        op: Op::Decompose,
+        asm: DECOMPOSE_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_highbits",
+        op: Op::HighBits,
+        asm: HIGHBITS_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_lowbits",
+        op: Op::LowBits,
+        asm: LOWBITS_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_makehint",
+        op: Op::MakeHint,
+        asm: MAKEHINT_ASM,
+        suffix: "",
+    },
+    ExtraEntry {
+        name: "lwe_usehint",
+        op: Op::UseHint,
+        asm: USEHINT_ASM,
+        suffix: "",
+    },
+];
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
@@ -87,6 +162,13 @@ fn symbol(object: &Path, name: &str) -> Result<(u32, u32), Error> {
     err(format!("missing symbol {name}"))
 }
 
+fn render_helpers(suffix: &str) -> String {
+    MONT_ASM
+        .replace(".Lmont_product", &format!(".Lmont_product{suffix}"))
+        .replace(".Lmul64", &format!(".Lmul64{suffix}"))
+        .replace(".Lmont_no_borrow", &format!(".Lmont_no_borrow{suffix}"))
+}
+
 /// Generate the initial ML-DSA-44 image.  Other parameter sets are rejected
 /// until their assembly templates and conformance vectors are added.
 pub fn generate(params: &Params) -> Result<Image, Error> {
@@ -97,8 +179,15 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
     let source = temp.path().join("core.S");
     let object = temp.path().join("core.o");
     let binary = temp.path().join("code.bin");
-    fs::write(&source, format!("{NTT_ASM}\n{INTT_ASM}"))
-        .map_err(|e| Error(format!("write assembly: {e}")))?;
+    let mut assembly = format!("{NTT_ASM}\n{INTT_ASM}\n");
+    for extra in EXTRA_ENTRIES {
+        assembly.push_str(extra.asm);
+        if !extra.suffix.is_empty() {
+            assembly.push_str(&render_helpers(extra.suffix));
+        }
+        assembly.push_str(&format!(".align 2\n.size {0}, .-{0}\n\n", extra.name));
+    }
+    fs::write(&source, assembly).map_err(|e| Error(format!("write assembly: {e}")))?;
     run(
         "arm-none-eabi-gcc",
         &[
@@ -133,23 +222,32 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
         ],
     )?;
     let code = fs::read(&binary).map_err(|e| Error(format!("read code: {e}")))?;
-    let (ntt_off, ntt_size) = symbol(&object, "lwe_ntt")?;
-    let (intt_off, intt_size) = symbol(&object, "lwe_intt")?;
-    if ntt_off != 0
-        || ntt_size == 0
-        || intt_off < ntt_off + ntt_size
-        || intt_off % 512 != 0
-        || intt_size == 0
-        || (ntt_off + ntt_size) % 2 != 0
-        || (intt_off + intt_size) % 2 != 0
-        || intt_off as usize + intt_size as usize != code.len()
-    {
+    let mut symbols = vec![
+        (Op::Ntt, symbol(&object, "lwe_ntt")?),
+        (Op::Intt, symbol(&object, "lwe_intt")?),
+    ];
+    for extra in EXTRA_ENTRIES {
+        symbols.push((extra.op, symbol(&object, extra.name)?));
+    }
+    let mut previous_end = 0u32;
+    for (index, (_, (off, size))) in symbols.iter().enumerate() {
+        let end = off.checked_add(*size).ok_or_else(|| Error("entry overflow".into()))?;
+        if *size == 0
+            || size % 2 != 0
+            || (index == 0 && *off != 0)
+            || (index > 0 && (*off % 512 != 0 || *off < previous_end))
+        {
+            return err(format!("invalid entry layout at index {index}: {off}+{size}"));
+        }
+        previous_end = end;
+    }
+    if previous_end as usize != code.len() {
         return err(format!(
-            "invalid entry layout: NTT={ntt_off}+{ntt_size} INTT={intt_off}+{intt_size} code={}",
+            "entry table ends at {previous_end}, code length is {}",
             code.len()
         ));
     }
-    let entry = |op: Op, off: u32, size: u32| -> Result<Entry, Error> {
+    let entry = |op: Op, (off, size): (u32, u32)| -> Result<Entry, Error> {
         Ok(Entry {
             op: op.id(),
             flags: u16::try_from(size / 2).map_err(|_| Error("entry too large".into()))?,
@@ -167,10 +265,10 @@ pub fn generate(params: &Params) -> Result<Image, Error> {
         scratch_bytes: 0,
         stack_bytes: 512,
         code,
-        entries: vec![
-            entry(Op::Ntt, ntt_off, ntt_size)?,
-            entry(Op::Intt, intt_off, intt_size)?,
-        ],
+        entries: symbols
+            .iter()
+            .map(|(op, offsets)| entry(*op, *offsets))
+            .collect::<Result<Vec<_>, _>>()?,
         pool,
     };
     validate(&image)?;
@@ -211,22 +309,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_relocation_free_ntt_image() {
+    fn generates_relocation_free_core_image() {
         let image = generate(&lwe_core::mldsa44::PARAMS).unwrap();
         assert_eq!(image.version, 1);
         assert_eq!(image.arch, Arch::Thumb1Pic as u16);
-        assert_eq!(image.entries.len(), 2);
+        assert_eq!(image.entries.len(), 11);
         assert_eq!(image.entries[0].op, Op::Ntt.id());
         assert_eq!(image.entries[1].op, Op::Intt.id());
-        assert_eq!(image.entries[1].off % 512, 0);
-        assert!(image.code.len() > 512);
+        assert_eq!(image.entries[2].op, Op::Pointwise.id());
+        assert_eq!(image.entries[3].op, Op::PointwiseAcc.id());
+        assert_eq!(image.entries[4].op, Op::MatVec.id());
+        assert_eq!(image.entries[5].op, Op::Power2Round.id());
+        assert_eq!(image.entries[6].op, Op::Decompose.id());
+        assert_eq!(image.entries[7].op, Op::HighBits.id());
+        assert_eq!(image.entries[8].op, Op::LowBits.id());
+        assert_eq!(image.entries[9].op, Op::MakeHint.id());
+        assert_eq!(image.entries[10].op, Op::UseHint.id());
+        assert!(image.entries.iter().all(|entry| entry.off % 512 == 0));
+        assert!(image.code.len() > 5120);
         assert_eq!(image.pool.len(), 256 * 4);
         assert!(image.entries[0].flags as usize * 2 <= image.code.len());
         let bytes = image.encode();
         assert_eq!(&bytes[..4], b"LWE1");
         assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 1);
         println!(
-            "NTT code={} B pool={} B image={} B",
+            "core code={} B pool={} B image={} B",
             image.code.len(),
             image.pool.len(),
             bytes.len()

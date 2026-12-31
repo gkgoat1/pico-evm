@@ -8,10 +8,10 @@ use core::alloc::Layout;
 
 use cortex_m_semihosting::hprintln;
 use evm_rt::keccak::keccak;
-use lwe_core::mldsa::{invntt_tomont, ntt, N};
-use lwe_core::mldsa44::PARAMS;
+use lwe_core::mldsa::{invntt_tomont, ntt, pointwise_montgomery_into, N};
+use lwe_core::mldsa44::{PARAMS, D, GAMMA2};
 use lwe_core::pic::entry_window;
-use lwe_core::reduce::Q;
+use lwe_core::reduce::{decompose, make_hint, power2round, use_hint, Q};
 use lwe_core::{params_hash, ImageRef, Op};
 
 use super::step;
@@ -22,6 +22,19 @@ const CODE_WINDOW: usize = 512;
 const POOL_WINDOW: usize = 1024;
 const DATA_BYTES: usize = 32 * 1024;
 const MAX_ENTRY_STACK: u16 = 512;
+
+const MAT_A: usize = 0;
+const MAT_V: usize = 16 * 1024;
+const MAT_OUT: usize = 20 * 1024;
+const MAT_EXPECTED: usize = 24 * 1024;
+const PW_OUT: usize = 28 * 1024;
+const PW_A: usize = 29 * 1024;
+const PW_B: usize = 30 * 1024;
+const PW_EXPECTED: usize = 31 * 1024;
+const R_IN: usize = 0;
+const R_A: usize = 1024;
+const R_OUT: usize = 2048;
+const R_OUT2: usize = 3072;
 
 type CoreEntry = extern "C" fn(*mut u8, *mut u8, *mut u8, *const u8) -> u32;
 
@@ -354,7 +367,288 @@ fn core_arena_test() -> Result<(), &'static str> {
     }
 }
 
+fn fill_poly(arena: &mut CoreArena, handle: usize, poly_index: usize) -> Result<(), &'static str> {
+    let end = handle.checked_add(N * 4).ok_or("m4 fill handle")?;
+    let dst = arena.data.get_mut(handle..end).ok_or("m4 fill bounds")?;
+    for (i, out) in dst.chunks_exact_mut(4).enumerate() {
+        let c = (((i as i32 + 1) * (poly_index as i32 + 1) * 7919
+            + poly_index as i32 * 13)
+            % Q) as i32;
+        out.copy_from_slice(&c.to_le_bytes());
+    }
+    Ok(())
+}
+
+/// Differential tests for pointwise, accumulating pointwise, and 4x4 MATVEC.
+fn ring_ops_test() -> Result<(), &'static str> {
+    step("m4-ring-ops");
+    unsafe {
+        with_zeroed::<CoreArena, _>(|arena| {
+            arena.init(LWE_M4_IMAGE, &LWE_M4_PIN)?;
+            with_zeroed::<[i32; N], _>(|a| {
+                with_zeroed::<[i32; N], _>(|b| {
+                    with_zeroed::<[i32; N], _>(|acc| {
+                        with_zeroed::<[i32; N], _>(|tmp| {
+                            // POINTWISE
+                            fill_poly(arena, PW_A, 31)?;
+                            fill_poly(arena, PW_B, 32)?;
+                            read_poly(arena, PW_A, a)?;
+                            read_poly(arena, PW_B, b)?;
+                            pointwise_montgomery_into(a, b, acc);
+                            write_poly(arena, PW_EXPECTED, acc)?;
+                            let out = arena.data_ptr(PW_OUT, N * 4)?;
+                            let pa = arena.data_ptr(PW_A, N * 4)?;
+                            let pb = arena.data_ptr(PW_B, N * 4)?;
+                            if arena.dispatch(Op::Pointwise.id(), out, pa, pb)? != 0 {
+                                return Err("m4 pointwise status");
+                            }
+                            read_poly(arena, PW_OUT, acc)?;
+                            read_poly(arena, PW_EXPECTED, tmp)?;
+                            if acc != tmp {
+                                return Err("m4 pointwise vector");
+                            }
+
+                            // POINTWISE_ACC
+                            fill_poly(arena, PW_OUT, 33)?;
+                            read_poly(arena, PW_OUT, acc)?;
+                            pointwise_montgomery_into(a, b, tmp);
+                            for i in 0..N {
+                                acc[i] += tmp[i];
+                            }
+                            write_poly(arena, PW_EXPECTED, acc)?;
+                            let out = arena.data_ptr(PW_OUT, N * 4)?;
+                            let pa = arena.data_ptr(PW_A, N * 4)?;
+                            let pb = arena.data_ptr(PW_B, N * 4)?;
+                            if arena.dispatch(Op::PointwiseAcc.id(), out, pa, pb)? != 0 {
+                                return Err("m4 pointwise-acc status");
+                            }
+                            read_poly(arena, PW_OUT, acc)?;
+                            read_poly(arena, PW_EXPECTED, tmp)?;
+                            if acc != tmp {
+                                return Err("m4 pointwise-acc vector");
+                            }
+
+                            // Fill A[4][4] and v[4], then compute the reference
+                            // one row at a time in the same data arena.
+                            for p in 0..16 {
+                                fill_poly(arena, MAT_A + p * N * 4, p)?;
+                            }
+                            for p in 0..4 {
+                                fill_poly(arena, MAT_V + p * N * 4, 16 + p)?;
+                            }
+                            for row in 0..4 {
+                                for col in 0..4 {
+                                    read_poly(arena, MAT_A + (row * 4 + col) * N * 4, a)?;
+                                    read_poly(arena, MAT_V + col * N * 4, b)?;
+                                    if col == 0 {
+                                        pointwise_montgomery_into(a, b, acc);
+                                    } else {
+                                        pointwise_montgomery_into(a, b, tmp);
+                                        for i in 0..N {
+                                            acc[i] += tmp[i];
+                                        }
+                                    }
+                                }
+                                write_poly(arena, MAT_EXPECTED + row * N * 4, acc)?;
+                            }
+                            let out = arena.data_ptr(MAT_OUT, 4 * N * 4)?;
+                            let mat = arena.data_ptr(MAT_A, 16 * N * 4)?;
+                            let vec = arena.data_ptr(MAT_V, 4 * N * 4)?;
+                            if arena.dispatch(Op::MatVec.id(), out, mat, vec)? != 0 {
+                                return Err("m4 matvec status");
+                            }
+                            for row in 0..4 {
+                                read_poly(arena, MAT_OUT + row * N * 4, acc)?;
+                                read_poly(arena, MAT_EXPECTED + row * N * 4, tmp)?;
+                                if acc != tmp {
+                                    return Err("m4 matvec vector");
+                                }
+                            }
+                            if arena.code_base != 2048 {
+                                return Err("m4 matvec was not paged");
+                            }
+                            let _ = hprintln!(
+                                "m4 pointwise/acc/matvec ok code-window {} image {}",
+                                arena.code_base,
+                                LWE_M4_IMAGE_LEN
+                            );
+                            Ok(())
+                        })
+                        .ok_or("m4 ring tmp alloc")?
+                    })
+                    .ok_or("m4 ring acc alloc")?
+                })
+                .ok_or("m4 ring b alloc")?
+            })
+            .ok_or("m4 ring a alloc")?
+        })
+        .ok_or("m4 ring CoreArena alloc")?
+    }
+}
+
+fn rounding_input(poly: &mut [i32; N]) {
+    for (i, c) in poly.iter_mut().enumerate() {
+        *c = (i as i32 * 7919 + 13) % Q;
+    }
+    poly[0] = 0;
+    poly[1] = 1;
+    poly[2] = GAMMA2;
+    poly[3] = GAMMA2 + 1;
+    poly[4] = (Q - 1) / 2;
+    poly[5] = Q - 1;
+    poly[6] = 43 * 2 * GAMMA2;
+    poly[7] = 43 * 2 * GAMMA2 + 1;
+}
+
+/// Differential tests for the complete ML-DSA-44 rounding family.
+fn rounding_test() -> Result<(), &'static str> {
+    step("m4-rounding");
+    unsafe {
+        with_zeroed::<CoreArena, _>(|arena| {
+            arena.init(LWE_M4_IMAGE, &LWE_M4_PIN)?;
+            with_zeroed::<[i32; N], _>(|a| {
+                with_zeroed::<[i32; N], _>(|b| {
+                    with_zeroed::<[i32; N], _>(|acc| {
+                        with_zeroed::<[i32; N], _>(|tmp| {
+                            // Power2Round
+                            rounding_input(a);
+                            write_poly(arena, R_IN, a)?;
+                            for i in 0..N {
+                                let (hi, lo) = power2round(a[i], D);
+                                acc[i] = hi;
+                                tmp[i] = lo;
+                            }
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let input = arena.data_ptr(R_IN, N * 4)?;
+                            let out2 = arena.data_ptr(R_OUT2, N * 4)?;
+                            if arena.dispatch(Op::Power2Round.id(), out, input, out2)? != 0 {
+                                return Err("m4 power2round status");
+                            }
+                            read_poly(arena, R_OUT, a)?;
+                            read_poly(arena, R_OUT2, b)?;
+                            if a != acc || b != tmp {
+                                return Err("m4 power2round vector");
+                            }
+
+                            // Decompose
+                            rounding_input(a);
+                            write_poly(arena, R_IN, a)?;
+                            for i in 0..N {
+                                let (hi, lo) = decompose(a[i], GAMMA2);
+                                acc[i] = hi;
+                                tmp[i] = lo;
+                            }
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let input = arena.data_ptr(R_IN, N * 4)?;
+                            let out2 = arena.data_ptr(R_OUT2, N * 4)?;
+                            if arena.dispatch(Op::Decompose.id(), out, input, out2)? != 0 {
+                                return Err("m4 decompose status");
+                            }
+                            read_poly(arena, R_OUT, a)?;
+                            read_poly(arena, R_OUT2, b)?;
+                            if a != acc || b != tmp {
+                                return Err("m4 decompose vector");
+                            }
+
+                            // HighBits and LowBits
+                            rounding_input(a);
+                            write_poly(arena, R_IN, a)?;
+                            for i in 0..N {
+                                let (hi, lo) = decompose(a[i], GAMMA2);
+                                acc[i] = hi;
+                                tmp[i] = lo;
+                            }
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let input = arena.data_ptr(R_IN, N * 4)?;
+                            if arena.dispatch(Op::HighBits.id(), out, input, core::ptr::null_mut())? != 0 {
+                                return Err("m4 highbits status");
+                            }
+                            read_poly(arena, R_OUT, b)?;
+                            if b != acc {
+                                return Err("m4 highbits vector");
+                            }
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let input = arena.data_ptr(R_IN, N * 4)?;
+                            if arena.dispatch(Op::LowBits.id(), out, input, core::ptr::null_mut())? != 0 {
+                                return Err("m4 lowbits status");
+                            }
+                            read_poly(arena, R_OUT, b)?;
+                            if b != tmp {
+                                return Err("m4 lowbits vector");
+                            }
+
+                            // MakeHint, including exact -gamma2 cases.
+                            rounding_input(a);
+                            a[0] = GAMMA2 + 1;
+                            a[1] = -GAMMA2 - 1;
+                            a[2] = -GAMMA2;
+                            a[3] = -GAMMA2;
+                            a[4] = 0;
+                            a[5] = GAMMA2;
+                            for i in 0..N {
+                                b[i] = (i % 3) as i32;
+                            }
+                            b[2] = 1;
+                            b[3] = 0;
+                            write_poly(arena, R_IN, a)?;
+                            write_poly(arena, R_A, b)?;
+                            for i in 0..N {
+                                acc[i] = make_hint(a[i], b[i], GAMMA2) as i32;
+                            }
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let a0 = arena.data_ptr(R_IN, N * 4)?;
+                            let a1 = arena.data_ptr(R_A, N * 4)?;
+                            if arena.dispatch(Op::MakeHint.id(), out, a0, a1)? != 0 {
+                                return Err("m4 makehint status");
+                            }
+                            read_poly(arena, R_OUT, a)?;
+                            if a != acc {
+                                return Err("m4 makehint vector");
+                            }
+
+                            // UseHint with alternating zero and nonzero hints.
+                            rounding_input(a);
+                            for i in 0..N {
+                                b[i] = (i % 2) as i32;
+                                acc[i] = use_hint(a[i], b[i] as u32, GAMMA2);
+                            }
+                            write_poly(arena, R_IN, a)?;
+                            write_poly(arena, R_A, b)?;
+                            let out = arena.data_ptr(R_OUT, N * 4)?;
+                            let input = arena.data_ptr(R_IN, N * 4)?;
+                            let hints = arena.data_ptr(R_A, N * 4)?;
+                            if arena.dispatch(Op::UseHint.id(), out, input, hints)? != 0 {
+                                return Err("m4 usehint status");
+                            }
+                            read_poly(arena, R_OUT, a)?;
+                            if a != acc {
+                                return Err("m4 usehint vector");
+                            }
+                            if arena.code_base != 5120 {
+                                return Err("m4 usehint was not paged");
+                            }
+                            let _ = hprintln!(
+                                "m4 rounding ok code-window {} image {}",
+                                arena.code_base,
+                                LWE_M4_IMAGE_LEN
+                            );
+                            Ok(())
+                        })
+                        .ok_or("m4 rounding tmp alloc")?
+                    })
+                    .ok_or("m4 rounding acc alloc")?
+                })
+                .ok_or("m4 rounding b alloc")?
+            })
+            .ok_or("m4 rounding a alloc")?
+        })
+        .ok_or("m4 rounding CoreArena alloc")?
+    }
+}
+
 pub fn self_test() -> Result<(), &'static str> {
     relocation_test()?;
-    core_arena_test()
+    core_arena_test()?;
+    ring_ops_test()?;
+    rounding_test()
 }
