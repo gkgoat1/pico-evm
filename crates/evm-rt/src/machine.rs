@@ -704,6 +704,7 @@ impl Machine {
                 sload: ffi_sload,
                 sstore: ffi_sstore,
                 keccak: ffi_keccak,
+                f1600: ffi_f1600,
                 call: ffi_call,
                 query: ffi_query,
                 log: ffi_log,
@@ -1563,6 +1564,16 @@ extern "C" fn ffi_keccak(user: *mut c_void, data: *const u8, len: u32, out: *mut
     let bytes = unsafe { core::slice::from_raw_parts(data, len as usize) };
     let h = keccak(bytes);
     unsafe { core::ptr::copy_nonoverlapping(h.as_ptr(), out, 32) };
+    0
+}
+
+extern "C" fn ffi_f1600(user: *mut c_void, state: *mut u8) -> i32 {
+    let _ = user;
+    let bytes = unsafe { core::slice::from_raw_parts_mut(state, 200) };
+    let mut buf = [0u8; 200];
+    buf.copy_from_slice(bytes);
+    crate::keccak::permute(&mut buf);
+    bytes.copy_from_slice(&buf);
     0
 }
 

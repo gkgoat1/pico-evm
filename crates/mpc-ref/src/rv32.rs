@@ -1183,7 +1183,11 @@ mod tests {
                 g.regs[1] = secret(a, 0x1234_5678);
                 g.regs[2] = secret(b, 0x8765_4321);
                 g.step(enc_b(8, 2, 1, funct3), &mut &[][..]).unwrap();
-                assert_eq!(g.pc, if taken { 8 } else { 4 }, "funct3={funct3}, a={a:#x}, b={b:#x}");
+                assert_eq!(
+                    g.pc,
+                    if taken { 8 } else { 4 },
+                    "funct3={funct3}, a={a:#x}, b={b:#x}"
+                );
             }
         }
     }
