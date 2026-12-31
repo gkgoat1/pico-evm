@@ -2,12 +2,21 @@
 # Build both proof packages and reject nonstandard axioms in the checked claims.
 set -eu
 cd "$(dirname "$0")/.."
+root=$(pwd)
 sh scripts/check-thumb-stop.sh
 
 check() (
     package=$1
     shift
     cd "crates/$package/proofs/lean/$package"
+    if [ "$package" = evm-ref ]; then
+        # Fetch pinned dependencies on a clean checkout before patching them.
+        # The apply step fails clearly if that fetch did not produce EvmSpec.
+        if [ ! -d .lake/packages/evm-lean-spec ]; then
+            lake build || true
+        fi
+        sh "$root/scripts/apply-evm-ref-patches.sh"
+    fi
     lake build
     {
         printf 'import %s\nimport Lean\n' "$1"
@@ -21,7 +30,10 @@ check() (
     } | lake env lean --stdin
 )
 
-check evm-ref EvmRef PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
+check evm-ref EvmRef EvmSpec.Keccak.zero_permutation \
+    EvmSpec.Keccak.sha3_permutation_prefix EvmSpec.f1600_before_fork \
+    EvmSpec.f1600_out_of_gas EvmSpec.f1600_success EvmSpec.f1600_writeback \
+    PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
     PicoEvm.StopRefinement.invalid_agrees PicoEvm.StopRefinement.stop_returns \
     PicoEvm.Guillotine.jumpdest_agreement PicoEvm.Guillotine.stop_prefix_runs \

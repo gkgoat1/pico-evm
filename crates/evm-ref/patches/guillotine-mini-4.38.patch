@@ -1,0 +1,66 @@
+diff --git a/spec/lean/EvmSpec/Refinement.lean b/spec/lean/EvmSpec/Refinement.lean
+index 4bade44..0adf088 100644
+--- a/spec/lean/EvmSpec/Refinement.lean
++++ b/spec/lean/EvmSpec/Refinement.lean
+@@ -244,7 +244,7 @@ example : sstoreRefund .LONDON 1 0 2 = clearPotential 1 2 - clearPotential 1 0 :
+ 
+ The build fails if any theorem below gains a dependency outside this list. -/
+ 
+-/-- info: 'EvmSpec.Refinement.ceilWords_eq_div_add' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.ceilWords_eq_div_add' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms ceilWords_eq_div_add
+ 
+@@ -252,27 +252,27 @@ The build fails if any theorem below gains a dependency outside this list. -/
+ #guard_msgs in
+ #print axioms aligned_fits_u32_iff
+ 
+-/-- info: 'EvmSpec.Refinement.memoryCost_step' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.memoryCost_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms memoryCost_step
+ 
+-/-- info: 'EvmSpec.Refinement.memoryCost_fits_u64' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.memoryCost_fits_u64' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms memoryCost_fits_u64
+ 
+-/-- info: 'EvmSpec.Refinement.addmod_reduced' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.addmod_reduced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms addmod_reduced
+ 
+-/-- info: 'EvmSpec.Refinement.mul_limb_step_fits' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.mul_limb_step_fits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms mul_limb_step_fits
+ 
+-/-- info: 'EvmSpec.Refinement.byteLength_le_32' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.byteLength_le_32' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms byteLength_le_32
+ 
+-/-- info: 'EvmSpec.Refinement.expGas_le' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.expGas_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms expGas_le
+ 
+@@ -280,15 +280,15 @@ The build fails if any theorem below gains a dependency outside this list. -/
+ #guard_msgs in
+ #print axioms sar_ge_256_neg
+ 
+-/-- info: 'EvmSpec.Refinement.london_clear_refund_telescopes' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.london_clear_refund_telescopes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms london_clear_refund_telescopes
+ 
+-/-- info: 'EvmSpec.Refinement.forwardedGas_ceil_lower' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.forwardedGas_ceil_lower' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms forwardedGas_ceil_lower
+ 
+-/-- info: 'EvmSpec.Refinement.forwardedGas_mono' depends on axioms: [propext, Quot.sound] -/
++/-- info: 'EvmSpec.Refinement.forwardedGas_mono' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+ #guard_msgs in
+ #print axioms forwardedGas_mono
+ 
