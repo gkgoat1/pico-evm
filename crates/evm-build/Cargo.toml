@@ -9,6 +9,11 @@ publish = false
 [dependencies]
 evm-rt = { path = "../evm-rt" }
 
+[dependencies.alloy-primitives]
+version = "1.7.3"
+default-features = false
+optional = true
+
 [dependencies.solar]
 package = "solar-compiler"
 version = "=0.3.1"
@@ -18,7 +23,7 @@ optional = true
 
 [features]
 default = []
-solar = ["dep:solar"]
+solar = ["dep:solar", "dep:alloy-primitives"]
 
 [[bin]]
 name = "evm-build"

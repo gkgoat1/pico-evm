@@ -188,13 +188,125 @@ fn compile_runtime_inner(
 #[cfg(feature = "solar")]
 mod solar_compile {
     use super::BuildError;
+    use alloy_primitives::U256;
     use std::ops::ControlFlow;
     use std::path::Path;
 
-    use solar::codegen::{ContractSelection, generate_contract_bytecodes};
+    use solar::codegen::backend::evm::{ir, op};
+    use solar::codegen::{generate_contract_bytecodes, ContractArtifact, ContractSelection};
     use solar::config::{CompileOpts, CompilerOutput, EvmVersion};
     use solar::interface::Session;
     use solar::sema::Compiler;
+    use solar::sema::Gcx;
+
+    const F1600_SOURCE_MARKER: &str = "evm-build:f1600";
+    // PUSH2 0xa5a5 followed by four pops has CALLDATACOPY's 3 -> 0 stack
+    // effect. The native sequence has the same length and effect: 0x21 and
+    // two pops consume the three placeholder inputs; two PUSH0/POP pairs are
+    // stack-neutral no-ops and, unlike JUMPDEST, add no new jump targets.
+    const F1600_ASSEMBLED_MARKER: [u8; 7] = [0x61, 0xa5, 0xa5, 0x50, 0x50, 0x50, 0x50];
+    const F1600_NATIVE: [u8; 7] = [0x21, 0x50, 0x50, 0x5f, 0x50, 0x5f, 0x50];
+
+    fn is_f1600_placeholder(block: &ir::Block, index: usize) -> bool {
+        if block.instructions[index].as_evm_opcode() != Some(op::CALLDATACOPY) {
+            return false;
+        }
+        let start = index.saturating_sub(64);
+        let prefix = &block.instructions[start..index];
+        prefix
+            .iter()
+            .any(|inst| inst.as_evm_opcode() == Some(op::CALLDATALOAD))
+            && prefix.iter().any(|inst| {
+                inst.concrete_immediate()
+                    .is_some_and(|value| value == 200u8)
+            })
+            && prefix.iter().any(|inst| {
+                inst.concrete_immediate()
+                    .is_some_and(|value| value == 0xf1600u32)
+            })
+    }
+
+    pub(super) fn replace_assembled_markers(
+        assembled: &[u8],
+        replacements: usize,
+    ) -> Result<Vec<u8>, String> {
+        let mut bytes = Vec::with_capacity(assembled.len());
+        let mut patches = 0usize;
+        let mut at = 0usize;
+        while at < assembled.len() {
+            if assembled[at..].starts_with(&F1600_ASSEMBLED_MARKER) {
+                bytes.extend_from_slice(&F1600_NATIVE);
+                patches += 1;
+                at += F1600_ASSEMBLED_MARKER.len();
+                continue;
+            }
+            let opcode = assembled[at];
+            bytes.push(opcode);
+            at += 1;
+            if (0x60..=0x7f).contains(&opcode) {
+                let width = usize::from(opcode - 0x5f);
+                let end = (at + width).min(assembled.len());
+                bytes.extend_from_slice(&assembled[at..end]);
+                at = end;
+            }
+        }
+        if patches != replacements {
+            return Err(format!(
+                "F1600 marker count mismatch: {replacements} IR sites, {patches} assembled sites"
+            ));
+        }
+        Ok(bytes)
+    }
+
+    fn patch_f1600(
+        gcx: Gcx<'_>,
+        artifact: &ContractArtifact,
+        source: &str,
+    ) -> Result<Option<Vec<u8>>, String> {
+        if !source.contains(F1600_SOURCE_MARKER) {
+            return Ok(None);
+        }
+        if !artifact.immutable_references.is_empty() || !artifact.runtime_link_references.is_empty() {
+            return Err("F1600 patching does not support immutables or library links".into());
+        }
+        let mut module = artifact.runtime_evm_ir.clone().ok_or_else(|| {
+            "Solar did not capture runtime EVM IR for the F1600 marker".to_string()
+        })?;
+        let mut replacements = 0usize;
+        for block in &mut module.blocks {
+            let mut instructions = Vec::with_capacity(block.instructions.len());
+            for (index, inst) in block.instructions.iter().enumerate() {
+                if !is_f1600_placeholder(block, index) {
+                    instructions.push(inst.clone());
+                    continue;
+                }
+                instructions.push(
+                    ir::Instruction::push_value(U256::from(0xa5a5u64))
+                        .with_debug_loc(&inst.metadata),
+                );
+                for _ in 0..4 {
+                    instructions.push(
+                        ir::Instruction::stack_op(op::StackOp::Pop).with_debug_loc(&inst.metadata),
+                    );
+                }
+                replacements += 1;
+            }
+            block.instructions = instructions;
+        }
+        if replacements == 0 {
+            return Err("F1600 source marker has no matching marked CALLDATACOPY IR site".into());
+        }
+        if std::env::var_os("EVM_BUILD_DEBUG_IR").is_some() {
+            eprintln!("{}", module.to_text());
+        }
+        let assembled = ir::into_bytecode(gcx, module)
+            .map_err(|_| "Solar could not assemble the patched F1600 IR".to_string())?;
+        if !assembled.relocations.is_empty() || !assembled.trailers.is_empty() {
+            return Err("F1600 patching does not support relocations or runtime trailers".into());
+        }
+        let bytes = replace_assembled_markers(&assembled.bytes, replacements)?;
+        Ok(Some(bytes))
+    }
 
     pub fn compile_runtime(
         contract: &str,
@@ -245,13 +357,17 @@ mod solar_compile {
 
             let gcx = compiler.gcx();
             let empty_mir = ContractSelection::empty(gcx);
-            let empty_ir = ContractSelection::empty(gcx);
+            let capture_ir = if source.contains(F1600_SOURCE_MARKER) {
+                ContractSelection::All
+            } else {
+                ContractSelection::empty(gcx)
+            };
             let empty_dbg = ContractSelection::empty(gcx);
             let artifacts = generate_contract_bytecodes(
                 gcx,
                 &ContractSelection::All,
                 &empty_mir,
-                &empty_ir,
+                &capture_ir,
                 None,
                 &empty_dbg,
             )
@@ -261,7 +377,10 @@ mod solar_compile {
             for (id, artifact) in &artifacts {
                 let name = gcx.hir.contract(*id).name.to_string();
                 if name == contract {
-                    runtime = Some(artifact.runtime.to_vec());
+                    runtime = Some(match patch_f1600(gcx, artifact, source)? {
+                        Some(patched) => patched,
+                        None => artifact.runtime.to_vec(),
+                    });
                 }
             }
             runtime.ok_or_else(|| format!("Solar emitted no runtime for `{contract}`"))
@@ -496,6 +615,84 @@ contract Tiny {
         .unwrap();
         assert!(!built.blobs[0].1.is_empty());
         assert!(built.blobs[0].1.len() <= MAX_CODE);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(feature = "solar")]
+    fn solar_patches_only_the_marked_f1600_site() {
+        let dir = std::env::temp_dir().join(format!("evm-build-f1600-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let source = r#"// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+contract F1600Test {
+    function permute(bytes memory state) internal pure {
+        uint256 ptr;
+        assembly {
+            ptr := add(state, 0x20)
+            // evm-build:f1600
+            calldatacopy(ptr, calldataload(0xf1600), 200)
+        }
+    }
+    function run() external pure returns (bytes memory) {
+        bytes memory state = new bytes(200);
+        state[0] = 0x01;
+        permute(state);
+        return state;
+    }
+}
+"#;
+        let built = build_set(
+            &[Item {
+                name: "F1600Test".into(),
+                tag: 1,
+                pin: sample_pin(),
+                source: Source::Solidity(source.into()),
+            }],
+            &dir,
+        )
+        .unwrap();
+        let code = &built.blobs[0].1;
+        let assembled_marker = [0x61, 0xa5, 0xa5, 0x50, 0x50, 0x50, 0x50];
+        let native = [0x21, 0x50, 0x50, 0x5f, 0x50, 0x5f, 0x50];
+        assert_eq!(
+            code.windows(7).filter(|window| *window == native).count(),
+            1
+        );
+        assert!(!code.windows(7).any(|window| window == assembled_marker));
+
+        let mut misleading = vec![0x66]; // PUSH7: the next seven bytes are data.
+        misleading.extend_from_slice(&assembled_marker);
+        misleading.extend_from_slice(&assembled_marker);
+        let patched = solar_compile::replace_assembled_markers(&misleading, 1).unwrap();
+        assert_eq!(&patched[..8], &misleading[..8]);
+        assert_eq!(&patched[8..], &native);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(feature = "solar")]
+    fn solar_rejects_an_unmatched_f1600_marker() {
+        let dir = std::env::temp_dir().join(format!("evm-build-f1600-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let source = r#"// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+contract BadF1600 {
+    // evm-build:f1600
+    function run() external pure returns (uint256) { return 1; }
+}
+"#;
+        let err = build_set(
+            &[Item {
+                name: "BadF1600".into(),
+                tag: 1,
+                pin: sample_pin(),
+                source: Source::Solidity(source.into()),
+            }],
+            &dir,
+        )
+        .unwrap_err();
+        assert!(err.0.contains("no matching marked CALLDATACOPY IR site"));
         let _ = fs::remove_dir_all(&dir);
     }
 

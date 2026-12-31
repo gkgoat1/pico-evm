@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-/// Keccak-f[1600] and SHAKE for the EVM-resident ML-DSA program.
-/// This is the chain-target fallback; the device can later replace it with
-/// KECCAKF1600 without changing the sponge interface.
+/// Keccak-f[1600] and SHAKE for chain targets without opcode 0x21.
+/// The device contracts use ShakeNative below; this fallback is unchanged.
 library Shake {
     function rotl64(uint64 x, uint256 n) internal pure returns (uint64) {
         if (n == 0) return x;
@@ -230,6 +229,146 @@ library Shake {
     }
 }
 
+/// Device SHAKE with the packed state layout required by KECCAKF1600.
+/// evm-build replaces the marked placeholder with opcode 0x21 and two pops.
+library ShakeNative {
+    struct Workspace {
+        bytes state;
+    }
+
+    function reset(Workspace memory w) internal pure {
+        if (w.state.length != 200) {
+            w.state = new bytes(200);
+            return;
+        }
+        for (uint256 i = 0; i < 200; ++i) w.state[i] = 0;
+    }
+
+    function xorAt(Workspace memory w, uint256 at, uint8 value) private pure {
+        w.state[at] = bytes1(uint8(w.state[at]) ^ value);
+    }
+
+    function keccakF(Workspace memory w) internal pure {
+        require(w.state.length == 200, "state length");
+        bytes memory state = w.state;
+        uint256 ptr;
+        assembly {
+            ptr := add(state, 0x20)
+            // evm-build:f1600
+            calldatacopy(ptr, calldataload(0xf1600), 200)
+        }
+    }
+
+    function absorbN(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory data,
+        uint256 len
+    ) internal pure returns (uint256) {
+        require(len <= data.length, "absorb length");
+        for (uint256 i = 0; i < len; ++i) {
+            xorAt(w, pos, uint8(data[i]));
+            ++pos;
+            if (pos == rate) {
+                keccakF(w);
+                pos = 0;
+            }
+        }
+        return pos;
+    }
+
+    function absorb(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory data
+    ) internal pure returns (uint256) {
+        return absorbN(w, rate, pos, data, data.length);
+    }
+
+    function absorbCalldata(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes calldata data
+    ) internal pure returns (uint256) {
+        for (uint256 i = 0; i < data.length; ++i) {
+            xorAt(w, pos, uint8(data[i]));
+            ++pos;
+            if (pos == rate) {
+                keccakF(w);
+                pos = 0;
+            }
+        }
+        return pos;
+    }
+
+    function pad(Workspace memory w, uint256 rate, uint256 pos) internal pure {
+        xorAt(w, pos, 0x1f);
+        xorAt(w, rate - 1, 0x80);
+        keccakF(w);
+    }
+
+    function squeezeIntoN(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory out,
+        uint256 len
+    ) internal pure returns (uint256 newPos) {
+        require(len <= out.length, "squeeze length");
+        newPos = pos;
+        for (uint256 i = 0; i < len; ++i) {
+            if (newPos == rate) {
+                keccakF(w);
+                newPos = 0;
+            }
+            out[i] = w.state[newPos];
+            ++newPos;
+        }
+    }
+
+    function squeezeInto(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        bytes memory out
+    ) internal pure returns (uint256 newPos) {
+        return squeezeIntoN(w, rate, pos, out, out.length);
+    }
+
+    function squeeze(
+        Workspace memory w,
+        uint256 rate,
+        uint256 pos,
+        uint256 outLen
+    ) internal pure returns (bytes memory out, uint256 newPos) {
+        out = new bytes(outLen);
+        newPos = squeezeInto(w, rate, pos, out);
+    }
+
+    function shake128(bytes memory data, uint256 outLen) internal pure returns (bytes memory) {
+        Workspace memory w;
+        reset(w);
+        uint256 rate = 168;
+        uint256 pos = absorb(w, rate, 0, data);
+        pad(w, rate, pos);
+        (bytes memory out, ) = squeeze(w, rate, 0, outLen);
+        return out;
+    }
+
+    function shake256(bytes memory data, uint256 outLen) internal pure returns (bytes memory) {
+        Workspace memory w;
+        reset(w);
+        uint256 rate = 136;
+        uint256 pos = absorb(w, rate, 0, data);
+        pad(w, rate, pos);
+        (bytes memory out, ) = squeeze(w, rate, 0, outLen);
+        return out;
+    }
+}
+
 /// @custom:solar-optimize size
 contract MldsaCommon {
     bytes internal constant EMPTY = "";
@@ -422,33 +561,33 @@ contract MldsaCommon {
     }
 
     function hashPre(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes memory tr,
         bytes calldata pre,
         bytes memory out
     ) internal pure {
-        Shake.reset(w);
-        uint256 pos = Shake.absorb(w, 136, 0, tr);
-        pos = Shake.absorbCalldata(w, 136, pos, pre);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeInto(w, 136, 0, out);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorb(w, 136, 0, tr);
+        pos = ShakeNative.absorbCalldata(w, 136, pos, pre);
+        ShakeNative.pad(w, 136, pos);
+        ShakeNative.squeezeInto(w, 136, 0, out);
     }
 
     function hashChallenge(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes memory mu,
         bytes memory packed,
         bytes memory out
     ) internal pure {
-        Shake.reset(w);
-        uint256 pos = Shake.absorb(w, 136, 0, mu);
-        pos = Shake.absorb(w, 136, pos, packed);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeInto(w, 136, 0, out);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorb(w, 136, 0, mu);
+        pos = ShakeNative.absorb(w, 136, pos, packed);
+        ShakeNative.pad(w, 136, pos);
+        ShakeNative.squeezeInto(w, 136, 0, out);
     }
 
     function expandA(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes calldata rho,
         uint256 nonce,
         bytes memory poly,
@@ -459,13 +598,13 @@ contract MldsaCommon {
         for (uint256 i = 0; i < 32; ++i) seed[i] = rho[i];
         seed[32] = bytes1(uint8(nonce));
         seed[33] = bytes1(uint8(nonce >> 8));
-        Shake.reset(w);
-        uint256 pos = Shake.absorbN(w, 168, 0, seed, 34);
-        Shake.pad(w, 168, pos);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorbN(w, 168, 0, seed, 34);
+        ShakeNative.pad(w, 168, pos);
         uint256 ctr = 0;
         uint256 spongePos = 0;
         while (ctr < 256) {
-            spongePos = Shake.squeezeInto(w, 168, spongePos, block);
+            spongePos = ShakeNative.squeezeInto(w, 168, spongePos, block);
             for (uint256 j = 0; j < 56 && ctr < 256; ++j) {
                 uint32 t = uint32(uint8(block[3 * j]))
                     | (uint32(uint8(block[3 * j + 1])) << 8)
@@ -480,17 +619,17 @@ contract MldsaCommon {
     }
 
     function sampleInBall(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes memory c,
         bytes memory out,
         bytes memory block
     ) internal pure {
         require(c.length >= 32 && block.length >= 136, "ball size");
         zeroPoly(out);
-        Shake.reset(w);
-        uint256 pos = Shake.absorbN(w, 136, 0, c, 32);
-        Shake.pad(w, 136, pos);
-        pos = Shake.squeezeIntoN(w, 136, 0, block, 136);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorbN(w, 136, 0, c, 32);
+        ShakeNative.pad(w, 136, pos);
+        pos = ShakeNative.squeezeIntoN(w, 136, 0, block, 136);
         uint64 signs = 0;
         for (uint256 i = 0; i < 8; ++i) {
             signs |= uint64(uint8(block[i])) << (8 * i);
@@ -500,7 +639,7 @@ contract MldsaCommon {
             uint256 b;
             while (true) {
                 if (bufPos >= 136) {
-                    pos = Shake.squeezeIntoN(w, 136, pos, block, 136);
+                    pos = ShakeNative.squeezeIntoN(w, 136, pos, block, 136);
                     bufPos = 0;
                 }
                 b = uint8(block[bufPos]);
@@ -567,7 +706,7 @@ contract MldsaCommon {
     }
 
     function expandGamma1(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes memory rhoprime,
         uint256 nonce,
         bytes memory out,
@@ -577,10 +716,10 @@ contract MldsaCommon {
         for (uint256 i = 0; i < 64; ++i) seed[i] = rhoprime[i];
         seed[64] = bytes1(uint8(nonce));
         seed[65] = bytes1(uint8(nonce >> 8));
-        Shake.reset(w);
-        uint256 pos = Shake.absorbN(w, 136, 0, seed, 66);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeIntoN(w, 136, 0, out, 576);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorbN(w, 136, 0, seed, 66);
+        ShakeNative.pad(w, 136, pos);
+        ShakeNative.squeezeIntoN(w, 136, 0, out, 576);
         for (uint256 i = 64; i > 0; --i) {
             uint256 group = i - 1;
             uint256 at = 9 * group;
@@ -605,19 +744,19 @@ contract MldsaCommon {
     }
 
     function hashRhoPrime(
-        Shake.Workspace memory w,
+        ShakeNative.Workspace memory w,
         bytes calldata key,
         bytes memory rnd,
         bytes memory mu,
         bytes memory out
     ) internal pure {
         require(key.length == 32 && rnd.length == 32 && mu.length == 64 && out.length == 64, "rho size");
-        Shake.reset(w);
-        uint256 pos = Shake.absorbCalldata(w, 136, 0, key);
-        pos = Shake.absorb(w, 136, pos, rnd);
-        pos = Shake.absorb(w, 136, pos, mu);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeInto(w, 136, 0, out);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorbCalldata(w, 136, 0, key);
+        pos = ShakeNative.absorb(w, 136, pos, rnd);
+        pos = ShakeNative.absorb(w, 136, pos, mu);
+        ShakeNative.pad(w, 136, pos);
+        ShakeNative.squeezeInto(w, 136, 0, out);
     }
 
 }
@@ -632,14 +771,14 @@ contract MldsaVerifier is MldsaCommon {
     uint256 internal constant TEMP_HANDLE = 29696;
     uint256 internal constant PACK_HANDLE = 30720;
 
-    function hash256Calldata(Shake.Workspace memory w, bytes calldata data, bytes memory out)
+    function hash256Calldata(ShakeNative.Workspace memory w, bytes calldata data, bytes memory out)
         internal
         pure
     {
-        Shake.reset(w);
-        uint256 pos = Shake.absorbCalldata(w, 136, 0, data);
-        Shake.pad(w, 136, pos);
-        Shake.squeezeInto(w, 136, 0, out);
+        ShakeNative.reset(w);
+        uint256 pos = ShakeNative.absorbCalldata(w, 136, 0, data);
+        ShakeNative.pad(w, 136, pos);
+        ShakeNative.squeezeInto(w, 136, 0, out);
     }
 
     function unpackZCoeff(bytes memory out, uint256 index, uint32 t) internal pure returns (bool) {
@@ -725,7 +864,7 @@ contract MldsaVerifier is MldsaCommon {
         bytes calldata sig = data[1316:3736];
         bytes calldata pre = data[3736:];
 
-        Shake.Workspace memory w;
+        ShakeNative.Workspace memory w;
         bytes memory poly = new bytes(1024);
         bytes memory block168 = new bytes(168);
         bytes memory block136 = new bytes(136);
@@ -804,7 +943,7 @@ contract MldsaSigner is MldsaCommon {
         bytes calldata rho = sk[0:32];
         bytes calldata key = sk[32:64];
 
-        Shake.Workspace memory w;
+        ShakeNative.Workspace memory w;
         bytes memory poly = new bytes(1024);
         bytes memory block168 = new bytes(168);
         bytes memory block136 = new bytes(136);
@@ -871,7 +1010,7 @@ contract MldsaChallenge is MldsaCommon {
         bytes calldata mu,
         uint256 nonce
     ) external returns (bool) {
-        Shake.Workspace memory w;
+        ShakeNative.Workspace memory w;
         bytes memory poly = new bytes(1024);
         bytes memory block136 = new bytes(136);
         bytes memory ctilde = new bytes(32);

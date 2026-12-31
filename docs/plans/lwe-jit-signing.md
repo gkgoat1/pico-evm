@@ -13,11 +13,11 @@ libraries, the Lean proof tree).
 | --- | --- |
 | M0 `crates/lwe-core` | **done** — `Params`/`Op`/`Image` (64-byte header PIC format), ML-DSA ring ops (`ntt`, `invntt_tomont`, `pointwise_montgomery`, `montgomery_reduce`, `reduce32`, `power2round`, `decompose`, `make_hint`, `use_hint`) bit-exact against pq-crystals/dilithium (commit `bfb966e`). |
 | M1 host reference | **done** — `shake.rs` (SHAKE128/256 over keccak-f[1600]) and `mldsa44.rs`: keygen from 32-byte seed, deterministic `sign_pre` (`rnd = 0^32`), `verify_pre`, pre-hash wrapper `M' = 0x01 || len(ctx) || ctx || OID || PH(M)`; pk/sk/sig bit-exact against the C reference (commit `9caed5d`). |
-| M1 EVM signer/verifier | **done in QEMU** — `MldsaSigner` deterministically produces the exact 2,420-byte frozen HashML-DSA-44 signature on attempt four with 60 hints; `MldsaVerifier` accepts it and rejects a modified message. Contracts share checked Solidity helpers and use pure-Solidity SHAKE plus the PIC core. |
+| M1 EVM signer/verifier | **done in QEMU** — `MldsaSigner` deterministically produces the exact 2,420-byte frozen HashML-DSA-44 signature on attempt four with 60 hints; `MldsaVerifier` accepts it and rejects a modified message. Contracts share checked Solidity helpers and use `ShakeNative` over `KECCAKF1600` plus the PIC core; the original Solidity permutation remains as the chain fallback. |
 | M4 device LWE core | **implementation passing; hardware measurement open** — the frozen prototype is in `docs/prototype/lwe-device-44a55fd/`. On `feat/lwe-m4`, an 8,220 B image provides 14 bit-exact relocation-free entries, including norm and hint-count modes and full-signature packing. The 55,188 B CoreArena pages 512-byte windows; native id 3 supports manifest calls, PARAMS, chunked LOAD/READ, caller-restricted secret reads, and restricted publish. M4-only, default, and combined prototype+M4 QEMU suites pass. Hardware cycle measurement and the Lean/security tracks remain open; emulated cost is recorded in `docs/plans/lwe-m4-cost.md` and the remaining work in `docs/plans/lwe-m4-implementation.md`. |
-| M1b return data | not started. |
+| M1b return data | not started — a full nested 7,856 B return spans 246 32-byte pages, while the firmware test world has 80 records and about 39 KiB stack headroom. The next design must budget return-store capacity and RAM before implementation. |
 | M2 SLH-DSA | not started. |
-| M3 `KECCAKF1600` | **opcode done, model not yet** — `op_keccakf` handler in `evm.S` (0x21, native, no fork flag), `ffi_f1600` via `keccak::permute`, EvmHost field `f1600`; EIP-8563 vector 1 passes on QEMU and both vectors pass in `evm-rt` host tests (commit `a727ee7`). Still to do: `EvmSpec` model + `EvmRef` agreement theorem, and switching ML-DSA SHAKE onto 0x21. |
+| M3 `KECCAKF1600` | **device integration done; model not yet** — the opcode and host vectors pass, and all three ML-DSA contracts now use a packed 200-byte `ShakeNative` state over 0x21. `evm-build` captures final Solar EVM IR, replaces a uniquely marked memory-clobbering placeholder, reassembles with relocated jumps, and fail-closed checks the marker count. Exact signer/verifier vectors pass; artifacts are 4,406 B signer, 4,152 B attempt, and 4,812 B verifier. Plain QEMU wall times are 5 s signer and 5 s verifier; the full M4 suite is 17.231 s. Still open: `EvmSpec` model + `EvmRef` agreement theorem and chain-gas measurement. See `docs/plans/lwe-m4-cost.md`. |
 | M5–M8 | not started. |
 
 
@@ -357,6 +357,12 @@ A caller that needs an op the image does not have gets `Err(())` (a revert at
 that call) rather than a wrong answer.
 
 ### 4.3 Hashing: the proposed `KECCAKF1600` opcode (EIP-8563)
+
+**Device status (2026-12-31):** `ShakeNative` stores the sponge as 200
+little-endian bytes and calls 0x21 through the checked `evm-build` IR transform.
+The previous `Shake` library is retained unchanged for chain targets. Exact
+ML-DSA sign/verify vectors, default, M4-only, and combined QEMU suites pass.
+The `EvmSpec` model and `EvmRef` agreement theorem remain open.
 
 Both schemes hash through Keccak-f[1600], and neither can use `KECCAK256`:
 

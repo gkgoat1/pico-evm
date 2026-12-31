@@ -126,10 +126,12 @@ host running QEMU. The default suite also passes and contains no LWE test steps.
 The separate `feat/lwe-m4` branch now implements the generic CoreArena,
 thumb1 PIC entries, native transport, and checked Solidity signer/verifier.
 The deterministic signer produces the exact reference signature and the
-verifier accepts it and rejects tampering. See
-`docs/plans/lwe-m4-implementation.md` for the passing relocation, paging,
-differential, and native-transport tests. The prototype remains available for
-cross-checks and disassembly.
+verifier accepts it and rejects tampering. The device contracts now use
+`ShakeNative` over `KECCAKF1600`; the original Solidity permutation remains as
+the chain fallback. See `docs/plans/lwe-m4-implementation.md` for the passing
+relocation, paging, differential, and native-transport tests, and
+`docs/plans/lwe-m4-cost.md` for before/after timings and artifact sizes. The
+prototype remains available for cross-checks and disassembly.
 
 Remaining work:
 
