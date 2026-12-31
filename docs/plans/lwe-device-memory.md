@@ -121,14 +121,20 @@ The QEMU feature test covers:
 The complete feature-enabled firmware suite passes in about 6.9 seconds on the
 host running QEMU. The default suite also passes and contains no LWE test steps.
 
-## Remaining M4 work
+## Current M4 status
 
-- Replace the whole-scheme native prototype with the accepted generic CoreArena
-  and NTT/POINTWISE/MATVEC/ROUND entry points.
-- Generate and dispatch actual thumb1 PIC images; this experiment calls Rust
-  `no_std` functions directly and does not implement PIC generation or paging.
+The separate `feat/lwe-m4` branch now implements the generic CoreArena and
+thumb1 PIC entries that this prototype lacked. See
+`docs/plans/lwe-m4-implementation.md` for the passing relocation, paging,
+differential, and native-transport tests. The prototype remains available for
+cross-checks and disassembly.
+
+Remaining work:
+
 - Build the EVM-resident signer/verifier (M1) and differentially connect it to
-  those core operations.
+  the core operations.
+- Add sealed backing storage and data-page eviction if the resident data arena
+  must grow beyond its current 32 KiB.
 - Measure cycle count and actual stack high-water mark on hardware as well as
   QEMU. Streaming trades matrix expansion work for a 16 KiB memory saving,
   especially across rejection attempts.

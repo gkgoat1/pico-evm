@@ -167,3 +167,4 @@ Prototype: `lwe-device-prototype-44a55fd`
 - 2026-12-31: Phase 1 passed. The 256-byte NTT entry ran at two RAM bases.
 - 2026-12-31: Phase 2 passed. Strict parsing and 512-byte CoreArena windows ran NTT and paged INTT with exact vectors; bad pins and unknown ops failed closed.
 - 2026-12-31: Phase 3 passed. All 11 NTT/INTT/pointwise/MATVEC/rounding entries matched Rust in QEMU. The complete image is 6,464 B and CoreArena is 34,320 B.
+- 2026-12-31: Phase 4 passed. Native id 3 completed public NTT/POINTWISE calls, PARAMS, chunked LOAD/READ, and negative tests. Secret inputs and derived outputs reject READ. M4-only, prototype-only, combined, and default QEMU builds pass; CoreArena is 34,516 B with secret metadata.

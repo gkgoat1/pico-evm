@@ -16,6 +16,9 @@ use lwe_core::{params_hash, ImageRef, Op};
 
 use super::step;
 
+mod native;
+pub use native::{init, native_lwe, sentinel_test};
+
 include!(concat!(env!("OUT_DIR"), "/lwe_m4.rs"));
 
 const CODE_WINDOW: usize = 512;
@@ -188,6 +191,21 @@ fn relocation_test() -> Result<(), &'static str> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SecretRange {
+    start: usize,
+    end: usize,
+    used: bool,
+}
+
+impl SecretRange {
+    const EMPTY: Self = Self {
+        start: 0,
+        end: 0,
+        used: false,
+    };
+}
+
 /// Resident code, pool, and handle-based data storage.  The struct is pinned
 /// in a heap allocation so pointers passed to PIC remain stable.
 #[repr(C, align(4))]
@@ -199,6 +217,8 @@ struct CoreArena {
     image_len: usize,
     pool_len: usize,
     code_base: usize,
+    data_used: usize,
+    secret: [SecretRange; 16],
 }
 
 impl CoreArena {
@@ -213,6 +233,8 @@ impl CoreArena {
         self.image_len = bytes.len();
         self.pool_len = image.pool().len();
         self.code_base = usize::MAX;
+        self.data_used = 0;
+        self.secret = [SecretRange::EMPTY; 16];
         Ok(())
     }
 
@@ -226,6 +248,45 @@ impl CoreArena {
             return Err("m4 handle bounds");
         }
         Ok(unsafe { self.data.as_mut_ptr().add(handle) })
+    }
+
+    fn note_written(&mut self, start: usize, len: usize) -> Result<(), ()> {
+        let end = start.checked_add(len).ok_or(())?;
+        if len == 0 || end > DATA_BYTES {
+            return Err(());
+        }
+        self.data_used = self.data_used.max(end);
+        Ok(())
+    }
+
+    fn is_secret(&self, start: usize, len: usize) -> bool {
+        let Some(end) = start.checked_add(len) else {
+            return true;
+        };
+        self.secret.iter().any(|range| {
+            range.used && start < range.end && range.start < end
+        })
+    }
+
+    fn mark_secret(&mut self, start: usize, len: usize) -> Result<(), ()> {
+        let end = start.checked_add(len).ok_or(())?;
+        if len == 0 || end > DATA_BYTES {
+            return Err(());
+        }
+        for range in self.secret.iter_mut() {
+            if range.used && start <= range.end && range.start <= end {
+                range.start = range.start.min(start);
+                range.end = range.end.max(end);
+                return Ok(());
+            }
+        }
+        let free = self.secret.iter_mut().find(|range| !range.used).ok_or(())?;
+        *free = SecretRange {
+            start,
+            end,
+            used: true,
+        };
+        Ok(())
     }
 
     fn dispatch(

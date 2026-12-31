@@ -2400,9 +2400,13 @@ mod fw {
             if !mach.register_native(2, native_pipe) {
                 return Err("pipe native");
             }
-            #[cfg(feature = "lwe-device")]
+            #[cfg(all(feature = "lwe-device", not(feature = "lwe-m4")))]
             if !mach.register_native(3, lwe_device::native_lwe) {
                 return Err("lwe native");
+            }
+            #[cfg(feature = "lwe-m4")]
+            if !mach.register_native(3, lwe_m4::native_lwe) {
+                return Err("m4 native");
             }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }
@@ -2410,8 +2414,12 @@ mod fw {
         #[cfg(feature = "lwe-device")]
         lwe_device::self_test()?;
         op_suite(m)?;
-        #[cfg(feature = "lwe-device")]
+        #[cfg(all(feature = "lwe-device", not(feature = "lwe-m4")))]
         lwe_device::sentinel_test(m)?;
+        #[cfg(feature = "lwe-m4")]
+        lwe_m4::init()?;
+        #[cfg(feature = "lwe-m4")]
+        lwe_m4::sentinel_test(m)?;
         solidity(m)?;
         unsafe extern "C" {
             static evm_threads: u32;
@@ -2548,6 +2556,8 @@ mod fw {
     fn prod_boot() -> Result<(), &'static str> {
         #[cfg(feature = "lwe-device")]
         lwe_device::init()?;
+        #[cfg(feature = "lwe-m4")]
+        lwe_m4::init()?;
         set_aot_lookup(lookup);
         unsafe {
             let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
@@ -2565,9 +2575,13 @@ mod fw {
             );
             let _ = mach.register_native(1, native_add);
             let _ = mach.register_native(2, native_pipe);
-            #[cfg(feature = "lwe-device")]
+            #[cfg(all(feature = "lwe-device", not(feature = "lwe-m4")))]
             if !mach.register_native(3, lwe_device::native_lwe) {
                 return Err("lwe native");
+            }
+            #[cfg(feature = "lwe-m4")]
+            if !mach.register_native(3, lwe_m4::native_lwe) {
+                return Err("m4 native");
             }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }

@@ -1,0 +1,407 @@
+//! Native id 3 transport for generated core images.
+
+use evm_rt::machine::{Machine, NativeCtx, Outcome, Status, VerifyMode};
+use evm_rt::word::Word;
+
+use super::*;
+
+const HEADER: usize = 160;
+const MAX_CHUNK: usize = 1024;
+const MAX_REQUEST: usize = HEADER + MAX_CHUNK;
+const OP_PARAMS: u32 = 0xFFFD;
+const OP_LOAD: u32 = 0xFFFE;
+const OP_READ: u32 = 0xFFFF;
+const NO_HANDLE: u32 = u32::MAX;
+const FLAG_SECRET: u32 = 1;
+
+pub const ADDRESS: [u8; 20] = super::super::raw_addr(6);
+pub const CODE: [u8; 8] = [0xFE, b'S', b'N', b'T', 0, 0, 0, 3];
+
+static mut ARENA: *mut CoreArena = core::ptr::null_mut();
+
+/// Allocate and validate the persistent native CoreArena.
+pub fn init() -> Result<(), &'static str> {
+    unsafe {
+        if !core::ptr::addr_of!(ARENA).read().is_null() {
+            return Ok(());
+        }
+        let layout = Layout::new::<CoreArena>();
+        let ptr = alloc::alloc::alloc_zeroed(layout) as *mut CoreArena;
+        if ptr.is_null() {
+            return Err("m4 native arena alloc");
+        }
+        let arena = &mut *ptr;
+        if arena.init(LWE_M4_IMAGE, &LWE_M4_PIN).is_err() {
+            core::ptr::write_bytes(ptr, 0, layout.size());
+            alloc::alloc::dealloc(ptr as *mut u8, layout);
+            return Err("m4 native image");
+        }
+        core::ptr::addr_of_mut!(ARENA).write(ptr);
+    }
+    Ok(())
+}
+
+fn arena() -> Result<&'static mut CoreArena, ()> {
+    let ptr = unsafe { core::ptr::addr_of!(ARENA).read() };
+    if ptr.is_null() {
+        return Err(());
+    }
+    Ok(unsafe { &mut *ptr })
+}
+
+fn result_word(out: &mut [u8], value: u32) -> Result<usize, ()> {
+    if out.len() < 32 {
+        return Err(());
+    }
+    out[..32].fill(0);
+    out[28..32].copy_from_slice(&value.to_be_bytes());
+    Ok(32)
+}
+
+fn buffer(arena: &mut CoreArena, handle: u32, len: usize) -> Result<(usize, *mut u8), ()> {
+    let start = handle as usize;
+    if start % 4 != 0 {
+        return Err(());
+    }
+    let ptr = arena.data_ptr(start, len).map_err(|_| ())?;
+    Ok((start, ptr))
+}
+
+fn overlaps(a: usize, a_len: usize, b: usize, b_len: usize) -> bool {
+    let Some(a_end) = a.checked_add(a_len) else {
+        return true;
+    };
+    let Some(b_end) = b.checked_add(b_len) else {
+        return true;
+    };
+    a < b_end && b < a_end
+}
+
+fn checked_dispatch(
+    arena: &mut CoreArena,
+    op: Op,
+    inputs: &[(usize, usize)],
+    outputs: &[(usize, usize)],
+    a: *mut u8,
+    b: *mut u8,
+    c: *mut u8,
+) -> Result<(), ()> {
+    let secret = inputs
+        .iter()
+        .any(|(start, len)| arena.is_secret(*start, *len));
+    // Mark derived outputs before execution.  A full registry or a failed op
+    // therefore fails closed without exposing an unmarked result.
+    if secret {
+        for (start, len) in outputs {
+            arena.mark_secret(*start, *len)?;
+        }
+    }
+    if arena.dispatch(op.id(), a, b, c).map_err(|_| ())? != 0 {
+        return Err(());
+    }
+    for (start, len) in outputs {
+        arena.note_written(*start, *len)?;
+    }
+    Ok(())
+}
+
+fn normal_call(arena: &mut CoreArena, op: u32, a: u32, b: u32, out: u32, flags: u32) -> Result<(), ()> {
+    if flags != 0 || op > u16::MAX as u32 {
+        return Err(());
+    }
+    let op = Op::from_id(op as u16).ok_or(())?;
+    match op {
+        Op::Ntt | Op::Intt => {
+            if b != NO_HANDLE {
+                return Err(());
+            }
+            let (input, _) = buffer(arena, a, N * 4)?;
+            let (output, output_ptr) = buffer(arena, out, N * 4)?;
+            if arena.is_secret(input, N * 4) {
+                arena.mark_secret(output, N * 4)?;
+            }
+            if input != output {
+                arena.data.copy_within(input..input + N * 4, output);
+            }
+            checked_dispatch(
+                arena,
+                op,
+                &[(input, N * 4)],
+                &[(output, N * 4)],
+                output_ptr,
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+            )
+        }
+        Op::Pointwise | Op::PointwiseAcc | Op::MakeHint | Op::UseHint => {
+            let (a_start, a_ptr) = buffer(arena, a, N * 4)?;
+            let (b_start, b_ptr) = buffer(arena, b, N * 4)?;
+            let (out_start, out_ptr) = buffer(arena, out, N * 4)?;
+            if (overlaps(out_start, N * 4, a_start, N * 4) && out_start != a_start)
+                || (overlaps(out_start, N * 4, b_start, N * 4) && out_start != b_start)
+            {
+                return Err(());
+            }
+            checked_dispatch(
+                arena,
+                op,
+                &[(a_start, N * 4), (b_start, N * 4)],
+                &[(out_start, N * 4)],
+                out_ptr,
+                a_ptr,
+                b_ptr,
+            )
+        }
+        Op::MatVec => {
+            let (a_start, a_ptr) = buffer(arena, a, 16 * N * 4)?;
+            let (b_start, b_ptr) = buffer(arena, b, 4 * N * 4)?;
+            let (out_start, out_ptr) = buffer(arena, out, 4 * N * 4)?;
+            if overlaps(out_start, 4 * N * 4, a_start, 16 * N * 4)
+                || overlaps(out_start, 4 * N * 4, b_start, 4 * N * 4)
+            {
+                return Err(());
+            }
+            checked_dispatch(
+                arena,
+                op,
+                &[(a_start, 16 * N * 4), (b_start, 4 * N * 4)],
+                &[(out_start, 4 * N * 4)],
+                out_ptr,
+                a_ptr,
+                b_ptr,
+            )
+        }
+        Op::Power2Round | Op::Decompose => {
+            let (input, input_ptr) = buffer(arena, a, N * 4)?;
+            let (low, low_ptr) = buffer(arena, b, N * 4)?;
+            let (high, high_ptr) = buffer(arena, out, N * 4)?;
+            if overlaps(input, N * 4, low, N * 4)
+                || overlaps(input, N * 4, high, N * 4)
+                || overlaps(low, N * 4, high, N * 4)
+            {
+                return Err(());
+            }
+            checked_dispatch(
+                arena,
+                op,
+                &[(input, N * 4)],
+                &[(high, N * 4), (low, N * 4)],
+                high_ptr,
+                input_ptr,
+                low_ptr,
+            )
+        }
+        Op::HighBits | Op::LowBits => {
+            if b != NO_HANDLE {
+                return Err(());
+            }
+            let (input, input_ptr) = buffer(arena, a, N * 4)?;
+            let (output, output_ptr) = buffer(arena, out, N * 4)?;
+            if overlaps(input, N * 4, output, N * 4) && input != output {
+                return Err(());
+            }
+            checked_dispatch(
+                arena,
+                op,
+                &[(input, N * 4)],
+                &[(output, N * 4)],
+                output_ptr,
+                input_ptr,
+                core::ptr::null_mut(),
+            )
+        }
+        _ => Err(()),
+    }
+}
+
+fn staged_range(a: u32, b: u32, len: u32) -> Result<(usize, usize), ()> {
+    let start = (a as usize).checked_add(b as usize).ok_or(())?;
+    let len = len as usize;
+    let end = start.checked_add(len).ok_or(())?;
+    if len == 0 || len > MAX_CHUNK || end > DATA_BYTES {
+        return Err(());
+    }
+    Ok((start, len))
+}
+
+/// Native id 3 manifest and staged-transport interface.
+pub fn native_lwe(ctx: &NativeCtx, out: &mut [u8]) -> Result<usize, ()> {
+    if ctx.input.len() < HEADER {
+        return Err(());
+    }
+    let op = super::super::be_u32(&ctx.input[0..32])?;
+    let a = super::super::be_u32(&ctx.input[32..64])?;
+    let b = super::super::be_u32(&ctx.input[64..96])?;
+    let c = super::super::be_u32(&ctx.input[96..128])?;
+    let flags = super::super::be_u32(&ctx.input[128..160])?;
+    let arena = arena()?;
+
+    match op {
+        OP_PARAMS => {
+            if ctx.input.len() != HEADER || a != 0 || b != 0 || c != 0 || flags != 0 || out.len() < 32 {
+                return Err(());
+            }
+            out[..32].copy_from_slice(&params_hash(&PARAMS));
+            Ok(32)
+        }
+        OP_LOAD => {
+            if ctx.is_static || flags & !FLAG_SECRET != 0 {
+                return Err(());
+            }
+            let (start, len) = staged_range(a, b, c)?;
+            if ctx.input.len() != HEADER + len {
+                return Err(());
+            }
+            if flags & FLAG_SECRET != 0 {
+                arena.mark_secret(start, len)?;
+            }
+            arena.data[start..start + len].copy_from_slice(&ctx.input[HEADER..]);
+            arena.note_written(start, len)?;
+            result_word(out, 1)
+        }
+        OP_READ => {
+            if flags != 0 || ctx.input.len() != HEADER {
+                return Err(());
+            }
+            let (start, len) = staged_range(a, b, c)?;
+            let end = start + len;
+            if end > arena.data_used || arena.is_secret(start, len) || out.len() < len {
+                return Err(());
+            }
+            out[..len].copy_from_slice(&arena.data[start..end]);
+            Ok(len)
+        }
+        _ => {
+            if ctx.is_static || ctx.input.len() != HEADER {
+                return Err(());
+            }
+            normal_call(arena, op, a, b, c, flags)?;
+            result_word(out, 1)
+        }
+    }
+}
+
+fn put_word(buf: &mut [u8], at: usize, value: u32) {
+    buf[at..at + 32].fill(0);
+    buf[at + 28..at + 32].copy_from_slice(&value.to_be_bytes());
+}
+
+fn request(
+    m: &mut Machine,
+    op: u32,
+    a: u32,
+    b: u32,
+    c: u32,
+    flags: u32,
+    payload: &[u8],
+) -> Outcome {
+    unsafe {
+        with_zeroed::<[u8; MAX_REQUEST], _>(|buf| {
+            put_word(buf, 0, op);
+            put_word(buf, 32, a);
+            put_word(buf, 64, b);
+            put_word(buf, 96, c);
+            put_word(buf, 128, flags);
+            buf[HEADER..HEADER + payload.len()].copy_from_slice(payload);
+            m.transact(
+                &super::super::alice(),
+                &ADDRESS,
+                Word::ZERO,
+                &buf[..HEADER + payload.len()],
+                false,
+            )
+        })
+        .expect("m4 request buffer")
+    }
+}
+
+fn poly_bytes(poly: &[i32; N], bytes: &mut [u8; N * 4]) {
+    for (i, c) in poly.iter().enumerate() {
+        bytes[i * 4..i * 4 + 4].copy_from_slice(&c.to_le_bytes());
+    }
+}
+
+/// End-to-end sentinel tests for manifest calls, transport, and secret flow.
+pub fn sentinel_test(m: &mut Machine) -> Result<(), &'static str> {
+    init()?;
+    step("m4-native");
+    m.set_mode(VerifyMode::Custom, Some(super::super::accept_all));
+    super::super::upsert(ADDRESS, CODE.as_ptr(), CODE.len(), &[]);
+    m.clear_code_cache();
+
+    unsafe {
+        with_zeroed::<[i32; N], _>(|input| {
+            for (i, c) in input.iter_mut().enumerate() {
+                *c = ((i as i32 * 7919 + 13) % Q) as i32;
+            }
+            with_zeroed::<[i32; N], _>(|expected| {
+                with_zeroed::<[i32; N], _>(|other| {
+                    with_zeroed::<[u8; N * 4], _>(|bytes| {
+                        // Public NTT through LOAD, manifest call, and READ.
+                        poly_bytes(input, bytes);
+                        let o = request(m, OP_LOAD, 0, 0, (N * 4) as u32, 0, bytes);
+                        super::super::expect_word("m4-native-load", &o, &super::super::word_u(1))?;
+                        expected.copy_from_slice(input);
+                        ntt(expected);
+                        let o = request(m, Op::Ntt.id() as u32, 0, NO_HANDLE, 1024, 0, &[]);
+                        super::super::expect_word("m4-native-ntt", &o, &super::super::word_u(1))?;
+                        poly_bytes(expected, bytes);
+                        let o = request(m, OP_READ, 1024, 0, (N * 4) as u32, 0, &[]);
+                        if o.status != Status::Success
+                            || o.output_len != N * 4
+                            || o.bytes() != bytes
+                        {
+                            return super::super::fail("m4-native-read", &o);
+                        }
+
+                        // A secret input makes both its source and derived NTT
+                        // output unreadable.
+                        poly_bytes(input, bytes);
+                        let o = request(m, OP_LOAD, 2048, 0, (N * 4) as u32, FLAG_SECRET, bytes);
+                        super::super::expect_word("m4-native-secret-load", &o, &super::super::word_u(1))?;
+                        let o = request(m, Op::Ntt.id() as u32, 2048, NO_HANDLE, 3072, 0, &[]);
+                        super::super::expect_word("m4-native-secret-ntt", &o, &super::super::word_u(1))?;
+                        let o = request(m, OP_READ, 2048, 0, (N * 4) as u32, 0, &[]);
+                        super::super::expect_status("m4-native-secret-source", &o, Status::Revert)?;
+                        let o = request(m, OP_READ, 3072, 0, (N * 4) as u32, 0, &[]);
+                        super::super::expect_status("m4-native-secret-derived", &o, Status::Revert)?;
+
+                        // POINTWISE uses the same five-word handle convention.
+                        for (i, c) in other.iter_mut().enumerate() {
+                            *c = ((i as i32 * 104729 + 17) % Q) as i32;
+                        }
+                        pointwise_montgomery_into(input, other, expected);
+                        poly_bytes(input, bytes);
+                        let o = request(m, OP_LOAD, 4096, 0, (N * 4) as u32, 0, bytes);
+                        super::super::expect_word("m4-native-pw-load-a", &o, &super::super::word_u(1))?;
+                        poly_bytes(other, bytes);
+                        let o = request(m, OP_LOAD, 5120, 0, (N * 4) as u32, 0, bytes);
+                        super::super::expect_word("m4-native-pw-load-b", &o, &super::super::word_u(1))?;
+                        let o = request(m, Op::Pointwise.id() as u32, 4096, 5120, 6144, 0, &[]);
+                        super::super::expect_word("m4-native-pointwise", &o, &super::super::word_u(1))?;
+                        poly_bytes(expected, bytes);
+                        let o = request(m, OP_READ, 6144, 0, (N * 4) as u32, 0, &[]);
+                        if o.status != Status::Success || o.bytes() != bytes {
+                            return super::super::fail("m4-native-pointwise-read", &o);
+                        }
+
+                        let o = request(m, OP_PARAMS, 0, 0, 0, 0, &[]);
+                        if o.status != Status::Success || o.bytes() != params_hash(&PARAMS) {
+                            return super::super::fail("m4-native-params", &o);
+                        }
+                        let o = request(m, Op::Ntt.id() as u32, (DATA_BYTES - 512) as u32, NO_HANDLE, 0, 0, &[]);
+                        super::super::expect_status("m4-native-bad-handle", &o, Status::Revert)?;
+                        let o = request(m, Op::Dot.id() as u32, 0, NO_HANDLE, 1024, 0, &[]);
+                        super::super::expect_status("m4-native-unknown-op", &o, Status::Revert)?;
+                        let _ = hprintln!("m4 native ok arena {}", core::mem::size_of::<CoreArena>());
+                        Ok(())
+                    })
+                    .ok_or("m4 native bytes alloc")?
+                })
+                .ok_or("m4 native other alloc")?
+            })
+            .ok_or("m4 native expected alloc")?
+        })
+        .ok_or("m4 native input alloc")?
+    }
+}
