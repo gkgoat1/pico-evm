@@ -20,6 +20,8 @@
 extern crate alloc;
 
 pub mod mldsa;
+pub mod mldsa44;
+pub mod shake;
 pub mod reduce;
 
 /// One parameter block covers LWE, RLWE and MLWE.
