@@ -170,6 +170,14 @@ theorem load_storeWords (mem : Memory) (base : Nat) (ws : List Word) (i : Nat) (
       rw [storeWords, show base + 4 * (i + 1) = base + 4 + 4 * i by omega]
       exact ih _ _ _ h
 
+/-- A readable word view exposes the little-endian byte load. -/
+theorem load_of_wordView (mem : Memory) (readable : Word → Bool) (addr : Word) (v : Word)
+    (h : wordView mem readable addr = some v) : load mem addr.toNat = v := by
+  simp only [wordView] at h
+  split at h
+  · exact Option.some.inj h
+  · exact absurd h (by simp)
+
 example : wordView (fun i => if i = 0 then 0x78 else if i = 1 then 0x56
     else if i = 2 then 0x34 else 0x12) (fun _ => true) 0 = some 0x12345678 := by
   decide
