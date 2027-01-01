@@ -1,0 +1,311 @@
+diff --git a/spec/lean/EvmSpec/Gas.lean b/spec/lean/EvmSpec/Gas.lean
+index 45a68d1..36d59c5 100644
+--- a/spec/lean/EvmSpec/Gas.lean
++++ b/spec/lean/EvmSpec/Gas.lean
+@@ -23,6 +23,8 @@ inductive Fork where
+   | BYZANTIUM | CONSTANTINOPLE | PETERSBURG | ISTANBUL | MUIR_GLACIER
+   | BERLIN | LONDON | ARROW_GLACIER | GRAY_GLACIER | MERGE
+   | SHANGHAI | CANCUN | PRAGUE | OSAKA
++  /-- Draft EIP-8563 model fork; this is not an activation claim. -/
++  | HEGOTA
+   deriving DecidableEq, Repr
+ 
+ namespace Fork
+@@ -33,7 +35,7 @@ def toNat : Fork → Nat
+   | SPURIOUS_DRAGON => 4 | BYZANTIUM => 5 | CONSTANTINOPLE => 6
+   | PETERSBURG => 7 | ISTANBUL => 8 | MUIR_GLACIER => 9 | BERLIN => 10
+   | LONDON => 11 | ARROW_GLACIER => 12 | GRAY_GLACIER => 13 | MERGE => 14
+-  | SHANGHAI => 15 | CANCUN => 16 | PRAGUE => 17 | OSAKA => 18
++  | SHANGHAI => 15 | CANCUN => 16 | PRAGUE => 17 | OSAKA => 18 | HEGOTA => 19
+ 
+ /-- `f.isAtLeast g` holds when `f` is `g` or a later fork. -/
+ def isAtLeast (f g : Fork) : Bool := decide (g.toNat ≤ f.toNat)
+@@ -52,6 +54,7 @@ def ofString? : String → Option Fork
+   | "ARROW_GLACIER" => some ARROW_GLACIER | "GRAY_GLACIER" => some GRAY_GLACIER
+   | "MERGE" => some MERGE | "SHANGHAI" => some SHANGHAI
+   | "CANCUN" => some CANCUN | "PRAGUE" => some PRAGUE | "OSAKA" => some OSAKA
++  | "HEGOTA" => some HEGOTA
+   | _ => none
+ 
+ end Fork
+@@ -73,6 +76,8 @@ def coldSload : Nat := 2100
+ def storageSet : Nat := 20000
+ def storageUpdate : Nat := 5000
+ def callStipend : Nat := 2300
++/-- Provisional EIP-8563 base price, excluding memory expansion. -/
++def keccakF1600 : Nat := 60
+ 
+ end Gas
+ 
+diff --git a/spec/lean/EvmSpec/Machine.lean b/spec/lean/EvmSpec/Machine.lean
+index 234b391..8b7a904 100644
+--- a/spec/lean/EvmSpec/Machine.lean
++++ b/spec/lean/EvmSpec/Machine.lean
+@@ -3,6 +3,7 @@ import Std.Data.HashSet
+ import EvmSpec.Word
+ import EvmSpec.Gas
+ import EvmSpec.Bytecode
++import EvmSpec.Keccak
+ 
+ /-!
+ # Single-frame EVM interpreter
+@@ -190,6 +191,14 @@ def stepSstore (s : State) : StepM State := do
+       warm := s.warm.insert slot
+       refund := s.refund + refund }.next
+ 
++/-- KECCAKF1600 (EIP-8563): pop one offset, charge 60 plus expansion,
++permute 200 bytes in place, and advance without a stack result. -/
++def stepKeccakF1600 (s : State) : StepM State := do
++  let (start, s) ← s.pop
++  let s ← s.chargeMemory Gas.keccakF1600 [(start.toNat, 200)]
++  let state := s.memory.read start.toNat 200
++  pure { s with memory := s.memory.write start.toNat (Keccak.permuteBytes state) }.next
++
+ /-- Execute the instruction at `s.pc`. Requires `s.pc < s.code.size`. -/
+ def step (s : State) : StepM (Next × State) := do
+   let fork := s.fork
+@@ -226,6 +235,8 @@ def step (s : State) : StepM (Next × State) := do
+     let a := s.stack.getD top 0
+     let b := s.stack.getD other 0
+     resume { s with stack := (s.stack.setIfInBounds top b).setIfInBounds other a }.next
++  else if op = 0x21 ∧ fork.isAtLeast .HEGOTA then
++    do resume (← stepKeccakF1600 s)
+   else match op with
+   | 0x00 => pure (.stopped, s)
+   | 0x35 => -- CALLDATALOAD
+diff --git a/spec/lean/EvmSpec/Keccak.lean b/spec/lean/EvmSpec/Keccak.lean
+new file mode 100644
+index 0000000..0ee379f
+--- /dev/null
++++ b/spec/lean/EvmSpec/Keccak.lean
+@@ -0,0 +1,81 @@
++import EvmSpec.Bytecode
++
++/-! Keccak-f[1600] over 25 little-endian 64-bit lanes (EIP-8563). -/
++
++namespace EvmSpec.Keccak
++
++abbrev Lane := BitVec 64
++abbrev State := Array Lane
++
++def rotation : Nat → Nat
++  | 0 => 0 | 1 => 1 | 2 => 62 | 3 => 28 | 4 => 27
++  | 5 => 36 | 6 => 44 | 7 => 6 | 8 => 55 | 9 => 20
++  | 10 => 3 | 11 => 10 | 12 => 43 | 13 => 25 | 14 => 39
++  | 15 => 41 | 16 => 45 | 17 => 15 | 18 => 21 | 19 => 8
++  | 20 => 18 | 21 => 2 | 22 => 61 | 23 => 56 | _ => 14
++
++def roundConstant : Nat → Lane
++  | 0 => 0x0000000000000001 | 1 => 0x0000000000008082
++  | 2 => 0x800000000000808a | 3 => 0x8000000080008000
++  | 4 => 0x000000000000808b | 5 => 0x0000000080000001
++  | 6 => 0x8000000080008081 | 7 => 0x8000000000008009
++  | 8 => 0x000000000000008a | 9 => 0x0000000000000088
++  | 10 => 0x0000000080008009 | 11 => 0x000000008000000a
++  | 12 => 0x000000008000808b | 13 => 0x800000000000008b
++  | 14 => 0x8000000000008089 | 15 => 0x8000000000008003
++  | 16 => 0x8000000000008002 | 17 => 0x8000000000000080
++  | 18 => 0x000000000000800a | 19 => 0x800000008000000a
++  | 20 => 0x8000000080008081 | 21 => 0x8000000000008080
++  | 22 => 0x0000000080000001 | _ => 0x8000000080008008
++
++def lane (s : State) (x y : Nat) : Lane := s.getD (x + 5 * y) 0
++
++def theta (s : State) : State :=
++  let c := Array.ofFn (n := 5) fun x =>
++    lane s x.val 0 ^^^ lane s x.val 1 ^^^ lane s x.val 2 ^^^
++      lane s x.val 3 ^^^ lane s x.val 4
++  let d := Array.ofFn (n := 5) fun x =>
++    c.getD ((x.val + 4) % 5) 0 ^^^
++      BitVec.rotateLeft (c.getD ((x.val + 1) % 5) 0) 1
++  Array.ofFn (n := 25) fun i =>
++    lane s (i.val % 5) (i.val / 5) ^^^ d.getD (i.val % 5) 0
++
++def rhoPi (s : State) : State :=
++  (List.range 25).foldl
++    (fun acc j =>
++      let x := j % 5
++      let y := j / 5
++      let next := y + 5 * ((2 * x + 3 * y) % 5)
++      acc.setIfInBounds next (BitVec.rotateLeft (s.getD j 0) (rotation j)))
++    (Array.replicate 25 (0 : Lane))
++
++def chi (s : State) : State :=
++  let b := rhoPi s
++  Array.ofFn (n := 25) fun i =>
++    let x := i.val % 5
++    let y := i.val / 5
++    b.getD (x + 5 * y) 0 ^^^
++      ((~~~ b.getD ((x + 1) % 5 + 5 * y) 0) &&& b.getD ((x + 2) % 5 + 5 * y) 0)
++
++def round (s : State) (rc : Lane) : State :=
++  let c := chi (theta s)
++  c.setIfInBounds 0 (c.getD 0 0 ^^^ rc)
++
++def permute (s : State) : State :=
++  (List.range 24).foldl (fun acc r => round acc (roundConstant r)) s
++
++def ofBytes (bytes : Array UInt8) : State :=
++  Array.ofFn (n := 25) fun laneIndex =>
++    (List.range 8).foldl
++      (fun acc i =>
++        acc ||| (BitVec.ofNat 64 (bytes.getD (laneIndex.val * 8 + i) 0).toNat <<< (8 * i)))
++      0
++
++def toBytes (s : State) : Array UInt8 :=
++  Array.ofFn (n := 200) fun i =>
++    UInt8.ofNat (((s.getD (i.val / 8) 0).toNat >>> (8 * (i.val % 8))) % 256)
++
++def permuteBytes (bytes : Array UInt8) : Array UInt8 :=
++  toBytes (permute (ofBytes bytes))
++
++end EvmSpec.Keccak
+diff --git a/spec/lean/EvmSpec/KeccakVectors.lean b/spec/lean/EvmSpec/KeccakVectors.lean
+new file mode 100644
+index 0000000..731af01
+--- /dev/null
++++ b/spec/lean/EvmSpec/KeccakVectors.lean
+@@ -0,0 +1,51 @@
++import EvmSpec.Keccak
++
++set_option maxRecDepth 10000
++
++namespace EvmSpec.Keccak
++
++/-- EIP-8563 vector 1: the complete permutation of the all-zero state. -/
++def zeroExpected : Array UInt8 := #[
++    0xe7, 0xdd, 0xe1, 0x40, 0x79, 0x8f, 0x25, 0xf1,
++    0x8a, 0x47, 0xc0, 0x33, 0xf9, 0xcc, 0xd5, 0x84,
++    0xee, 0xa9, 0x5a, 0xa6, 0x1e, 0x26, 0x98, 0xd5,
++    0x4d, 0x49, 0x80, 0x6f, 0x30, 0x47, 0x15, 0xbd,
++    0x57, 0xd0, 0x53, 0x62, 0x05, 0x4e, 0x28, 0x8b,
++    0xd4, 0x6f, 0x8e, 0x7f, 0x2d, 0xa4, 0x97, 0xff,
++    0xc4, 0x47, 0x46, 0xa4, 0xa0, 0xe5, 0xfe, 0x90,
++    0x76, 0x2e, 0x19, 0xd6, 0x0c, 0xda, 0x5b, 0x8c,
++    0x9c, 0x05, 0x19, 0x1b, 0xf7, 0xa6, 0x30, 0xad,
++    0x64, 0xfc, 0x8f, 0xd0, 0xb7, 0x5a, 0x93, 0x30,
++    0x35, 0xd6, 0x17, 0x23, 0x3f, 0xa9, 0x5a, 0xeb,
++    0x03, 0x21, 0x71, 0x0d, 0x26, 0xe6, 0xa6, 0xa9,
++    0x5f, 0x55, 0xcf, 0xdb, 0x16, 0x7c, 0xa5, 0x81,
++    0x26, 0xc8, 0x47, 0x03, 0xcd, 0x31, 0xb8, 0x43,
++    0x9f, 0x56, 0xa5, 0x11, 0x1a, 0x2f, 0xf2, 0x01,
++    0x61, 0xae, 0xd9, 0x21, 0x5a, 0x63, 0xe5, 0x05,
++    0xf2, 0x70, 0xc9, 0x8c, 0xf2, 0xfe, 0xbe, 0x64,
++    0x11, 0x66, 0xc4, 0x7b, 0x95, 0x70, 0x36, 0x61,
++    0xcb, 0x0e, 0xd0, 0x4f, 0x55, 0x5a, 0x7c, 0xb8,
++    0xc8, 0x32, 0xcf, 0x1c, 0x8a, 0xe8, 0x3e, 0x8c,
++    0x14, 0x26, 0x3a, 0xae, 0x22, 0x79, 0x0c, 0x94,
++    0xe4, 0x09, 0xc5, 0xa2, 0x24, 0xf9, 0x41, 0x18,
++    0xc2, 0x65, 0x04, 0xe7, 0x26, 0x35, 0xf5, 0x16,
++    0x3b, 0xa1, 0x30, 0x7f, 0xe9, 0x44, 0xf6, 0x75,
++    0x49, 0xa2, 0xec, 0x5c, 0x7b, 0xff, 0xf1, 0xea]
++
++theorem zero_permutation : permuteBytes (Array.replicate 200 (0 : UInt8)) = zeroExpected := by
++  decide
++
++/-- EIP-8563 vector 2: the empty SHA3-256 block, first 32 output bytes. -/
++def sha3Block : Array UInt8 :=
++  ((Array.replicate 200 (0 : UInt8)).setIfInBounds 0 0x06).setIfInBounds 135 0x80
++
++def sha3ExpectedFirst32 : Array UInt8 := #[
++    0xa7, 0xff, 0xc6, 0xf8, 0xbf, 0x1e, 0xd7, 0x66,
++    0x51, 0xc1, 0x47, 0x56, 0xa0, 0x61, 0xd6, 0x62,
++    0xf5, 0x80, 0xff, 0x4d, 0xe4, 0x3b, 0x49, 0xfa,
++    0x82, 0xd8, 0x0a, 0x4b, 0x80, 0xf8, 0x43, 0x4a]
++
++theorem sha3_permutation_prefix : (permuteBytes sha3Block).extract 0 32 = sha3ExpectedFirst32 := by
++  decide
++
++end EvmSpec.Keccak
+diff --git a/spec/lean/EvmSpec/MachineF1600Vectors.lean b/spec/lean/EvmSpec/MachineF1600Vectors.lean
+new file mode 100644
+index 0000000..101eb6a
+--- /dev/null
++++ b/spec/lean/EvmSpec/MachineF1600Vectors.lean
+@@ -0,0 +1,86 @@
++import EvmSpec.Machine
++import EvmSpec.KeccakVectors
++
++set_option maxRecDepth 10000
++
++namespace EvmSpec
++
++private def f1600State (fork : Fork) (gas : Nat) : State :=
++  { fork := fork
++    code := #[0x21]
++    jumpdests := #[]
++    calldata := #[]
++    gas := gas
++    stack := #[Word.ofNat 0]
++    memory := { data := #[], size := 0 } }
++
++private def poppedState : State :=
++  { f1600State .HEGOTA 1000 with stack := #[] }
++
++private def chargedState : State :=
++  { poppedState with
++    gas := 919
++    memory := { data := #[], size := 224 } }
++
++private def beforeForkInvalid : Bool :=
++  match step (f1600State .OSAKA 1000) with
++  | .error .invalidOpcode => true
++  | _ => false
++
++private def expansionOutOfGas : Bool :=
++  match step (f1600State .HEGOTA 60) with
++  | .error .outOfGas => true
++  | _ => false
++
++private def success : Bool :=
++  match step (f1600State .HEGOTA 1000) with
++  | .ok (.running, s) =>
++    s.pc == 1 && s.gas == 919 && s.stack.size == 0 && s.memory.size == 224
++  | _ => false
++
++private def successData : Bool :=
++  match stepKeccakF1600 (f1600State .HEGOTA 1000) with
++  | .ok s => s.memory.data == Keccak.zeroExpected
++  | _ => false
++
++private theorem stepKeccakF1600_eq (s : State) (start : Word) (s₁ s₂ : State)
++    (hpop : s.pop = .ok (start, s₁))
++    (hcharge : s₁.chargeMemory Gas.keccakF1600 [(start.toNat, 200)] = .ok s₂) :
++    stepKeccakF1600 s = .ok
++      { s₂ with
++        memory := s₂.memory.write start.toNat
++          (Keccak.permuteBytes (s₂.memory.read start.toNat 200))
++        pc := s₂.pc + 1 } := by
++  unfold stepKeccakF1600
++  simp [hpop, hcharge, Except.bind, Bind.bind, Pure.pure, Except.pure, State.next]
++
++private theorem pop_f1600 : (f1600State .HEGOTA 1000).pop = .ok (Word.ofNat 0, poppedState) := by
++  rfl
++
++private theorem charge_f1600 :
++    poppedState.chargeMemory Gas.keccakF1600 [(0, 200)] = .ok chargedState := by
++  simp [chargedState, poppedState, f1600State, State.chargeMemory, State.charge,
++    Memory.extend, Memory.ceil32, ceilWords, memoryCost, Gas.keccakF1600, Gas.memory,
++    Pure.pure, Except.pure, Except.bind, Bind.bind]
++
++private theorem ofFn_zero :
++    (Array.ofFn fun _ : Fin 200 => (0 : UInt8)) = Array.replicate 200 0 := by
++  apply Array.ext <;> simp
++
++set_option maxHeartbeats 400000 in
++private theorem write_zeroExpected :
++    (Memory.write { data := #[], size := 224 } 0 Keccak.zeroExpected).data =
++      Keccak.zeroExpected := by
++  decide
++
++theorem f1600_before_fork : beforeForkInvalid = true := by decide
++theorem f1600_out_of_gas : expansionOutOfGas = true := by decide
++theorem f1600_success : success = true := by decide
++
++theorem f1600_writeback : successData = true := by
++  rw [successData, stepKeccakF1600_eq _ _ _ _ pop_f1600 charge_f1600]
++  simp [chargedState, poppedState, f1600State, Memory.read, Bytecode.readPadded,
++    Word.ofNat, BitVec.toNat_ofNat, ofFn_zero, Keccak.zero_permutation,
++    write_zeroExpected]
++
++end EvmSpec

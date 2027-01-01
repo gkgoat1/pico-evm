@@ -1,0 +1,19 @@
+# Relate the low-word mask to observer bytes
+
+## Where this task sits
+
+Phase 8a Ideal MPC. Use the extracted mask contract to show byte 27 becomes zero and byte 28 stays unchanged in both lanes.
+
+## What to read
+
+- `DealerBytes.lean` — which bytes and messages does the coupling preserve?
+- `Rv32And.lean` — what does the extracted private path do?
+- `scripts/check-lean-proofs.sh` — where do the new statements enter the axiom audit?
+
+The seam is `mask_low32`. The observer view is a projection of ideal execution, not a transport trace.
+
+## Workflow
+
+1. State the expected behavior at the extracted seam.
+2. Compose the byte and gate proofs.
+3. Run `scripts/check-lean-proofs.sh` and commit.

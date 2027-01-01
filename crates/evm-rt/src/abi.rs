@@ -48,6 +48,7 @@ pub struct EvmHost {
     pub log: FnLog,       // 20
     pub trace: usize,     // 24, 0 disables
     pub user: *mut c_void, // 28
+    pub f1600: FnF1600,   // 32, KECCAKF1600 (EIP-8563)
 }
 
 #[repr(C)]
@@ -89,6 +90,8 @@ pub struct EvmLogRequest {
 pub type FnSload = extern "C" fn(*mut c_void, *const u8, *const u8, *mut u8) -> i32;
 pub type FnSstore = extern "C" fn(*mut c_void, *const u8, *const u8, *const u8) -> i32;
 pub type FnKeccak = extern "C" fn(*mut c_void, *const u8, u32, *mut u8) -> i32;
+/// In-place 24-round Keccak-f[1600] over 200 bytes (25 little-endian lanes).
+pub type FnF1600 = extern "C" fn(*mut c_void, *mut u8) -> i32;
 pub type FnCall = extern "C" fn(*mut c_void, *mut EvmCallRequest) -> i32;
 pub type FnQuery = extern "C" fn(*mut c_void, *mut EvmQuery) -> i32;
 pub type FnLog = extern "C" fn(*mut c_void, *const EvmLogRequest) -> i32;

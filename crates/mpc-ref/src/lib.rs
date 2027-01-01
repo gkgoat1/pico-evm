@@ -32,20 +32,20 @@ pub const IRREDUCIBLE: [u8; 32] = {
     w
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Share {
     pub device: [u8; 32],
     pub server: [u8; 32],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Triple {
     pub a: Share,
     pub b: Share,
     pub c: Share,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mul {
     Field,
     Bitwise,
@@ -167,26 +167,26 @@ pub fn beaver(x: Share, y: Share, triple: &Triple, kind: Mul) -> Share {
 }
 
 /// One party's memory. The scan always walks every word.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Scan {
     pub touched: usize,
 }
 
 pub fn floram_write(words: &mut [[u8; 32]], index: usize, payload: [u8; 32]) -> Scan {
     let mut touched = 0;
-    for (i, word) in words.iter_mut().enumerate() {
+    for i in 0..words.len() {
         touched += 1;
         if i == index {
-            *word = xor(*word, payload);
+            words[i] = xor(words[i], payload);
         } else {
-            *word = xor(*word, [0u8; 32]);
+            words[i] = xor(words[i], [0u8; 32]);
         }
     }
     Scan { touched }
 }
 
 /// Eight registers, `x0` stays the zero share.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Guest {
     pub regs: [Share; 8],
 }

@@ -1,0 +1,928 @@
+         U __aeabi_unwind_cpp_pr0
+00000000 R __vector_table
+00000004 00000004 R __RESET_VECTOR
+00000008 R __exceptions
+00000008 00000038 R __EXCEPTIONS
+00000040 R __eexceptions
+00000040 00000080 R __INTERRUPTS
+000000c0 T __stext
+000000c0 R _stext
+000000c0 00000028 T Reset
+000000fc 0000001c T DefaultHandler
+000000fc T NonMaskableInt
+000000fc T PendSV
+000000fc T SVCall
+000000fc T SysTick
+00000118 00000058 t <core::slice::iter::Iter<evm_fw::fw::StoreEnt> as core::iter::traits::iterator::Iterator>::any::<evm_fw::fw::op_suite::{closure#0}>
+00000170 00000014 t __rustc::__rust_alloc
+00000184 00000014 t __rustc::__rust_dealloc
+00000198 0000001c t __rustc::__rust_realloc
+000001b4 00000058 t __rustc::rust_begin_unwind
+0000020c 00000008 t evm_fw::fw::accept_all
+00000214 00000080 t evm_fw::fw::check_trip
+00000294 00000058 t evm_fw::fw::feed_words
+000002ec 0000076c t evm_fw::fw::mpc_driver
+00000a58 000000a8 t evm_fw::fw::native_add
+00000b00 00000008 t evm_fw::fw::reject_all
+00000b08 0000009c t evm_fw::fw::ripple_bit
+00000ba4 0000022c t evm_fw::fw::run_ripple
+00000dd0 00000458 t evm_fw::fw::sol_policy
+00001228 00000068 t evm_fw::fw::begin_words
+00001290 00000080 t evm_fw::fw::expect_pair
+00001310 00000048 t evm_fw::fw::expect_word
+00001358 00000054 t evm_fw::fw::install_raw
+000013ac 000000dc t evm_fw::fw::install_tag
+00001488 000000c0 t evm_fw::fw::native_pipe
+00001548 0000029c t evm_fw::fw::sol_counter
+000017e4 00000040 t evm_fw::fw::expect_bytes
+00001824 000001e4 t evm_fw::fw::sol_delegate
+00001a08 000000d0 t evm_fw::fw::sol_sentinel
+00001ad8 000000a4 t evm_fw::fw::fill_from_store
+00001b7c 000004e4 t evm_fw::fw::__cortex_m_rt_main
+00002060 0000003c t evm_fw::fw::__cortex_m_rt_HardFault
+0000209c 00000048 t evm_fw::fw::__cortex_m_rt_DefaultHandler
+000020e4 00000140 t evm_fw::fw::dump
+00002224 00000304 t evm_fw::fw::play
+00002528 00000054 t evm_fw::fw::drive
+0000257c 000000e0 t evm_fw::fw::fetch
+0000265c 00000060 t evm_fw::fw::local
+000026bc 00000070 t evm_fw::fw::sread
+0000272c 00000036 t evm_fw::fw::be_u32
+00002762 00000040 t evm_fw::fw::beaver
+000027a4 00000174 t evm_fw::fw::lookup
+00002918 00000054 t evm_fw::fw::run_bc
+0000296c 000000b4 t evm_fw::fw::swrite
+00002a20 0000010c t evm_fw::fw::upsert
+00002b2c 00000040 t evm_fw::fw::ex_push
+00002b6c 000002b0 t evm_fw::fw::run_div
+00002e1c 000001f8 t evm_fw::fw::run_mul
+00003014 000001bc t evm_fw::fw::sol_msg
+000031d0 00000244 t evm_fw::fw::sol_tip
+00003414 000020b4 t evm_fw::fw::op_suite
+000054c8 000004a4 t evm_fw::fw::run_divs
+0000596c 00000054 t evm_fw::fw::rv_drive
+000059c0 00000f2c t evm_fw::fw::rv_suite
+000068ec 00000180 t evm_fw::fw::sol_math
+00006a6c 000000b4 t evm_fw::fw::solidity
+00006b20 000000e8 t evm_fw::fw::abs_share
+00006c08 00000090 t evm_fw::fw::mux_share
+00006c98 00000064 t evm_fw::fw::pop_frame
+00006cfc 00000724 t evm_fw::fw::run_specs
+00007420 00000174 t evm_fw::fw::sol_guard
+00007594 00000008 T main
+0000759c 00000096 t evm_pipe::io_poll::<512>
+00007634 00000198 t <evm_pipe::Ingress<4>>::poll::<128>
+000077cc 00000074 t evm_fw::fw::lwe_device::with_zeroed::<lwe_core::mldsa44::device::SignWorkspace, bool, evm_fw::fw::lwe_device::native_lwe::{closure#0}>
+00007840 00000078 t evm_fw::fw::lwe_device::with_zeroed::<lwe_core::mldsa44::device::VerifyWorkspace, bool, evm_fw::fw::lwe_device::native_lwe::{closure#1}>
+000078b8 000000a8 t <evm_pipe::Duplex<128>>::server_send
+00007960 000000b8 t <evm_pipe::Pipe<512>>::send
+00007a18 00000028 t <evm_pipe::Pipe<512>>::clear
+00007a40 00000108 t <evm_pipe::Pipe<512>>::recv_with
+00007b48 0000005e t <evm_pipe::Pipe<128>>::inspect
+00007ba6 00000008 t evm_fw::fw::accept_all
+00007bb0 00000290 t evm_fw::fw::lwe_device::native_lwe
+00007e40 0000003c t evm_fw::fw::lwe_device::result_word
+00007e7c 000003c8 t evm_fw::fw::lwe_device::sentinel_test
+00008244 00000048 t evm_fw::fw::lwe_device::init
+0000828c 0000015c t evm_fw::fw::lwe_device::request
+000083e8 00000214 t evm_fw::fw::lwe_device::self_test
+000085fc 0000000c t <&u32 as core::fmt::Display>::fmt
+00008608 00000044 t <embedded_alloc::llff::Heap as core::alloc::global::GlobalAlloc>::realloc
+0000864c 0000000a T __rustc::__rust_alloc_error_handler
+00008656 00000006 T __rustc::__rust_no_alloc_shim_is_unstable_v2
+0000865c 000000e0 T <evm_pipe::FrameHeader>::decode
+0000873c 00000032 T <evm_pipe::FrameHeader>::encode
+00008770 00000104 T <lwe_core::shake::Shake>::squeeze_blocks
+00008874 00000070 T <lwe_core::shake::Shake>::absorb
+000088e4 00000080 T <lwe_core::shake::Shake>::squeeze
+00008964 00000090 T <lwe_core::shake::Shake>::finalize
+000089f4 0000000c T <[u8]>::fill
+00008a00 00000124 T lwe_core::mldsa::invntt_tomont
+00008b24 000000d8 T lwe_core::mldsa::ntt
+00008bfc 00000208 T lwe_core::shake::permute
+00008e04 00000044 T lwe_core::shake::shake256
+00008e48 0000004e t lwe_core::mldsa44::device::message_mu
+00008e98 00000754 T lwe_core::mldsa44::device::sign_pre_into
+000095ec 00000098 t lwe_core::mldsa44::device::challenge_hash
+00009684 0000035c T lwe_core::mldsa44::device::verify_pre_into
+000099e0 000000ac t lwe_core::mldsa44::device::matrix_stream_into
+00009a8c 000000b4 T lwe_core::mldsa44::poly_uniform_into
+00009b40 00000100 T lwe_core::mldsa44::polyz_unpack_into
+00009c40 00000170 T lwe_core::mldsa44::polyt0_unpack_into
+00009db0 000000e4 T lwe_core::mldsa44::polyt1_unpack_into
+00009e94 000000c0 T lwe_core::mldsa44::polyeta_unpack_into
+00009f54 000000da T lwe_core::mldsa44::sample_in_ball_into
+0000a02e 000000c2 T lwe_core::mldsa44::poly_uniform_gamma1_into
+0000a0f0 00000024 T <evm_rt::machine::Outcome>::bytes
+0000a114 000000ac t <evm_rt::machine::Machine>::materialize
+0000a1c0 00000088 t <evm_rt::machine::Machine>::ensure_cached
+0000a248 00000120 t <evm_rt::machine::Machine>::read_mem
+0000a368 00000084 t <evm_rt::machine::Machine>::code_page
+0000a3ec 00000110 t <evm_rt::machine::Machine>::copy_code
+0000a4fc 00000134 t <evm_rt::machine::Machine>::write_mem
+0000a630 00000050 T <evm_rt::machine::Machine>::balance_of
+0000a680 000000fc t <evm_rt::machine::Machine>::load_keyed
+0000a77c 0000009c t <evm_rt::machine::Machine>::journal_bal
+0000a818 0000006c t <evm_rt::machine::Machine>::set_balance
+0000a884 00000100 t <evm_rt::machine::Machine>::store_keyed
+0000a984 000000cc t <evm_rt::machine::Machine>::seal_code_tail
+0000aa50 0000002c T <evm_rt::machine::Machine>::register_native
+0000aa7c 00000020 T <evm_rt::machine::Machine>::clear_code_cache
+0000aa9c 00000016 T <evm_rt::machine::Machine>::clear_slot_cache
+0000aab4 000001c8 T <evm_rt::machine::Machine>::new
+0000ac7c 00000954 t <evm_rt::machine::Machine>::exec
+0000b5d0 00000098 T <evm_rt::machine::Machine>::credit
+0000b668 000002f8 t <evm_rt::machine::Machine>::finish
+0000b960 00000314 t <evm_rt::machine::Machine>::resolve
+0000bc74 0000019c t <evm_rt::machine::Machine>::rollback
+0000be10 000003b0 T <evm_rt::machine::Machine>::transact
+0000c000 A _stack_size
+0000c1c0 0000005c t <evm_rt::machine::Machine>::cache_get
+0000c21c 000000c4 t <evm_rt::machine::Machine>::cache_put
+0000c2e0 00000020 t evm_rt::machine::ffi_keccak
+0000c300 00000074 t evm_rt::machine::ffi_sstore
+0000c374 00000008 t evm_rt::machine::native_unset
+0000c37c 00000088 t evm_rt::machine::journal_store
+0000c404 00000100 t evm_rt::machine::ffi_log
+0000c504 00000174 t evm_rt::machine::ffi_call
+0000c678 00000048 t evm_rt::machine::ffi_f1600
+0000c6c0 00000244 t evm_rt::machine::ffi_query
+0000c904 000000f8 t evm_rt::machine::ffi_sload
+0000c9fc 00000018 t evm_rt::machine::ffi_trace
+0000ca14 000002a0 T evm_on_page
+0000ccb4 00000060 T <chacha20poly1305::cipher::Cipher<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>>>::authenticate_lengths
+0000cd14 0000018c T <chacha20poly1305::cipher::Cipher<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>>>::decrypt_in_place_detached
+0000cea0 00000128 T <chacha20poly1305::cipher::Cipher<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>>>::encrypt_in_place_detached
+0000cfc8 0000004c T <chacha20poly1305::cipher::Cipher<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>>>::new
+0000d014 00000012 T <evm_rt::spec::Spec>::loads
+0000d028 0000001c T <evm_rt::spec::Spec>::steps
+0000d044 000005c8 T evm_rt::spec::parse
+0000d60c 0000019c t evm_rt::spec::parse_u64
+0000d7a8 00000014 t <cipher::errors::StreamCipherError as core::fmt::Debug>::fmt
+0000d7bc 00000138 t <core::str::iter::SplitWhitespace as core::iter::traits::iterator::Iterator>::next
+0000d8f4 000000e0 t <cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>> as cipher::stream::StreamCipher>::apply_keystream
+0000d9d4 00000054 t evm_rt::precompiles::limbs_to_be
+0000da28 00000044 t evm_rt::precompiles::take_padded
+0000da6c 0000008e t evm_rt::precompiles::mul
+0000dafa 000000da t evm_rt::precompiles::rem
+0000dbd4 00001658 T evm_rt::precompiles::run
+0000f22c 000000ae t evm_rt::precompiles::g1_decode
+0000f2da 00000098 t evm_rt::precompiles::g1_encode
+0000f374 00000040 t <evm_rt::bc::Bc>::push_bytes
+0000f3b4 00000016 T <evm_rt::bc::Bc>::op
+0000f3ca 0000001a T <evm_rt::bc::Bc>::push1
+0000f3e4 00000054 T <evm_rt::bc::Bc>::ret_top
+0000f438 0000001c T <evm_rt::bc::Bc>::as_slice
+0000f454 00000048 T <evm_rt::bc::Bc>::push_word
+0000f49c 000000a8 T <evm_rt::merkle::Proof>::encode
+0000f544 000002c4 t evm_rt::merkle::fill
+0000f808 000000e4 T evm_rt::merkle::verify
+0000f8ec 00000070 T evm_rt::merkle::proof_of
+0000f95c 00000080 T evm_rt::merkle::leaf_hash
+0000f9dc 00000058 t evm_rt::merkle::node_hash
+0000fa34 00000050 t evm_rt::storage::aad
+0000fa84 00000140 T evm_rt::storage::open
+0000fbc4 0000010c T evm_rt::storage::seal
+0000fcd0 0000006c T evm_rt::storage::map_key
+0000fd3c 0000001c T evm_rt::storage::mem_key
+0000fd58 0000001c T evm_rt::storage::code_key
+0000fd74 00000070 t evm_rt::storage::prefixed
+0000fde4 00000060 T evm_rt::storage::page_slot
+0000fe44 00000164 T evm_rt::fixtures::fixture_root
+0000ffa8 00000160 T evm_rt::fixtures::fixture_proof
+00010108 00000224 T evm_rt::fixtures::all
+0001032c 00000058 T <crypto_bigint::uint::Uint<8> as crypto_bigint::traits::CheckedAdd<&crypto_bigint::uint::Uint<8>>>::checked_add
+00010384 000000d0 T <ecdsa::Signature<k256::Secp256k1>>::from_scalars::<generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>, generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>
+00010454 000001a4 T <str>::trim_matches::<<char>::is_whitespace>
+000105f8 00000094 T core::slice::sort::shared::smallsort::insert_tail::<usize, <[usize]>::sort_by<evm_rt::merkle::fill::{closure#0}>::{closure#0}>
+0001068c 00000068 T <ecdsa::Signature<k256::Secp256k1>>::from_bytes
+000106f4 00000030 T <ecdsa::verifying::VerifyingKey<k256::Secp256k1>>::from_affine
+00010724 0000003e T <elliptic_curve::scalar::primitive::ScalarPrimitive<k256::Secp256k1>>::from_slice
+00010764 000001ec T <ecdsa::verifying::VerifyingKey<k256::Secp256k1>>::recover_from_prehash
+00010950 00000080 T <ecdsa::Signature<k256::Secp256k1>>::normalize_s
+000109d0 00000074 T evm_rt::thread::mark_jumpdests
+00010a44 00000038 T <ecdsa::verifying::VerifyingKey<k256::Secp256k1> as signature::hazmat::PrehashVerifier<ecdsa::Signature<k256::Secp256k1>>>::verify_prehash
+00010a7c 00000038 T <chacha20poly1305::ChaChaPoly1305<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>> as aead::AeadInPlace>::decrypt_in_place_detached
+00010ab4 00000034 T <chacha20poly1305::ChaChaPoly1305<cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>>> as aead::AeadInPlace>::encrypt_in_place_detached
+00010ae8 0000013c t <cipher::stream_wrapper::StreamCipherCoreWrapper<chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>>> as crypto_common::KeyIvInit>::new
+00010c24 00000058 T <elliptic_curve::scalar::primitive::ScalarPrimitive<k256::Secp256k1> as core::convert::From<&elliptic_curve::scalar::nonzero::NonZeroScalar<k256::Secp256k1>>>::from
+00010c7c 00000044 T <elliptic_curve::scalar::nonzero::NonZeroScalar<k256::Secp256k1> as elliptic_curve::ops::Invert>::invert
+00010cc0 00000028 t <core::array::TryFromSliceError as core::fmt::Debug>::fmt
+00010ce8 000000a8 T ecdsa::hazmat::bits2field::<k256::Secp256k1>
+00010d90 00000178 T <chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>> as cipher::stream_core::StreamCipherCore>::process_with_backend::<cipher::stream_core::WriteBlockCtx<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>
+00010f08 000001f4 T <chacha20::ChaChaCore<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>> as cipher::stream_core::StreamCipherCore>::process_with_backend::<cipher::stream_core::ApplyBlocksCtx<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>
+000110fc 00000048 T <evm_rt::word::Word>::from_u64
+00011144 0000001c T <evm_rt::keccak::Calldata>::as_slice
+00011160 00000040 T evm_rt::page::fill_window
+000111a0 00000074 T evm_rt::page::far_jump
+00011214 0000003c T evm_rt::word::address_word
+00011250 00000048 T evm_rt::word::add
+00011298 00000046 T evm_rt::word::sub
+000112e0 00000340 T evm_rt::keccak::keccak
+00011620 0000007c T evm_rt::keccak::permute
+0001169c 00000094 T evm_rt::keccak::calldata
+00011730 00000028 t <core::array::TryFromSliceError as core::fmt::Debug>::fmt
+00011758 000000a8 T chacha20::backends::soft::quarter_round
+00011800 0000000c T <generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as generic_array::sequence::GenericSequence<u8>>::generate::<<generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as core::default::Default>::default::{closure#0}>
+0001180c 00000344 t <poly1305::backend::soft::State>::compute_block
+00011b50 0000000a T <poly1305::Poly1305 as universal_hash::UniversalHash>::finalize
+00011b5a 0000000c T <poly1305::backend::soft::State as universal_hash::UhfBackend>::proc_block
+00011b68 0000010c T <poly1305::backend::soft::State as universal_hash::UniversalHash>::finalize
+00011c74 000000f8 T <poly1305::Poly1305 as crypto_common::KeyInit>::new
+00011d6c 00000444 t <bn254::fields::fq12::Fq12>::mul_by_024
+000121b0 00000138 t <bn254::fields::fq12::Fq12>::exp_by_neg_z
+000122e8 0000018c t <bn254::fields::fq12::Fq12>::frobenius_map
+00012474 000005f8 t <bn254::fields::fq12::Fq12>::cyclotomic_squared
+00012a6c 00000224 t <bn254::fields::fq12::Fq12>::final_exponentiation
+00012c90 00000144 T <bn254::fields::fp::Fr>::new
+00012dd4 0000010c T <bn254::fields::fp::Fr>::interpret
+00012ee0 00000038 T <alloc::raw_vec::RawVecInner>::deallocate
+00012f18 00000020 T <alloc::raw_vec::RawVec<bn254::groups::G<bn254::groups::G2Params>>>::grow_one
+00012f18 00000020 T <alloc::raw_vec::RawVec<bn254::groups::EllCoeffs>>::grow_one
+00012f38 000000b0 T <alloc::raw_vec::RawVecInner>::finish_grow
+00012fe8 00000064 T <alloc::raw_vec::RawVecInner>::grow_amortized
+0001304c 00000290 t <bn254::groups::G<bn254::groups::G1Params>>::to_affine
+000132dc 000001a4 t <bn254::groups::G<bn254::groups::G2Params>>::to_affine
+00013480 000001cc t <bn254::groups::AffineG<bn254::groups::G1Params>>::new
+0001364c 00000288 t <bn254::groups::AffineG<bn254::groups::G2Params>>::new
+000138d4 00000144 T <bn254::fields::fp::Fq>::new
+00013a18 0000051c t <bn254::groups::AffineG<bn254::groups::G2Params>>::precompute
+00013f34 00000280 t <bn254::groups::AffineG<bn254::groups::G2Params>>::mul_by_q
+000141b4 000001f8 t <bn254::groups::G<bn254::groups::G2Params>>::mixed_addition_step_for_flipped_miller_loop
+000143ac 000002cc t bn254::groups::pairing
+00014678 0000013c T <bn254::fields::fq12::Fq12 as core::ops::arith::Mul>::mul
+000147b4 00000186 T <bn254::groups::G<bn254::groups::G2Params> as core::cmp::PartialEq>::eq
+0001493c 00000148 T <bn254::fields::fq12::Fq12 as bn254::fields::FieldElement>::inverse
+00014a84 000001ac T <bn254::fields::fq12::Fq12 as bn254::fields::FieldElement>::squared
+00014c30 00000570 T <bn254::groups::G<bn254::groups::G1Params> as bn254::groups::GroupElement>::double
+000151a0 0000015a T <bn254::groups::G<bn254::groups::G2Params> as bn254::groups::GroupElement>::double
+000152fc 0000018c T <bn254::groups::G<bn254::groups::G1Params> as core::ops::arith::Mul<bn254::fields::fp::Fr>>::mul
+00015488 00000198 T <bn254::groups::G<bn254::groups::G2Params> as core::ops::arith::Mul<bn254::fields::fp::Fr>>::mul
+00015620 0000084c T <bn254::groups::G<bn254::groups::G1Params> as core::ops::arith::Add>::add
+00015e6c 00000296 T <bn254::groups::G<bn254::groups::G2Params> as core::ops::arith::Add>::add
+00016104 00000120 T <bn254::fields::fp::Fq as bn254::fields::FieldElement>::inverse
+00016224 000000f8 t <bn254::fields::fq2::Fq2>::frobenius_map
+0001631c 000000f0 t <bn254::fields::fq2::Fq2>::scale
+0001640c 000003e8 t <bn254::fields::fq6::Fq6>::frobenius_map
+000167f4 00000030 t <bn254::fields::fq6::Fq6>::scale
+00016824 0000036a T <bn254::arith::U512>::divrem
+00016b90 0000005c T <bn254::arith::U256>::to_big_endian
+00016bec 000001ce T <bn254::arith::U256>::add
+00016dba 0000152a T <bn254::arith::U256>::mul
+000182e4 00000168 T <bn254::arith::U256>::neg
+0001844c 000001d8 T <bn254::arith::U256>::sub
+00018624 000006b0 T <bn254::arith::U256>::invert
+00018cd4 000002a4 T <bn254::fields::fq2::Fq2 as core::ops::arith::Mul>::mul
+00018f78 000001f4 T <bn254::fields::fq6::Fq6 as core::ops::arith::Mul>::mul
+0001916c 000000c4 T <bn254::fields::fq2::Fq2 as core::ops::arith::Sub>::sub
+00019230 00000034 T <bn254::fields::fq6::Fq6 as core::ops::arith::Sub>::sub
+00019264 000000c4 T <bn254::fields::fq2::Fq2 as core::ops::arith::Add>::add
+00019328 00000034 T <bn254::fields::fq6::Fq6 as core::ops::arith::Add>::add
+0001935c 000000bc T <bn254::fields::fq2::Fq2 as core::ops::arith::Neg>::neg
+00019418 00000026 T <bn254::fields::fq6::Fq6 as core::ops::arith::Neg>::neg
+00019440 00000288 T <bn254::fields::fq2::Fq2 as bn254::fields::FieldElement>::inverse
+000196c8 000002c4 T <bn254::fields::fq2::Fq2 as bn254::fields::FieldElement>::squared
+0001998c 00000238 T <bn254::fields::fq6::Fq6 as bn254::fields::FieldElement>::inverse
+00019bc4 000001a4 T <bn254::fields::fq6::Fq6 as bn254::fields::FieldElement>::squared
+00019d68 0000000a T bn254::pairing
+00019d72 0000000a T <bn254::Fr>::interpret
+00019d7c 000000dc T <bn254::Fq>::from_slice
+00019e58 00000120 T <bn254::Fq>::to_big_endian
+00019f78 0000003e T <bn254::Fq2>::new
+00019fb6 0000000e T <bn254::Fq2>::real
+00019fb6 0000000e T <bn254::AffineG1>::x
+00019fc4 00000040 T <bn254::AffineG1>::from_jacobian
+0001a004 00000010 T <bn254::AffineG1>::y
+0001a014 00000046 T <bn254::AffineG1>::new
+0001a05c 00000060 T <bn254::Gt>::one
+0001a0bc 00000076 T <bn254::AffineG2>::new
+0001a134 00000060 T <bn254::G1 as bn254::Group>::zero
+0001a194 00000030 T <bn254::G1 as bn254::Group>::is_zero
+0001a1c4 0000000a T <bn254::G1 as core::ops::arith::Add>::add
+0001a1ce 00000020 T <bn254::G1 as core::ops::arith::Mul<bn254::Fr>>::mul
+0001a1f0 00000068 T <bn254::G1 as core::convert::From<bn254::AffineG1>>::from
+0001a258 00000068 T <bn254::G2 as bn254::Group>::zero
+0001a2c0 0000000a T <bn254::Gt as core::ops::arith::Mul>::mul
+0001a2cc 00000088 T <bn254::G2 as core::convert::From<bn254::AffineG2>>::from
+0001a354 000014d0 T ripemd::c160::compress
+0001b824 0000001e T core::slice::copy_from_slice_impl::<u32>
+0001b844 00000014 T <&() as core::fmt::Debug>::fmt
+0001b858 00000010 T <core::slice::iter::ChunksExact<u8> as core::iter::traits::iterator::Iterator>::__iterator_get_unchecked
+0001b868 00000054 T <core::iter::adapters::zip::Zip<core::slice::iter::IterMut<u32>, core::slice::iter::ChunksExact<u8>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::IterMut<u32>, core::slice::iter::ChunksExact<u8>>>::new
+0001b8bc 0000000e T <core::slice::iter::IterMut<u32> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+0001b8ca 0000000c T <generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as generic_array::sequence::GenericSequence<u8>>::generate::<<generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as core::default::Default>::default::{closure#0}>
+0001b8d8 00000088 T <sec1::point::EncodedPoint<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>::from_affine_coordinates
+0001b960 00000038 T <sec1::point::EncodedPoint<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>::tag
+0001b998 00000018 T <sec1::point::EncodedPoint<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>>>::as_bytes
+0001b9b0 00000062 T <k256::arithmetic::field::FieldElement>::from_bytes
+0001ba14 000004dc T <k256::arithmetic::field::FieldElement>::sqrt
+0001bef0 00000456 T <k256::arithmetic::field::FieldElement>::invert
+0001c346 0000075a T <k256::arithmetic::scalar::Scalar>::mul
+0001caa0 00000622 T <k256::arithmetic::scalar::Scalar>::invert
+0001d0c4 0000004c T <k256::arithmetic::scalar::Scalar>::to_bytes
+0001d110 0000009a t <k256::arithmetic::field::field_10x26::FieldElement10x26>::add
+0001d1aa 0000006c t <k256::arithmetic::mul::Radix16Decomposition<33>>::new
+0001d218 000000b4 t <k256::arithmetic::mul::LookupTable>::select
+0001d2cc 000009f0 T k256::arithmetic::mul::lincomb
+0001dcbc 00000058 T <k256::arithmetic::mul::LookupTable as core::convert::From<&k256::arithmetic::projective::ProjectivePoint>>::from
+0001dd14 0000000a T <k256::arithmetic::scalar::Scalar as ff::PrimeField>::to_repr
+0001dd14 0000000a T <generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as core::convert::From<&k256::arithmetic::scalar::Scalar>>::from
+0001dd20 00000060 t <sec1::error::Error as core::fmt::Debug>::fmt
+0001dd80 0000007c T <k256::arithmetic::scalar::Scalar as elliptic_curve::ops::Reduce<crypto_bigint::uint::Uint<8>>>::reduce
+0001ddfc 0000000a T <k256::arithmetic::scalar::Scalar as ff::Field>::invert
+0001ddfc 0000000a T <k256::arithmetic::scalar::Scalar as elliptic_curve::ops::Invert>::invert
+0001de08 000002a4 T <k256::arithmetic::scalar::Scalar as elliptic_curve::ops::Invert>::invert_vartime
+0001e0ac 00000030 T <k256::arithmetic::scalar::Scalar as elliptic_curve::scalar::IsHigh>::is_high
+0001e0dc 00000028 T <k256::arithmetic::scalar::Scalar as subtle::ConstantTimeEq>::ct_eq
+0001e104 00000010 T <k256::arithmetic::scalar::Scalar as core::ops::arith::Neg>::neg
+0001e114 0000000a T <k256::arithmetic::scalar::Scalar as core::ops::arith::Mul>::mul
+0001e120 0000010c T ecdsa::hazmat::verify_prehashed::<k256::Secp256k1>
+0001e22c 00000024 T core::panicking::assert_failed::<u8, u8>
+0001e250 0000008c T <elliptic_curve::public_key::PublicKey<k256::Secp256k1>>::from_affine
+0001e2dc 00000044 T <crypto_bigint::uint::Uint<8>>::wrapping_sub
+0001e320 000000cc T <crypto_bigint::uint::Uint<8>>::add_mod
+0001e3ec 00000076 T <crypto_bigint::uint::Uint<8>>::neg_mod
+0001e462 0000009a T <crypto_bigint::uint::Uint<8>>::sub_mod
+0001e4fc 00000048 T <elliptic_curve::scalar::primitive::ScalarPrimitive<k256::Secp256k1>>::new
+0001e544 00000066 T <k256::arithmetic::projective::ProjectivePoint>::to_affine_internal
+0001e5ac 000009b8 t <k256::arithmetic::projective::ProjectivePoint>::add
+0001ef64 0000007c T <k256::arithmetic::projective::ProjectivePoint>::to_affine
+0001efe0 00000018 T <ecdsa::Signature<k256::Secp256k1>>::split_scalars
+0001eff8 00000050 T <ecdsa::Signature<k256::Secp256k1>>::r
+0001f048 00000050 T <ecdsa::Signature<k256::Secp256k1>>::s
+0001f098 00000094 T <k256::arithmetic::affine::AffinePoint as ecdsa::hazmat::VerifyPrimitive<k256::Secp256k1>>::verify_prehashed
+0001f12c 00000022 T <crypto_bigint::uint::Uint<8> as elliptic_curve::field::FieldBytesEncoding<k256::Secp256k1>>::decode_field_bytes
+0001f150 0000004c T <crypto_bigint::uint::Uint<8> as elliptic_curve::field::FieldBytesEncoding<k256::Secp256k1>>::encode_field_bytes
+0001f19c 0000004c T <&der::error::Error as core::fmt::Debug>::fmt
+0001f1e8 0000000a T <k256::arithmetic::affine::AffinePoint as core::convert::From<k256::arithmetic::projective::ProjectivePoint>>::from
+0001f1f4 0000016c T <k256::arithmetic::projective::ProjectivePoint as elliptic_curve::ops::LinearCombinationExt<[(k256::arithmetic::projective::ProjectivePoint, k256::arithmetic::scalar::Scalar); 2]>>::lincomb_ext
+0001f360 000001b6 T <k256::arithmetic::affine::AffinePoint as subtle::ConditionallySelectable>::conditional_select
+0001f516 0000004c T <crypto_bigint::uint::Uint<8> as core::cmp::Ord>::cmp
+0001f562 00000044 T <core::iter::adapters::zip::Zip<core::slice::iter::Iter<u8>, core::slice::iter::Iter<u8>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::Iter<u8>, core::slice::iter::Iter<u8>>>::new
+0001f5a6 00000018 T <core::slice::iter::IterMut<u32> as zeroize::Zeroize>::zeroize
+0001f5be 00000260 T <k256::arithmetic::projective::ProjectivePoint as subtle::ConditionallySelectable>::conditional_select
+0001f820 000000b4 T <k256::arithmetic::projective::ProjectivePoint as core::ops::arith::Neg>::neg
+0001f8d4 0000003c t <core::option::Option<der::tag::Tag> as core::fmt::Debug>::fmt
+0001f910 0000006c T <k256::arithmetic::projective::ProjectivePoint as elliptic_curve::ops::LinearCombination>::lincomb
+0001f97c 00000064 T <k256::arithmetic::projective::ProjectivePoint as core::convert::From<k256::arithmetic::affine::AffinePoint>>::from
+0001f9e0 00000044 T <elliptic_curve::scalar::nonzero::NonZeroScalar<k256::Secp256k1> as elliptic_curve::ops::Invert>::invert_vartime
+0001fa24 0000000a T <elliptic_curve::scalar::nonzero::NonZeroScalar<k256::Secp256k1> as elliptic_curve::scalar::IsHigh>::is_high
+0001fa30 0000021c T <k256::arithmetic::affine::AffinePoint as elliptic_curve::point::DecompressPoint<k256::Secp256k1>>::decompress
+0001fc4c 000000ac T <k256::arithmetic::affine::AffinePoint as elliptic_curve::sec1::ToEncodedPoint<k256::Secp256k1>>::to_encoded_point
+0001fcf8 0000020c t <der::error::ErrorKind as core::fmt::Debug>::fmt
+0001ff04 00000028 t <der::length::Length as core::fmt::Debug>::fmt
+0001ff2c 00000024 T <crypto_bigint::uint::Uint<8> as crypto_bigint::traits::Zero>::is_zero
+0001ff50 0000003c t <k256::arithmetic::field::field_10x26::FieldElement10x26>::from_bytes
+0001ff8c 00000060 t <k256::arithmetic::field::field_10x26::FieldElement10x26>::get_overflow
+0001ffec 00000058 t <k256::arithmetic::field::field_10x26::FieldElement10x26>::normalize_weak
+00020044 00000084 t <k256::arithmetic::field::field_10x26::FieldElement10x26>::normalizes_to_zero
+000200c8 00000152 T <k256::arithmetic::field::field_10x26::FieldElement10x26>::from_bytes_unchecked
+0002021c 00000078 t <k256::arithmetic::field::field_10x26::FieldElement10x26>::add_modulus_correction
+00020294 00000c68 T <k256::arithmetic::field::field_10x26::FieldElement10x26>::mul
+00020efc 000008cc t <k256::arithmetic::field::field_10x26::FieldElement10x26>::square
+000217c8 000000e6 t <k256::arithmetic::field::field_10x26::FieldElement10x26>::to_bytes
+000218b0 000000ec t <k256::arithmetic::field::field_10x26::FieldElement10x26>::normalize
+0002199c 0000082c T <k256::arithmetic::scalar::wide::WideScalar>::reduce_impl
+000221c8 000009d0 t <k256::arithmetic::scalar::wide::WideScalar>::mul_shift_vartime
+00022b98 00000924 T sha2::sha256::compress256
+000234bc 000000ec t sha2::sha256::soft::sha256_digest_round_x2
+000235a8 000000f0 t sha2::sha256::soft::schedule
+00023698 00000006 T <signature::error::Error>::new
+000236a0 0000002c T <sec1::point::Tag>::compress_y
+000236cc 00000094 T <der::tag::Tag>::octet
+00023760 00000024 T <der::tag::number::TagNumber as core::fmt::Display>::fmt
+00023784 0000000c T <&const_oid::ObjectIdentifier as core::fmt::Debug>::fmt
+00023790 0000000c T <&der::tag::Tag as core::fmt::Debug>::fmt
+0002379c 0000000c T <&der::tag::Tag as core::fmt::Display>::fmt
+000237a8 00000168 T <der::tag::Tag as core::fmt::Display>::fmt
+00023910 00000048 T <der::tag::Tag as core::fmt::Debug>::fmt
+00023958 00000040 T <&core::option::Option<der::length::Length> as core::fmt::Debug>::fmt
+00023998 00000040 T <&core::option::Option<u8> as core::fmt::Debug>::fmt
+000239d8 00000028 T <&der::length::Length as core::fmt::Debug>::fmt
+00023a00 0000004c T <&core::str::error::Utf8Error as core::fmt::Debug>::fmt
+00023a4c 00000020 t <usize as core::fmt::Debug>::fmt
+00023a6c 00000012 T <&str as core::fmt::Display>::fmt
+00023a7e 00000010 T subtle::black_box::<u8>
+00023a8e 00000008 T <crypto_bigint::ct_choice::CtChoice>::from_lsb
+00023a8e 00000008 T <crypto_bigint::wrapping::Wrapping<crypto_bigint::limb::Limb> as core::ops::arith::Neg>::neg
+00023a98 0000005c T <crypto_bigint::uint::Uint<8>>::from_be_slice
+00023af4 0000000e T <subtle::Choice as core::convert::From<crypto_bigint::ct_choice::CtChoice>>::from
+00023b02 00000014 T <crypto_bigint::limb::Limb as crypto_bigint::traits::Zero>::is_zero
+00023b16 00000010 T <core::slice::iter::ChunksExactMut<u8> as core::iter::traits::iterator::Iterator>::__iterator_get_unchecked
+00023b28 0000001c T <core::slice::iter::ChunksExactMut<u8> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+00023b44 0000000c T <core::slice::iter::Iter<u8> as core::iter::adapters::zip::TrustedRandomAccessNoCoerce>::size
+00023b50 0000001e T core::slice::copy_from_slice_impl::<u8>
+00023b6e 0000000c T <generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as generic_array::sequence::GenericSequence<u8>>::generate::<<generic_array::GenericArray<u8, typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UInt<typenum::uint::UTerm, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B1>, typenum::bit::B0>, typenum::bit::B0>, typenum::bit::B0>> as core::default::Default>::default::{closure#0}>
+00023b7c 00000054 T <core::iter::adapters::zip::Zip<core::slice::iter::ChunksExact<u8>, core::slice::iter::IterMut<u64>> as core::iter::adapters::zip::ZipImpl<core::slice::iter::ChunksExact<u8>, core::slice::iter::IterMut<u64>>>::new
+00023bd0 00000814 T keccak::keccak_p::<u64>
+000243e4 0000000c T keccak::f1600
+000243f0 0000000a T keccak::p1600
+000243fa 0000001e T core::slice::copy_from_slice_impl::<u8>
+00024418 00000110 t <const_oid::arcs::Arcs>::try_next
+00024528 00000022 T <&u8 as core::fmt::Debug>::fmt
+0002454a 00000022 T <&u32 as core::fmt::Debug>::fmt
+0002456c 0000000c T <&const_oid::ObjectIdentifier as core::fmt::Display>::fmt
+00024578 000000b0 t <const_oid::error::Error as core::fmt::Debug>::fmt
+00024628 00000028 T <const_oid::ObjectIdentifier as core::fmt::Debug>::fmt
+00024650 00000090 T <const_oid::ObjectIdentifier as core::fmt::Display>::fmt
+000246e0 00000040 T <const_oid::arcs::Arcs as core::iter::traits::iterator::Iterator>::next
+00024720 0000000c T <[u8]>::fill
+0002472c 0000000c T <[u8] as zeroize::Zeroize>::zeroize
+00024738 00000044 T <embedded_alloc::llff::Heap>::init
+0002477c 00000024 T <embedded_alloc::llff::Heap>::used
+000247a0 00000048 T <embedded_alloc::llff::Heap as core::alloc::global::GlobalAlloc>::alloc
+000247e8 00000048 T <embedded_alloc::llff::Heap as core::alloc::global::GlobalAlloc>::dealloc
+00024830 00000014 T <linked_list_allocator::Heap>::deallocate
+00024844 0000002c T <linked_list_allocator::Heap>::allocate_first_fit
+00024870 00000020 T <linked_list_allocator::Heap>::init
+00024890 0000019c T <linked_list_allocator::hole::HoleList>::deallocate
+00024a2c 0000010e T <linked_list_allocator::hole::HoleList>::allocate_first_fit
+00024b3c 0000005c T <linked_list_allocator::hole::HoleList>::new
+00024b98 00000014 t <core::alloc::layout::LayoutError as core::fmt::Debug>::fmt
+00024bac 0000000c T <*const u8 as core::fmt::Pointer>::fmt
+00024bac 0000000c T <*mut u8 as core::fmt::Debug>::fmt
+00024bb8 00000044 T <cortex_m_semihosting::hio::HostStream>::write_all
+00024bfc 00000020 T cortex_m_semihosting::debug::exit
+00024c1c 00000054 T cortex_m_semihosting::export::hstdout_fmt
+00024c70 00000050 T cortex_m_semihosting::export::hstdout_str
+00024cc0 0000000a T <cortex_m_semihosting::hio::HostStream as core::fmt::Write>::write_str
+00024cca 00000078 T <cortex_m_semihosting::hio::HostStream as core::fmt::Write>::write_char
+00024d44 00000014 T <cortex_m_semihosting::hio::HostStream as core::fmt::Write>::write_fmt
+00024d58 0000000c T _critical_section_1_0_acquire
+00024d58 0000000c T <cortex_m::critical_section::SingleCoreCriticalSection as critical_section::Impl>::acquire
+00024d64 0000000e T _critical_section_1_0_release
+00024d64 0000000e T <cortex_m::critical_section::SingleCoreCriticalSection as critical_section::Impl>::release
+00024d72 T __pre_init
+00024d72 00000006 T DefaultPreInit
+00024d78 00000028 t __rustc::__rdl_alloc_error_handler
+00024da0 0000000e T alloc::alloc::handle_alloc_error
+00024dae 00000010 T alloc::raw_vec::handle_error
+00024dc0 00000018 T alloc::raw_vec::capacity_overflow
+00024dd8 0000012c T <core::fmt::builders::DebugStruct>::field
+00024f04 000002a4 T <core::fmt::Formatter>::pad_integral
+000251a8 00000110 T <core::fmt::Formatter>::debug_tuple_field1_finish
+000252b8 0000006c T <core::fmt::Formatter>::debug_struct_field1_finish
+00025324 00000078 T <core::fmt::Formatter>::debug_struct_field2_finish
+0002539c 000001f4 T <core::fmt::Formatter>::pad
+00025590 00000010 T <core::fmt::Formatter>::write_str
+00025590 00000010 T <core::fmt::Formatter as core::fmt::Write>::write_str
+000255a0 00000020 T <core::slice::index::RangeError>::report
+000255c0 00000090 T core::fmt::pointer_fmt_inner
+00025650 0000014c T core::fmt::write
+0002579c 00000020 T core::cell::panic_already_borrowed
+000257bc 00000024 T core::option::expect_failed
+000257e0 00000014 T core::option::unwrap_failed
+000257f4 00000034 T core::result::unwrap_failed
+00025828 00000028 T core::panicking::panic_bounds_check
+00025850 0000001c T core::panicking::panic_nounwind_fmt
+0002586c 00000090 T core::panicking::assert_failed_inner
+000258fc 0000000c T core::panicking::panic
+00025908 0000001a T core::panicking::panic_fmt
+00025924 00000450 T core::str::count::do_count_chars
+00025d74 0000022c T core::str::converts::from_utf8
+00025fa0 00000078 T core::slice::index::slice_index_fail
+00026018 00000164 T core::slice::memchr::memchr_aligned
+0002617c 00000014 T core::panicking::panic_const::panic_const_div_by_zero
+00026190 00000014 T core::panicking::panic_const::panic_const_rem_by_zero
+000261a4 0000003a t <core::fmt::Formatter>::pad_integral::write_prefix
+000261e0 00000028 T core::slice::copy_from_slice_impl::len_mismatch_fail
+00026208 00000070 T <u8 as core::fmt::Display>::fmt
+00026278 00000040 T <core::fmt::builders::PadAdapter as core::fmt::Write>::write_char
+000262b8 00000264 T <core::fmt::builders::PadAdapter as core::fmt::Write>::write_str
+0002651c 00000010 t <&dyn core::fmt::Debug as core::fmt::Debug>::fmt
+0002652c 00000010 t <&str as core::fmt::Display>::fmt
+0002653c 000000dc T <i16 as core::fmt::Display>::fmt
+00026618 00000060 T <usize as core::fmt::LowerHex>::fmt
+00026618 00000060 T <u32 as core::fmt::LowerHex>::fmt
+00026678 0000000e T <core::fmt::Arguments as core::fmt::Display>::fmt
+00026688 00000060 T <usize as core::fmt::UpperHex>::fmt
+00026688 00000060 T <u32 as core::fmt::UpperHex>::fmt
+000266e8 000000fc T <u32 as core::fmt::Display>::fmt
+000266e8 000000fc T <usize as core::fmt::Display>::fmt
+000267e4 000000fc T <i32 as core::fmt::Display>::fmt
+000267e4 000000fc T <isize as core::fmt::Display>::fmt
+000268e0 0000004c T <u8 as core::fmt::LowerHex>::fmt
+0002692c 0000004c T <u8 as core::fmt::UpperHex>::fmt
+00026978 00000012 T <str as core::fmt::Display>::fmt
+0002698c 00000014 T <core::cell::BorrowMutError as core::fmt::Display>::fmt
+000269a0 00000014 t <core::fmt::builders::PadAdapter as core::fmt::Write>::write_fmt
+000269b4 0000002e t memcmp
+000269e2 0000002e t __aeabi_llsl
+00026a10 0000000a t __aeabi_uidiv
+00026a1a 00000186 t compiler_builtins::int::specialized_div_rem::u32_div_rem
+00026ba0 000000a4 t __aeabi_memset4
+00026c44 0000009a t __aeabi_memclr8
+00026cde 0000006e t __aeabi_memcpy4
+00026d4c 0000021a t compiler_builtins::mem::memcpy
+00026f66 00000506 t compiler_builtins::mem::memmove
+0002746c 000000b8 t __aeabi_memset
+00027524 0000009a t __aeabi_memclr4
+000275be 0000004a t __aeabi_lmul
+00027608 0000000a t __aeabi_memmove4
+00027612 0000000a t __aeabi_memcpy
+0002761c 00000030 t __aeabi_llsr
+0002764c 0000000a t __aeabi_memmove
+00027656 0000006e t __aeabi_memcpy8
+000276c4 000000b8 t __aeabi_memclr
+0002777c 00000010 t __aeabi_uidivmod
+0002778c 00000012 t __udivmodsi4
+0002779e T evm_bzero
+000277b8 T evm_memcpy
+000277d6 T evm_ripple
+000277f8 T evm_u256_iszero
+00027816 T evm_u256_setbool
+00027832 T evm_u256_cmp
+0002785c T evm_u256_add
+0002788a T evm_u256_sub
+000278c6 T evm_u256_lt
+000278e6 T evm_u256_gt
+00027906 T evm_u256_eqw
+00027926 T evm_u256_iszerow
+0002793e T evm_u256_and
+0002795e T evm_u256_or
+0002797e T evm_u256_xor
+0002799e T evm_u256_not
+000279be T evm_u256_shl1
+000279e6 T evm_u256_shr1
+00027a0a T evm_u256_bit
+00027a2c T evm_u256_setbit
+00027a4c T evm_le_bit
+00027a6a T evm_u256_shl
+00027aae T evm_u256_shr
+00027af4 T evm_u256_sar
+00027b52 T evm_u256_byte
+00027b86 T evm_u256_signextend
+00027bd6 T evm_u256_neg
+00027c12 T evm_u256_mul_full
+00027c60 T evm_u256_mul
+00027c88 T evm_u256_divmod
+00027d1e T evm_u256_div
+00027d30 T evm_u256_mod
+00027d44 T evm_u256_sdiv
+00027dd6 T evm_u256_smod
+00027e68 T evm_u256_slt
+00027e96 T evm_u256_sgt
+00027ea8 T evm_mod512
+00027f3c T evm_u256_addmod
+00028004 T evm_u256_mulmod
+00028050 T evm_u256_exp
+000280d4 T evm_abi_stamp
+000280dc T evm_abi_table_addr
+000280e4 T evm_abi_offs
+00028154 T pop_word
+0002817e T push_word
+000281ae T pop1
+000281bc T pop2
+000281d6 T pop_n
+000281fa T evm_fit_u32
+0002822e T evm_push_u32
+00028264 T evm_mexpand
+000282c8 T evm_is_dest
+000282ea T evm_take_jump
+00028330 T evm_copy_pad
+00028366 T evm_build_jd
+000283ae T evm_exec
+000283f6 t evm_loop
+0002844c t evm_next
+00028470 t evm_implicit_stop
+00028472 t evm_halt
+00028478 T evm_pend
+000284b8 T evm_ensure_pc
+000284e0 T evm_in_low
+000284fc T evm_mem_write
+00028530 T evm_mem_read
+0002856a T evm_save_sp
+0002857c T evm_resume
+000285c8 t resume_bad
+000285d4 t resume_sload
+000285de t resume_keccak
+000285e6 t resume_query
+000285f0 t resume_copy
+000285f0 t resume_log
+000285f0 t resume_sstore
+000285fc t resume_call
+00028628 t resume_next
+00028640 t resume_table
+0002865c T evm_succ
+00028660 T evm_jumpmap
+00028664 T evm_stream
+00028668 T evm_paged
+0002866c T evm_threads
+00028670 T evm_yield
+000286f0 T evm_exec_sp
+00028700 t evm_binop
+0002873c t evm_unop
+00028774 t op_add
+00028788 t op_mul
+0002879c t op_sub
+000287b0 t op_div
+000287c4 t op_sdiv
+000287d8 t op_mod
+000287ec t op_smod
+00028800 t op_exp
+00028814 t op_signextend
+00028828 t op_lt
+0002883c t op_gt
+00028850 t op_slt
+00028864 t op_sgt
+00028878 t op_eq
+0002888c t op_and
+000288a0 t op_or
+000288b4 t op_xor
+000288c8 t op_byte
+000288dc t op_shl
+000288f0 t op_shr
+00028904 t op_sar
+00028918 t op_iszero
+0002892c t op_not
+00028940 t op_addmod
+00028984 t op_mulmod
+000289c8 t op_stop
+000289d4 t op_invalid
+000289e0 t op_jumpdest
+000289ec t op_pop
+00028a14 t op_jump
+00028a44 t op_jumpi
+00028a84 t op_pc_t
+00028a8e t op_pc
+00028a94 t pc_have
+00028ab8 t op_gas
+00028af0 t op_push_t
+00028b68 t op_push
+00028bc8 t op_dup_t
+00028bd4 t op_dup
+00028bdc t dup_n
+00028c14 t op_swap_t
+00028c20 t op_swap
+00028c28 t swap_n
+00028cbc t op_address
+00028cc4 t op_caller
+00028ccc t op_origin
+00028cd4 T evm_push_addr
+00028d18 t op_callvalue
+00028d44 t op_calldatasize
+00028d6c t op_codesize
+00028d94 t op_returndatasize
+00028dbc t op_msize
+00028de4 t op_gasprice
+00028e14 t op_prevrandao
+00028e44 t op_basefee
+00028e74 t op_gaslimit
+00028ea0 t op_mload
+00028f04 t op_mstore
+00028f60 t op_mstore8
+00028fbc t op_calldataload
+0002901c T evm_copy_op
+00029144 t op_calldatacopy
+00029170 t op_codecopy
+00029198 t op_returndatacopy
+000291c0 t op_sload
+0002921c t op_sstore
+00029284 t op_sha3
+00029338 t op_keccakf
+000293b4 T evm_query_word
+0002940c t op_balance
+00029440 t op_selfbalance
+0002946c t op_extcodesize
+000294a0 t op_extcodehash
+000294d4 t op_timestamp
+00029500 t op_number
+0002952c t op_chainid
+00029558 t op_coinbase
+00029584 t op_blockhash
+000295bc t op_extcodecopy
+00029690 T evm_do_call
+000296ae t dcs1
+000296d0 t dcs2
+00029702 t dcs3
+00029716 t dcs4
+00029730 t dcs5
+0002974c t dcs6
+00029762 t dcs7
+00029874 t do_call_oom
+00029876 t do_call_leave
+0002987a t op_call
+000298a4 t op_staticcall
+000298cc t op_delegatecall
+000298f4 t op_return
+0002990c t op_revert
+00029924 T evm_finish
+00029992 t op_selfdestruct
+000299ac t op_log_t
+000299c2 t op_log
+000299d4 t log_n
+00029aac t evm_op_table
+00029eac 00000014 T HardFault
+00029ec0 00000008 T _HardFault
+00029ec8 T __etext
+00029ec8 R __srodata
+00029ec8 0000001a r anon.322cc8d273ee99e24182858f8d4fde72.12.llvm.7142772877946616518
+00029f88 00000017 r anon.bb1af3fe30219e46299e584c3301f57f.130.llvm.5208979603780711153
+00029f9f 0000001d r anon.dba798891cda081b122651e9c7913402.35.llvm.4077155328507361058
+00029fbc 0000001f r anon.810f5ea465e653c912565750f88191d8.3.llvm.13146986475584692515
+0002a016 00000023 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.2.llvm.11437773782625657609
+0002a0b4 0000001e r anon.810f5ea465e653c912565750f88191d8.0.llvm.13146986475584692515
+0002a0ef 00000008 r anon.bb1af3fe30219e46299e584c3301f57f.126.llvm.5208979603780711153
+0002a26d 00000068 r anon.8f78ca5e288b53765b3c927a7bf1a684.0.llvm.10499578798349786135
+0002a2d5 0000001a r anon.322cc8d273ee99e24182858f8d4fde72.22.llvm.7142772877946616518
+0002a2ef 00000060 r anon.e2d3003072a8081b8b235f15dc3d4dc6.13.llvm.1746242723230424683
+0002a2ef 00000060 r anon.e6790c6aa476d630521cacb5be54edfd.11.llvm.10452508708923990041
+0002a3f6 0000001a r anon.bb1af3fe30219e46299e584c3301f57f.0.llvm.5208979603780711153
+0002a436 0000001c r anon.dba798891cda081b122651e9c7913402.5.llvm.4077155328507361058
+0002a436 0000001c r anon.e6790c6aa476d630521cacb5be54edfd.2.llvm.10452508708923990041
+0002a452 0000001c r anon.322cc8d273ee99e24182858f8d4fde72.15.llvm.7142772877946616518
+0002a46e 00000077 r anon.8f5f39124f31153b48a23853d8046478.0.llvm.13497576332158790531
+0002a5eb 0000006c r anon.322cc8d273ee99e24182858f8d4fde72.34.llvm.7142772877946616518
+0002a6c1 0000001d r anon.bf538485b07f7d65f74ccc16a1129793.2.llvm.5853721201243117437
+0002a6de 0000001d r anon.bf538485b07f7d65f74ccc16a1129793.25.llvm.5853721201243117437
+0002a73a 0000001f r anon.a1c1f55854dba268fba0510aeb8815fa.0.llvm.7738244069574005059
+0002a759 00000068 r anon.e6790c6aa476d630521cacb5be54edfd.13.llvm.10452508708923990041
+0002a7c1 00000060 r anon.55876607df70e948c5ca373a8adf0c73.0.llvm.17493338414853747294
+0002a8f9 00000063 r anon.322cc8d273ee99e24182858f8d4fde72.4.llvm.7142772877946616518
+0002aace 0000001b r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.0.llvm.11437773782625657609
+0002ab07 0000006e r anon.8f78ca5e288b53765b3c927a7bf1a684.3.llvm.10499578798349786135
+0002adbd 00000039 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.54.llvm.11437773782625657609
+0002aeab 00000063 r anon.aa27d683a750842d9e9451b5d9fb1d9c.15.llvm.15898290226400056343
+0002af28 00000004 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.53.llvm.11437773782625657609
+0002af38 00000004 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.52.llvm.11437773782625657609
+0002af44 00000004 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.51.llvm.11437773782625657609
+0002af58 00000004 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.28.llvm.11437773782625657609
+0002b011 00000008 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.48.llvm.11437773782625657609
+0002c9d8 00000020 r anon.8e81f0229927f6e2e16a5b03909092de.1.llvm.10306678206263512899
+0002c9f8 00000020 r anon.55876607df70e948c5ca373a8adf0c73.35.llvm.17493338414853747294
+0002ca18 00000020 r anon.55876607df70e948c5ca373a8adf0c73.34.llvm.17493338414853747294
+0002ca38 00000020 r anon.55876607df70e948c5ca373a8adf0c73.16.llvm.17493338414853747294
+0002cf04 00000010 r anon.bb1af3fe30219e46299e584c3301f57f.128.llvm.5208979603780711153
+0002cf14 00000010 r anon.bb1af3fe30219e46299e584c3301f57f.129.llvm.5208979603780711153
+0002cf24 0000000b r anon.bb1af3fe30219e46299e584c3301f57f.131.llvm.5208979603780711153
+0002cf30 00000010 r anon.bb1af3fe30219e46299e584c3301f57f.132.llvm.5208979603780711153
+0002d490 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.9.llvm.11437773782625657609
+0002d4a0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.10.llvm.11437773782625657609
+0002d4b0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.11.llvm.11437773782625657609
+0002d4c0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.12.llvm.11437773782625657609
+0002d4d0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.13.llvm.11437773782625657609
+0002d4e0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.14.llvm.11437773782625657609
+0002d4f0 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.15.llvm.11437773782625657609
+0002d590 00000520 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.26.llvm.11437773782625657609
+0002dab0 00000a00 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.27.llvm.11437773782625657609
+0002e4c1 00000974 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.30.llvm.11437773782625657609
+0002eec1 0000000f r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.39.llvm.11437773782625657609
+0002ef04 00000011 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.43.llvm.11437773782625657609
+0002ef18 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.44.llvm.11437773782625657609
+0002ef28 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.45.llvm.11437773782625657609
+0002ef38 00000010 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.46.llvm.11437773782625657609
+0002ef48 00000018 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.47.llvm.11437773782625657609
+0002ef60 0000001a r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.49.llvm.11437773782625657609
+0002ef7a 00000011 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.50.llvm.11437773782625657609
+0002ef8b 00000014 r anon.c40d6943ba5ad4840c39dd9fa1dd3a6c.55.llvm.11437773782625657609
+0002f040 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.3.llvm.5853721201243117437
+0002f050 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.4.llvm.5853721201243117437
+0002f060 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.5.llvm.5853721201243117437
+0002f070 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.6.llvm.5853721201243117437
+0002f080 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.7.llvm.5853721201243117437
+0002f090 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.8.llvm.5853721201243117437
+0002f0a0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.9.llvm.5853721201243117437
+0002f0b0 00000400 r anon.bf538485b07f7d65f74ccc16a1129793.24.llvm.5853721201243117437
+0002f4b0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.26.llvm.5853721201243117437
+0002f4c0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.27.llvm.5853721201243117437
+0002f4d0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.28.llvm.5853721201243117437
+0002f4e0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.29.llvm.5853721201243117437
+0002f4f0 00000010 r anon.bf538485b07f7d65f74ccc16a1129793.30.llvm.5853721201243117437
+0002f654 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.4.llvm.7738244069574005059
+0002f664 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.5.llvm.7738244069574005059
+0002f674 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.6.llvm.7738244069574005059
+0002f684 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.7.llvm.7738244069574005059
+0002f694 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.8.llvm.7738244069574005059
+0002f6a4 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.9.llvm.7738244069574005059
+0002f6b4 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.10.llvm.7738244069574005059
+0002f6c4 00000010 r anon.a1c1f55854dba268fba0510aeb8815fa.11.llvm.7738244069574005059
+0002f958 00000010 r anon.8f78ca5e288b53765b3c927a7bf1a684.4.llvm.10499578798349786135
+0002f968 00000010 r anon.8f78ca5e288b53765b3c927a7bf1a684.5.llvm.10499578798349786135
+0002f9a0 00000010 r anon.8f78ca5e288b53765b3c927a7bf1a684.18.llvm.10499578798349786135
+0002ff04 00000010 r anon.dba798891cda081b122651e9c7913402.28.llvm.4077155328507361058
+0002ff14 00000010 r anon.dba798891cda081b122651e9c7913402.29.llvm.4077155328507361058
+0002ff24 00000010 r anon.dba798891cda081b122651e9c7913402.30.llvm.4077155328507361058
+0002ff34 00000010 r anon.dba798891cda081b122651e9c7913402.31.llvm.4077155328507361058
+0002ff44 00000010 r anon.dba798891cda081b122651e9c7913402.32.llvm.4077155328507361058
+0002ff54 00000010 r anon.dba798891cda081b122651e9c7913402.33.llvm.4077155328507361058
+0002ff64 00000010 r anon.dba798891cda081b122651e9c7913402.34.llvm.4077155328507361058
+0002ff74 00000010 r anon.dba798891cda081b122651e9c7913402.36.llvm.4077155328507361058
+0002ff84 00000010 r anon.dba798891cda081b122651e9c7913402.37.llvm.4077155328507361058
+0002ff94 00000010 r anon.dba798891cda081b122651e9c7913402.38.llvm.4077155328507361058
+0002ffa4 00000010 r anon.dba798891cda081b122651e9c7913402.39.llvm.4077155328507361058
+0002ffb4 00000010 r anon.dba798891cda081b122651e9c7913402.40.llvm.4077155328507361058
+0002ffc4 00000010 r anon.dba798891cda081b122651e9c7913402.41.llvm.4077155328507361058
+0002ffd4 00000010 r anon.dba798891cda081b122651e9c7913402.42.llvm.4077155328507361058
+0002ffe4 00000010 r anon.dba798891cda081b122651e9c7913402.43.llvm.4077155328507361058
+0002fff4 00000010 r anon.dba798891cda081b122651e9c7913402.44.llvm.4077155328507361058
+00030004 00000010 r anon.dba798891cda081b122651e9c7913402.45.llvm.4077155328507361058
+00030014 0000000b r anon.dba798891cda081b122651e9c7913402.46.llvm.4077155328507361058
+00030020 00000010 r anon.dba798891cda081b122651e9c7913402.47.llvm.4077155328507361058
+00030030 00000010 r anon.dba798891cda081b122651e9c7913402.48.llvm.4077155328507361058
+00030040 00000010 r anon.dba798891cda081b122651e9c7913402.49.llvm.4077155328507361058
+00030050 0000000a r anon.dba798891cda081b122651e9c7913402.50.llvm.4077155328507361058
+0003005a 0000000b r anon.dba798891cda081b122651e9c7913402.51.llvm.4077155328507361058
+00030068 00000010 r anon.dba798891cda081b122651e9c7913402.52.llvm.4077155328507361058
+00030078 00000010 r anon.dba798891cda081b122651e9c7913402.53.llvm.4077155328507361058
+00030088 00000010 r anon.dba798891cda081b122651e9c7913402.54.llvm.4077155328507361058
+00030098 00000010 r anon.dba798891cda081b122651e9c7913402.55.llvm.4077155328507361058
+000300a8 00000010 r anon.dba798891cda081b122651e9c7913402.56.llvm.4077155328507361058
+000309bc 00000010 r anon.e6790c6aa476d630521cacb5be54edfd.3.llvm.10452508708923990041
+000309cc 00000010 r anon.e6790c6aa476d630521cacb5be54edfd.4.llvm.10452508708923990041
+000309ec 0000002b r anon.e6790c6aa476d630521cacb5be54edfd.7.llvm.10452508708923990041
+00030a17 00000001 r anon.e6790c6aa476d630521cacb5be54edfd.10.llvm.10452508708923990041
+00030a18 00000010 r anon.e6790c6aa476d630521cacb5be54edfd.12.llvm.10452508708923990041
+00030a28 0000002a r anon.e6790c6aa476d630521cacb5be54edfd.14.llvm.10452508708923990041
+00030a54 00000010 r anon.e6790c6aa476d630521cacb5be54edfd.15.llvm.10452508708923990041
+00030b60 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.5.llvm.7142772877946616518
+00030b70 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.6.llvm.7142772877946616518
+00030b80 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.7.llvm.7142772877946616518
+00030b90 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.8.llvm.7142772877946616518
+00030ba0 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.9.llvm.7142772877946616518
+00030bec 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.14.llvm.7142772877946616518
+00030c2c 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.23.llvm.7142772877946616518
+00030c4c 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.29.llvm.7142772877946616518
+00030c6c 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.31.llvm.7142772877946616518
+00030c9c 00000010 r anon.322cc8d273ee99e24182858f8d4fde72.35.llvm.7142772877946616518
+00030d10 00000010 r anon.810f5ea465e653c912565750f88191d8.2.llvm.13146986475584692515
+00030d20 00000010 r anon.810f5ea465e653c912565750f88191d8.4.llvm.13146986475584692515
+00030e00 00000010 r anon.aa27d683a750842d9e9451b5d9fb1d9c.16.llvm.15898290226400056343
+00030e10 00000010 r anon.8f5f39124f31153b48a23853d8046478.1.llvm.13497576332158790531
+00030e44 00000010 r anon.55876607df70e948c5ca373a8adf0c73.6.llvm.17493338414853747294
+00030e54 00000010 r anon.55876607df70e948c5ca373a8adf0c73.7.llvm.17493338414853747294
+00030e64 0000000b r anon.55876607df70e948c5ca373a8adf0c73.8.llvm.17493338414853747294
+00030e70 00000010 r anon.55876607df70e948c5ca373a8adf0c73.9.llvm.17493338414853747294
+00030e80 00000010 r anon.55876607df70e948c5ca373a8adf0c73.10.llvm.17493338414853747294
+00031000 00000028 r anon.e2d3003072a8081b8b235f15dc3d4dc6.11.llvm.1746242723230424683
+00031028 00000001 r anon.e2d3003072a8081b8b235f15dc3d4dc6.12.llvm.1746242723230424683
+0003102c 00000010 r anon.e2d3003072a8081b8b235f15dc3d4dc6.14.llvm.1746242723230424683
+00031860 00000100 R core::unicode::unicode_data::white_space::WHITESPACE_MAP
+00031c08 R evm_thr_table
+00032008 R aot_stream_0
+00032308 R aot_map_0
+00032730 R aot_hash_0
+00032750 R aot_stream_1
+00032c0c R aot_map_1
+0003328c R aot_hash_1
+000332ac R aot_stream_2
+000333d0 R aot_map_2
+0003359c R aot_hash_2
+000335bc R aot_stream_3
+00033954 R aot_map_3
+00033e88 R aot_hash_3
+00033ea8 R aot_stream_4
+00034094 R aot_map_4
+000343a8 R aot_hash_4
+000343c8 R aot_stream_5
+0003461c R aot_map_5
+0003495c R aot_hash_5
+0003497c R aot_stream_6
+00034d60 R aot_map_6
+00035308 R aot_hash_6
+00035328 R aot_stream_7
+00036044 R aot_map_7
+00037350 R aot_hash_7
+00037370 R aot_stream_8
+0003a668 R aot_map_8
+0003eff8 R aot_hash_8
+0003f018 R aot_stream_9
+0003f20c R aot_map_9
+0003f51c R aot_hash_9
+0003f53c R aot_stream_10
+0003f6f8 R aot_map_10
+0003f9a0 R aot_hash_10
+0003f9c0 R __erodata
+0003f9c0 A __sidata
+0003f9e0 R __veneer_base
+0003f9e0 R __veneer_limit
+20000000 D __sdata
+20000000 00000004 d evm_fw::fw::STEP
+20000004 00000004 d evm_fw::fw::STEP
+20000008 D __edata
+20000008 B __sbss
+20000008 00001080 b evm_fw::fw::FAR
+20001088 00000200 b evm_fw::fw::RAW
+20001288 00000080 b evm_fw::fw::CALLEE
+20001308 00010000 b evm_fw::fw::HEAP_MEM
+20011308 00000408 b evm_fw::fw::LINK
+20011710 00004ac0 b evm_fw::fw::MACH
+200161d0 00011c80 b evm_fw::fw::POOL
+20027e50 000061b0 b evm_fw::fw::CODES
+2002e000 00004308 b evm_fw::fw::WORLD
+20032308 0000001c b evm_fw::fw::HEAP
+20032324 00000004 b evm_fw::fw::lwe_device::ARENA
+20032328 00000800 b evm_rt::machine::RETURNED
+20032b28 00001000 b <evm_rt::machine::Machine>::resolve::RESOLVE_WIN
+20033b28 00000004 B evm_rt::machine::AOT_LOOKUP
+20033b2c 00002000 b evm_rt::machine::THREAD_BUF
+20035b2c 00000004 B evm_rt::machine::CODE_SRC_LEN
+20035b30 00000004 B evm_rt::machine::CODE_SRC
+20035b34 00002ad4 b evm_rt::merkle::with_work::WORK
+20038608 00000008 b cortex_m_semihosting::export::HSTDOUT
+20038610 B __ebss
+20038610 B __euninit
+20038610 B __sheap
+20038610 B __suninit
+20038610 B _stack_end
+20042000 A _ram_end
+20042000 A _stack_start

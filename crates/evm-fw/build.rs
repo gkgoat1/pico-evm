@@ -11,6 +11,56 @@ fn main() {
     }
 
     let out = std::env::var("OUT_DIR").unwrap();
+    if std::env::var_os("CARGO_FEATURE_LWE_M4").is_some() {
+        let image = lwe_jit::generate(&lwe_core::mldsa44::PARAMS).expect("generate LWE PIC");
+        let bytes = image.encode();
+        let pin = evm_rt::keccak::keccak(&bytes);
+        std::fs::write(out.clone() + "/lwe_m4.bin", &bytes).unwrap();
+        let ntt = image
+            .entries
+            .iter()
+            .find(|entry| entry.op == lwe_core::Op::Ntt.id())
+            .expect("NTT entry");
+        let intt = image
+            .entries
+            .iter()
+            .find(|entry| entry.op == lwe_core::Op::Intt.id())
+            .expect("INTT entry");
+        let mut meta = format!(
+            "pub const LWE_M4_IMAGE: &[u8] = include_bytes!(\"lwe_m4.bin\");\n\
+             pub const LWE_M4_PIN: [u8; 32] = {:?};\n\
+             pub const LWE_M4_NTT_OFF: usize = {};\n\
+             pub const LWE_M4_NTT_LEN: usize = {};\n\
+             pub const LWE_M4_INTT_OFF: usize = {};\n\
+             pub const LWE_M4_INTT_LEN: usize = {};\n",
+            pin,
+            ntt.off,
+            ntt.flags as usize * 2,
+            intt.off,
+            intt.flags as usize * 2
+        );
+        meta.push_str(&format!(
+            "pub const LWE_M4_IMAGE_LEN: usize = {};\n",
+            bytes.len()
+        ));
+        std::fs::write(out.clone() + "/lwe_m4.rs", meta).unwrap();
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/ntt.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/intt.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/mont.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pointwise.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pointwise_acc.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/matvec.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/power2round.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/decompose.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/highbits.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/lowbits.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/makehint.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/usehint.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/lincomb.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/reduce.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/asm/pack.S");
+        println!("cargo:rerun-if-changed=../lwe-jit/src/lib.rs");
+    }
     let evm = std::fs::read_to_string("asm/evm.S").expect("evm.S");
     let ops = opcode_names(&evm);
     let (aot_asm, rust) = aot_images(&ops);
@@ -113,7 +163,9 @@ fn aot_images(ops: &[String]) -> (String, String) {
             continue;
         }
         let hash = evm_rt::keccak::keccak(code);
-        asm.push_str(&format!(".align 2\n.global aot_stream_{i}\naot_stream_{i}:\n"));
+        asm.push_str(&format!(
+            ".align 2\n.global aot_stream_{i}\naot_stream_{i}:\n"
+        ));
         for insn in insns.iter().take(n) {
             let handler = thr_name(&ops[insn.op as usize]);
             asm.push_str(&format!("    .word {handler}+1\n"));
@@ -133,7 +185,9 @@ fn aot_images(ops: &[String]) -> (String, String) {
             asm.push_str("    .word 0\n");
             at += 1;
         }
-        asm.push_str(&format!(".align 2\n.global aot_hash_{i}\naot_hash_{i}:\n    .byte "));
+        asm.push_str(&format!(
+            ".align 2\n.global aot_hash_{i}\naot_hash_{i}:\n    .byte "
+        ));
         for (b, byte) in hash.iter().enumerate() {
             if b > 0 {
                 asm.push_str(", ");
