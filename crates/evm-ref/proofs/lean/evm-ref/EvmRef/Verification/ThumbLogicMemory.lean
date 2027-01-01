@@ -113,8 +113,8 @@ open Aeneas.Std RustM in
 /-- With two operands and a valid frame layout, the projected logic body
 preserves the live stack and pushes the exact word the reference returns. -/
 theorem stackBody_agrees (op : BitVec 8 → BitVec 8 → BitVec 8)
-    (m : evm_ref.Machine) (hrun : m.status = .Running)
-    (hpc : m.pc.val < m.code.val.length)
+    (m : evm_ref.Machine) (_hrun : m.status = .Running)
+    (_hpc : m.pc.val < m.code.val.length)
     (mem : Memory) (base height cap scratch : Word)
     (pre : List PicoEvm.ThumbPop.StackWord) (second top w : PicoEvm.ThumbPop.StackWord)
     (p : Usize) (stk : CoreModels.alloc.vec.Vec PicoEvm.AddReference.WordBytes)
