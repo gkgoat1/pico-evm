@@ -41,3 +41,4 @@ import EvmRef.Verification.ThumbPopHandler
 import EvmRef.Verification.ThumbNotHandler
 import EvmRef.Verification.ThumbIszeroHandler
 import EvmRef.Verification.ThumbLogicUnderflow
+import EvmRef.Verification.ThumbLogicHandler

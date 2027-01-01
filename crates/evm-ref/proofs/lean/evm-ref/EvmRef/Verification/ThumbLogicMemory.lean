@@ -434,7 +434,7 @@ theorem stackBodyFromFrame_eq (op : BitVec 8 → BitVec 8 → BitVec 8)
   have hBase := (preserve (frame + 28) (hframe _ (by simp))).trans ((other _ (by simp)).trans hb)
   have hbody : stackBodyFromFrame op mem readable frame =
       PicoEvm.ThumbAddMemory.pushFromFrame computed readable frame scratch := by
-    simp only [stackBodyFromFrame, he, Bind.bind, Option.bind, ite_eq_right hp, hScratch, hn]
+    simp only [stackBodyFromFrame, he, Bind.bind, Option.bind, ite_eq_right hp, hScratch]
     exact congrArg (fun o => o.bind (PicoEvm.ThumbAddMemory.pushFromFrame computed readable frame)) hScratch'
   rw [hbody, PicoEvm.ThumbAddMemory.pushFromFrame_eq _ _ _ _ base p.height cap hHeight hCap
     (fun _ => hBase) hpush]
