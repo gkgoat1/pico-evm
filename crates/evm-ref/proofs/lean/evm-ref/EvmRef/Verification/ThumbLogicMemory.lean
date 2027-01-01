@@ -223,3 +223,15 @@ open PicoEvm.ThumbByteLoop (Memory store)
 open PicoEvm.ThumbReturn (Word)
 
 end PicoEvm.ThumbLogicMemory
+
+namespace PicoEvm.ThumbLogicMemory
+
+open Aeneas CoreModels
+open PicoEvm.ThumbByteLoop (Memory store)
+open PicoEvm.ThumbReturn (Word)
+
+/-- Overwrite the frame height word with the projected height. -/
+def saveHeight (r : PicoEvm.ThumbPop.Outcome) (addr : Nat) : PicoEvm.ThumbPop.Outcome :=
+  {r with mem := PicoEvm.ThumbMemory.storeWord r.mem addr r.height}
+
+end PicoEvm.ThumbLogicMemory
