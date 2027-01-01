@@ -335,3 +335,120 @@ theorem stackBodyStore_eq (op : BitVec 8 → BitVec 8 → BitVec 8)
     rw [ite_eq_right hp]
 
 end PicoEvm.ThumbLogicMemory
+
+namespace PicoEvm.ThumbLogicMemory
+
+open Aeneas CoreModels
+open PicoEvm.ThumbByteLoop (Memory)
+open PicoEvm.ThumbReturn (Word)
+
+open PicoEvm.ThumbReturn (aligned)
+
+/-- Ordered accesses in the logic specialization of `evm_binop`. -/
+def stackBodyFromFrame (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (mem : Memory) (readable : Word → Bool) (frame : Word) :
+    Option PicoEvm.ThumbPop.Outcome := do
+  let p ← PicoEvm.ThumbPop.pop2FromFrame mem readable frame
+  if p.status ≠ 0 then pure p else
+    let scratch ← PicoEvm.ThumbMemory.wordView p.mem readable (frame + 48)
+    let computed := PicoEvm.ThumbLogicHelper.logicWord op p.mem scratch scratch (scratch + 32)
+    let scratch' ← PicoEvm.ThumbMemory.wordView computed readable (frame + 48)
+    PicoEvm.ThumbAddMemory.pushFromFrame computed readable frame scratch'
+
+/-- A failed pop leaves the logic helper and all push reads unexecuted. -/
+theorem stackBodyFromFrame_pop_error (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (mem : Memory) (readable : Word → Bool) (frame : Word)
+    (p : PicoEvm.ThumbPop.Outcome)
+    (hp : PicoEvm.ThumbPop.pop2FromFrame mem readable frame = some p) (he : p.status ≠ 0) :
+    stackBodyFromFrame op mem readable frame = some p := by
+  simp only [stackBodyFromFrame, hp, Bind.bind, Option.bind, ite_eq_left he]
+  rfl
+
+/-- With a separated frame, the ordered loads see the same inputs as the
+resolved body, and the final push reloads and stores the updated height. -/
+theorem stackBodyFromFrame_eq (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (mem : Memory) (readable : Word → Bool)
+    (frame base height cap scratch : Word)
+    (hh : PicoEvm.ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hb : PicoEvm.ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hc : PicoEvm.ThumbMemory.wordView mem readable (frame + 32) = some cap)
+    (hs : PicoEvm.ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (ha : aligned (frame + 36)) (hr : readable (frame + 36) = true)
+    (hfit : scratch.toNat + 32 < 2^32)
+    (hframe : ∀ a ∈ [frame + 28, frame + 32, frame + 36, frame + 48],
+      a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ a.toNat)
+    (hother : ∀ a ∈ [frame + 28, frame + 32, frame + 48],
+      a.toNat + 4 ≤ (frame + 36).toNat ∨ (frame + 36).toNat + 4 ≤ a.toNat)
+    (hfirst : height ≠ 0 →
+      PicoEvm.ThumbPop.PopStoreLayout base height (frame + 36).toNat scratch.toNat)
+    (hsecond : height - 1 ≠ 0 →
+      PicoEvm.ThumbPop.PopStoreLayout base (height - 1) (frame + 36).toNat (scratch.toNat + 32))
+    (hpush : let p := PicoEvm.ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+      let dst := (PicoEvm.ThumbPush.slotAddress base p.height).toNat
+      (frame + 36).toNat + 4 ≤ dst ∨ dst + 32 ≤ (frame + 36).toNat) :
+    stackBodyFromFrame op mem readable frame =
+      some (stackBodyStore op mem base height cap scratch (frame + 36).toNat) := by
+  let p := PicoEvm.ThumbPop.pop2Store mem base height (frame + 36).toNat scratch.toNat
+  have he : PicoEvm.ThumbPop.pop2FromFrame mem readable frame = some p := by
+    apply PicoEvm.ThumbPop.pop2FromFrame_eq mem readable frame base height scratch hh (fun _ => hb) hs ha hr hfit
+    intro a hm
+    have hm' : a ∈ [frame + 28, frame + 32, frame + 36, frame + 48] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm ⊢
+      exact hm.imp id (Or.inr)
+    have h := hframe a hm'
+    omega
+  by_cases hp : p.status ≠ 0
+  · rw [stackBodyFromFrame_pop_error op mem readable frame p he hp]
+    change some p = some (let r := finishBody op p base cap scratch
+      if r.status = 0 then saveHeight r (frame + 36).toNat else r)
+    have hf : finishBody op p base cap scratch = p := finishBody_status op p base cap scratch hp
+    rw [hf]
+    exact congrArg some (ite_eq_right hp).symm
+  let computed := PicoEvm.ThumbLogicHelper.logicWord op p.mem scratch scratch (scratch + 32)
+  have hn : (scratch + 32).toNat = scratch.toNat + 32 := by
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt hfit
+  have preserve (a : Word)
+      (h : a.toNat + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ a.toNat) :
+      PicoEvm.ThumbMemory.wordView computed readable a =
+        PicoEvm.ThumbMemory.wordView p.mem readable a := by
+    apply PicoEvm.ThumbMemory.wordView_congr
+    intro i hi
+    dsimp only [computed]
+    rw [PicoEvm.ThumbLogicHelper.logicWord_at op p.mem scratch scratch (scratch + 32)
+      (a.toNat + i) (Or.inr (Or.inr rfl)) (Or.inl (by rw [hn]))]
+    exact ite_eq_right (by omega)
+  have other (a : Word) (h : a ∈ [frame + 28, frame + 32, frame + 48]) :
+      PicoEvm.ThumbMemory.wordView p.mem readable a =
+        PicoEvm.ThumbMemory.wordView mem readable a := by
+    apply PicoEvm.ThumbPop.pop2Store_preserves_word _ _ _ _ _ _ _ hfirst hsecond _ (hother a h)
+    apply hframe
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h ⊢
+    exact h.imp id (fun h => h.imp id Or.inr)
+  have hScratch := (other (frame + 48) (by simp)).trans hs
+  have hScratch' := (preserve (frame + 48) (hframe _ (by simp))).trans hScratch
+  have hHeight := (preserve (frame + 36) (hframe _ (by simp))).trans
+    (PicoEvm.ThumbPop.pop2Store_height mem base height (frame + 36) scratch.toNat readable ha hr hh hfirst hsecond)
+  have hCap := (preserve (frame + 32) (hframe _ (by simp))).trans ((other _ (by simp)).trans hc)
+  have hBase := (preserve (frame + 28) (hframe _ (by simp))).trans ((other _ (by simp)).trans hb)
+  have hbody : stackBodyFromFrame op mem readable frame =
+      PicoEvm.ThumbAddMemory.pushFromFrame computed readable frame scratch := by
+    simp only [stackBodyFromFrame, he, Bind.bind, Option.bind, ite_eq_right hp, hScratch, hn]
+    exact congrArg (fun o => o.bind (PicoEvm.ThumbAddMemory.pushFromFrame computed readable frame)) hScratch'
+  rw [hbody, PicoEvm.ThumbAddMemory.pushFromFrame_eq _ _ _ _ base p.height cap hHeight hCap
+    (fun _ => hBase) hpush]
+  unfold stackBodyStore finishBody
+  change some (if cap ≤ p.height then _ else _) =
+    some (let result := if p.status ≠ 0 then p else
+      if cap ≤ p.height then ⟨4, p.height, computed⟩ else
+        ⟨0, p.height + 1, PicoEvm.ThumbByteLoop.copy computed
+          (PicoEvm.ThumbPush.slotAddress base p.height).toNat scratch.toNat 32⟩
+      if result.status = 0 then saveHeight result (frame + 36).toNat else result)
+  simp only [ite_eq_right hp]
+  by_cases hcap : cap ≤ p.height
+  · rw [ite_eq_left hcap, ite_eq_left hcap]
+    rfl
+  · rw [ite_eq_right hcap, ite_eq_right hcap]
+    rfl
+
+end PicoEvm.ThumbLogicMemory
