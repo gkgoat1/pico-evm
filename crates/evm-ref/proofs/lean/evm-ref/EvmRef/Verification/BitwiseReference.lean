@@ -180,7 +180,7 @@ private theorem zipBytes_reverse (bo : BitVec 8 → BitVec 8 → BitVec 8)
         simp
       · simpa using hlen
 
-private theorem fromBEBytes_and (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
+public theorem fromBEBytes_and (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
     BitVec.fromBEBytes (zipBytes (fun x y => x &&& y) xs ys) =
       BitVec.cast (by rw [zipBytes_length _ xs ys h])
         ((BitVec.fromBEBytes xs) &&&
@@ -213,7 +213,7 @@ private theorem fromBEBytes_and (xs ys : List (BitVec 8)) (h : xs.length = ys.le
   rw [BitVec.getLsbD_and]
   rfl
 
-private theorem fromBEBytes_or (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
+public theorem fromBEBytes_or (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
     BitVec.fromBEBytes (zipBytes (fun x y => x ||| y) xs ys) =
       BitVec.cast (by rw [zipBytes_length _ xs ys h])
         ((BitVec.fromBEBytes xs) |||

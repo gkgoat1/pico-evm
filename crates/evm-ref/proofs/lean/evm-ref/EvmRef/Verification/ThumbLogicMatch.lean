@@ -79,3 +79,79 @@ theorem wordMatch_logic (op : BitVec 8 → BitVec 8 → BitVec 8)
   exact hb.symm
 
 end PicoEvm.ThumbLogicMatch
+
+namespace PicoEvm.ThumbLogicMatch
+
+open PicoEvm.AddReference
+
+/-- The helper word's bytes are the bytewise `op` of the operand bytes. -/
+theorem bytes_logicWordWord (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (a b : WordBytes) :
+    AddReference.bytes (logicWordWord op a b) =
+      PicoEvm.BitwiseReference.zipBytes op (AddReference.bytes a) (AddReference.bytes b) := by
+  apply List.ext_getElem
+  · simp [AddReference.bytes, PicoEvm.BitwiseReference.zipBytes]
+  · intro i h1 h2
+    simp only [AddReference.bytes, List.getElem_map, PicoEvm.BitwiseReference.zipBytes,
+      List.getElem_map, List.getElem_zip]
+    have hi : i < 32 := by simpa [AddReference.bytes] using h1
+    simpa using logicWordWord_byte op a b ⟨i, hi⟩
+
+/-- `logicWordWord and` decodes as 256-bit bitwise AND. -/
+theorem decode_logicWordWord_and (a b : WordBytes) :
+    AddReference.decode (logicWordWord (fun x y => x &&& y) a b) =
+      AddReference.decode a &&& AddReference.decode b := by
+  have hl : (AddReference.bytes a).length = (AddReference.bytes b).length := by simp [AddReference.bytes]
+  have hbe := PicoEvm.BitwiseReference.fromBEBytes_and (AddReference.bytes a) (AddReference.bytes b) hl
+  unfold AddReference.decode
+  rw [bytes_logicWordWord, hbe]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_cast, BitVec.toNat_and]
+  have ha : (BitVec.fromBEBytes (AddReference.bytes a)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes a)).isLt
+  have hb : (BitVec.fromBEBytes (AddReference.bytes b)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes b)).isLt
+  rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+  exact Nat.mod_eq_of_lt (Nat.and_lt_two_pow (BitVec.fromBEBytes (AddReference.bytes a)).toNat hb)
+
+/-- `logicWordWord or` decodes as 256-bit bitwise OR. -/
+theorem decode_logicWordWord_or (a b : WordBytes) :
+    AddReference.decode (logicWordWord (fun x y => x ||| y) a b) =
+      AddReference.decode a ||| AddReference.decode b := by
+  have hl : (AddReference.bytes a).length = (AddReference.bytes b).length := by simp [AddReference.bytes]
+  have hbe := PicoEvm.BitwiseReference.fromBEBytes_or (AddReference.bytes a) (AddReference.bytes b) hl
+  unfold AddReference.decode
+  rw [bytes_logicWordWord, hbe]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_cast, BitVec.toNat_or]
+  have ha : (BitVec.fromBEBytes (AddReference.bytes a)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes a)).isLt
+  have hb : (BitVec.fromBEBytes (AddReference.bytes b)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes b)).isLt
+  rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+  exact Nat.mod_eq_of_lt (Nat.or_lt_two_pow ha hb)
+
+/-- `zipBytes xor` is the extraction's `xorBytes`. -/
+theorem zipBytes_xor_eq (xs ys : List (BitVec 8)) :
+    PicoEvm.BitwiseReference.zipBytes (fun x y => x ^^^ y) xs ys =
+      PicoEvm.XorReference.xorBytes xs ys := by
+  simp [PicoEvm.BitwiseReference.zipBytes, PicoEvm.XorReference.xorBytes]
+
+/-- `logicWordWord xor` decodes as 256-bit bitwise XOR. -/
+theorem decode_logicWordWord_xor (a b : WordBytes) :
+    AddReference.decode (logicWordWord (fun x y => x ^^^ y) a b) =
+      AddReference.decode a ^^^ AddReference.decode b := by
+  have hl : (AddReference.bytes a).length = (AddReference.bytes b).length := by simp [AddReference.bytes]
+  have hbe := PicoEvm.XorReference.fromBEBytes_xor (AddReference.bytes a) (AddReference.bytes b) hl
+  unfold AddReference.decode
+  rw [bytes_logicWordWord, zipBytes_xor_eq, hbe]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_cast, BitVec.toNat_xor]
+  have ha : (BitVec.fromBEBytes (AddReference.bytes a)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes a)).isLt
+  have hb : (BitVec.fromBEBytes (AddReference.bytes b)).toNat < 2 ^ 256 := by
+    simpa [AddReference.bytes] using (BitVec.fromBEBytes (AddReference.bytes b)).isLt
+  rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+  exact Nat.mod_eq_of_lt (Nat.xor_lt_two_pow ha hb)
+
+end PicoEvm.ThumbLogicMatch

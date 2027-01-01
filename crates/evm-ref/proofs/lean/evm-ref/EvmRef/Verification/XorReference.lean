@@ -201,7 +201,7 @@ private theorem xorBytes_reverse (xs ys : List (BitVec 8)) (h : xs.length = ys.l
         simp
       · simpa using hlen
 
-private theorem fromBEBytes_xor (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
+public theorem fromBEBytes_xor (xs ys : List (BitVec 8)) (h : xs.length = ys.length) :
     BitVec.fromBEBytes (xorBytes xs ys) =
       BitVec.cast (by rw [xorBytes_length xs ys h])
         ((BitVec.fromBEBytes xs) ^^^
