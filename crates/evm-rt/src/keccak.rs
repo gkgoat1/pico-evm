@@ -38,3 +38,17 @@ impl Calldata {
         &self.buf[..self.len]
     }
 }
+
+/// `KECCAKF1600` (EIP-8563): 24-round Keccak-f[1600] over a 200-byte buffer
+/// read and written as 25 little-endian 64-bit lanes, in place.
+pub fn permute(state: &mut [u8; 200]) {
+    let mut lanes = [0u64; 25];
+    for (i, lane) in lanes.iter_mut().enumerate() {
+        let b = &state[i * 8..i * 8 + 8];
+        *lane = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    }
+    keccak::f1600(&mut lanes);
+    for (i, lane) in lanes.iter().enumerate() {
+        state[i * 8..i * 8 + 8].copy_from_slice(&lane.to_le_bytes());
+    }
+}

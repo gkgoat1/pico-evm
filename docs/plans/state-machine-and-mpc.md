@@ -92,14 +92,14 @@ Native attack surface on the device stays the byte pipe. The driver contract doe
 
 ## 6. Build library
 
-`crates/evm-build` is the build path. It is a host library and a thin binary, `evm-build`. It is a workspace member and not a default member, so `cargo test` at the root still builds `bn254` and `evm-rt` on the firmware pin (Rust 1.85).
+`crates/evm-build` is the build path. It is a host library and a thin binary, `evm-build`. It is a workspace member and not a default member, so `cargo test` at the root still builds `bn254` and `evm-rt` on the firmware pin (Rust 1.100).
 
 New contracts are compiled with [Solar](https://github.com/paradigmxyz/solar) (`solar-compiler` pinned at `=0.3.1`, `default-features = false`, feature `codegen`), as a library, behind the `solar` feature. Solar 0.3 is not feature-complete. Upstream says not to deploy its bytecode to production. The reason to use it here is the November 2026 release: checked Solidity, compiled through MIR, beat hand-written assembly on the Solady rewrite. Drivers and the generated library are checked Solidity with no `assembly` block. Carryless multiply and the DPF scan are Solidity loops of shifts and XORs. Existing fixture bytecode stays until a later rebuild. New contracts do not shell out to `solc`.
 
-Solar's library API is not semver-stable, and its MSRV tracks current stable. Build the feature with an explicit newer toolchain. Do not move `rust-toolchain.toml` off 1.85 to satisfy Solar.
+Solar's library API is not semver-stable, and its MSRV tracks current stable. The workspace pin is 1.100 (see `docs/plans/lean-proof-stack.md`, decision 5), so the `solar` feature builds on the workspace toolchain without a second toolchain.
 
 ```sh
-cargo +stable test -p evm-build --features solar
+cargo test -p evm-build --features solar
 ```
 
 Without that feature, `compile_runtime` returns an error that names the feature. `pin_library` and a build from already-compiled runtimes do not need Solar.

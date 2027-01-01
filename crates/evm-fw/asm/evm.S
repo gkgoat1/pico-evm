@@ -1753,6 +1753,58 @@ op_sha3:
 1:
     DONE
 
+@ KECCAKF1600 (EIP-8563, opcode 0x21): pop offset, apply the 24-round
+@ permutation in place to memory[offset:offset+200] as 25 little-endian lanes.
+@ Native on this image (no fork gate); 60 gas in a chain schedule is not metered.
+op_keccakf:
+    push {lr}
+    sub sp, #4
+    bl pop1
+    cmp r0, #0
+    bne 1f
+    ldr r0, [r4, #48]
+    bl evm_fit_u32
+    cmp r0, #0
+    bne 2f
+    ldr r3, [r4, #48]
+    adds r3, #224
+    str r1, [r3]
+    ldr r0, [r3]
+    movs r1, #200
+    bl evm_mexpand
+    cmp r0, #0
+    bne 1f
+    ldr r0, [r4, #48]
+    adds r0, #224
+    ldr r0, [r0]
+    movs r1, #200
+    bl evm_in_low
+    cmp r0, #0
+    bne 2f
+    push {r6}
+    sub sp, #4
+    ldr r6, [r5, #32]
+    ldr r0, [r5, #28]
+    ldr r1, [r4, #16]
+    ldr r2, [r4, #48]
+    adds r2, #224
+    ldr r2, [r2]
+    adds r1, r1, r2
+    blx r6
+    add sp, #4
+    pop {r6}
+    cmp r0, #0
+    bne 3f
+    movs r0, #0
+    b 1f
+3:
+    movs r0, #8
+    b 1f
+2:
+    movs r0, #5
+1:
+    DONE
+
 @ ---- queries --------------------------------------------------------------
 @ r0 kind. Address word pointer in r1 (or 0 to use frame.address). Pushes out_word.
 FN evm_query_word
@@ -2499,7 +2551,7 @@ evm_op_table:
     .word op_invalid+1
     .word op_invalid+1
     .word op_sha3+1
-    .word op_invalid+1
+    .word op_keccakf+1
     .word op_invalid+1
     .word op_invalid+1
     .word op_invalid+1

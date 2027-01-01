@@ -15,9 +15,13 @@ evm-rt = { path = "../evm-rt" }
 
 [features]
 prod = []
+# Experimental whole-scheme device reference for memory-layout measurements.
+# Not the accepted EVM/PIC-core split; see docs/plans/lwe-device-memory.md.
+lwe-device = ["dep:lwe-core"]
 
 [target.'cfg(target_arch = "arm")'.dependencies]
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7"
 cortex-m-semihosting = "0.5"
 embedded-alloc = "0.6"
+lwe-core = { path = "../lwe-core", optional = true }
