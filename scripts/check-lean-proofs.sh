@@ -52,6 +52,9 @@ check evm-ref EvmRef EvmSpec.Keccak.zero_permutation \
     PicoEvm.ThumbNotHandler.not_underflow_to_halt \
     PicoEvm.ThumbIszeroHandler.iszero_success_to_continuation \
     PicoEvm.ThumbIszeroHandler.iszero_underflow_to_halt \
+    PicoEvm.ThumbLogicUnderflow.and_underflow_to_halt \
+    PicoEvm.ThumbLogicUnderflow.or_underflow_to_halt \
+    PicoEvm.ThumbLogicUnderflow.xor_underflow_to_halt \
     PicoEvm.ThumbPopHandler.pop_underflow_to_halt \
     PicoEvm.StopRefinement.stop_agrees_with_reference_loop \
     PicoEvm.Guillotine.stop_agreement PicoEvm.Guillotine.invalid_agreement \
