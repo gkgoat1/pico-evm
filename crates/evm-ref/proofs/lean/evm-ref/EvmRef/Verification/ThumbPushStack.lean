@@ -1,5 +1,6 @@
 import EvmRef.Verification.ThumbPushWord
 import EvmRef.Verification.ThumbMemory
+import EvmRef.Verification.ThumbF1600Handler
 import EvmRef.Verification.ThumbStackStage
 
 open PicoEvm.ThumbReturn (Word aligned)
@@ -136,5 +137,71 @@ theorem pushWord_stack (mem : PicoEvm.ThumbByteLoop.Memory) (frame : Word) (src 
       rw [hslot]; omega
     rw [hsub]
     exact hsrc j
+
+end PicoEvm.ThumbPushStack
+
+namespace PicoEvm.ThumbPushStack
+
+/-- Frame-level push appends the word read from `src` to the stack relation. -/
+theorem pushFromFrame_stack (mem : PicoEvm.ThumbByteLoop.Memory) (readable : Word → Bool)
+    (frame : Word) (scratch : Word)
+    (height cap base : Word) (pre : List PicoEvm.AddReference.WordBytes)
+    (w : PicoEvm.AddReference.WordBytes)
+    (hh : PicoEvm.ThumbMemory.wordView mem readable (frame + 36) = some height)
+    (hc : PicoEvm.ThumbMemory.wordView mem readable (frame + 32) = some cap)
+    (hb : PicoEvm.ThumbMemory.wordView mem readable (frame + 28) = some base)
+    (hroom : ¬ cap ≤ height)
+    (hlen : height.toNat = pre.length)
+    (hfit : base.toNat + 32 * (pre.length + 1) < 2^32)
+    (hsep : (PicoEvm.ThumbPush.slotAddress base height).toNat + 32 ≤ scratch.toNat ∨
+      scratch.toNat + 32 ≤ (PicoEvm.ThumbPush.slotAddress base height).toNat)
+    (hhF : (PicoEvm.ThumbPush.slotAddress base height).toNat + 32 ≤ (frame + 36).toNat ∨
+      (frame + 36).toNat + 4 ≤ (PicoEvm.ThumbPush.slotAddress base height).toNat)
+    (hhS : (frame + 36).toNat + 4 ≤ base.toNat ∨
+      base.toNat + 32 * pre.length ≤ (frame + 36).toNat)
+    (hstack : PicoEvm.ThumbPush.StackMatch mem base.toNat pre)
+    (hsrc : ∀ j : Fin 32, mem (scratch.toNat + j.val) = (w.val[j.val]'(by simp)).bv) :
+    ∃ b, PicoEvm.ThumbAddMemory.pushFromFrame mem readable frame scratch = some b ∧
+      PicoEvm.ThumbPush.StackMatch b.mem base.toNat (pre ++ [w]) := by
+  have hd : let dst := (PicoEvm.ThumbPush.slotAddress base height).toNat
+      (frame + 36).toNat + 4 ≤ dst ∨ dst + 32 ≤ (frame + 36).toNat := by
+    dsimp only
+    exact hhF.elim (fun h => Or.inr h) (fun h => Or.inl h)
+  have h_eq := PicoEvm.ThumbAddMemory.pushFromFrame_eq mem readable frame scratch base height cap
+    hh hc (fun _ => hb) hd
+  have hloadH : PicoEvm.ThumbMemory.load mem (frame + PicoEvm.ThumbPushWord.heightOff).toNat = height := by
+    unfold PicoEvm.ThumbPushWord.heightOff
+    exact PicoEvm.ThumbMemory.load_of_wordView mem readable (frame + 36) height hh
+  have hloadC : PicoEvm.ThumbMemory.load mem (frame + PicoEvm.ThumbPushWord.capOff).toNat = cap := by
+    unfold PicoEvm.ThumbPushWord.capOff
+    exact PicoEvm.ThumbMemory.load_of_wordView mem readable (frame + 32) cap hc
+  have hloadB : PicoEvm.ThumbMemory.load mem (frame + PicoEvm.ThumbPushWord.baseOff).toNat = base := by
+    unfold PicoEvm.ThumbPushWord.baseOff
+    exact PicoEvm.ThumbMemory.load_of_wordView mem readable (frame + 28) base hb
+  obtain ⟨r, hpr, hstackR⟩ := pushWord_stack mem frame scratch.toNat height cap base pre w
+    hloadH hloadC hloadB hroom hlen hfit hsep hhF hhS hstack hsrc
+  refine ⟨_, h_eq, ?_⟩
+  have hbr : (if cap ≤ height then
+      (⟨4, height, mem⟩ : PicoEvm.ThumbPop.Outcome)
+      else PicoEvm.ThumbAddMemory.saveHeight
+        ⟨0, height + 1, PicoEvm.ThumbByteLoop.copy mem
+          (PicoEvm.ThumbPush.slotAddress base height).toNat scratch.toNat 32⟩
+        (frame + 36).toNat).mem
+      = (PicoEvm.ThumbAddMemory.saveHeight
+        ⟨0, height + 1, PicoEvm.ThumbByteLoop.copy mem
+          (PicoEvm.ThumbPush.slotAddress base height).toNat scratch.toNat 32⟩
+        (frame + 36).toNat).mem := by
+    rw [ite_eq_right hroom]
+  rw [hbr]
+  have hmemR : r.mem = (PicoEvm.ThumbAddMemory.saveHeight
+      ⟨0, height + 1, PicoEvm.ThumbByteLoop.copy mem
+        (PicoEvm.ThumbPush.slotAddress base height).toNat scratch.toNat 32⟩
+      (frame + 36).toNat).mem := by
+    simp only [PicoEvm.ThumbPushWord.pushWord_success mem frame scratch.toNat height cap base
+      hloadH hloadC hloadB hroom, PicoEvm.ThumbPushWord.saveWord,
+      PicoEvm.ThumbAddMemory.saveHeight] at hpr ⊢
+    exact (congrArg (fun x => x.mem) (Option.some.inj hpr)).symm
+  rw [← hmemR]
+  exact hstackR
 
 end PicoEvm.ThumbPushStack
