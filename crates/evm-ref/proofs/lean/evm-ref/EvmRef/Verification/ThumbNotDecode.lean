@@ -96,3 +96,19 @@ theorem bytes_complement_eq {top w : WordBytes}
     (h : AddReference.decode w = ~~~ AddReference.decode top) :
     AddReference.bytes w = AddReference.bytes (complementWord top) :=
   PicoEvm.StopRefinement.decode_inj (h.trans (decode_complement top).symm)
+
+/-- The `U8.ofNat` complement matches BitVec subtraction. -/
+theorem byte_compl (b : Aeneas.Std.U8) (h : 255 - b.bv.toNat ≤ Aeneas.Std.UScalar.cMax Aeneas.Std.UScalarTy.U8) :
+    Aeneas.Std.U8.bv (Aeneas.Std.U8.ofNat (255 - b.bv.toNat) h) = (255 : BitVec 8) - b.bv := by
+  simp only [Aeneas.Std.U8.ofNat_bv]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, BitVec.toNat_sub, Aeneas.Std.U8.bv_toNat]
+  have hb : b.val ≤ 255 := by have := b.hBounds; simp at this; omega
+  have hpow : 2 ^ Aeneas.Std.UScalarTy.U8.numBits = 256 := by
+    rw [Aeneas.Std.UScalarTy.U8_numBits_eq]; decide
+  have hmax : BitVec.toNat (255#8) = 255 := by decide
+  change (255 - b.val) % 2 ^ Aeneas.Std.UScalarTy.U8.numBits =
+    (2 ^ Aeneas.Std.UScalarTy.U8.numBits - b.val + BitVec.toNat (255#8)) % 2 ^ Aeneas.Std.UScalarTy.U8.numBits
+  rw [hpow, hmax]
+  have heq : 256 - b.val + 255 = 256 + (255 - b.val) := by omega
+  rw [heq, Nat.add_mod_left]
