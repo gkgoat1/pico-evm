@@ -235,3 +235,103 @@ def saveHeight (r : PicoEvm.ThumbPop.Outcome) (addr : Nat) : PicoEvm.ThumbPop.Ou
   {r with mem := PicoEvm.ThumbMemory.storeWord r.mem addr r.height}
 
 end PicoEvm.ThumbLogicMemory
+
+namespace PicoEvm.ThumbLogicMemory
+
+open PicoEvm.ThumbReturn (Word)
+
+theorem finishBody_status (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (popped : PicoEvm.ThumbPop.Outcome) (base cap scratch : Word)
+    (h : popped.status ≠ 0) :
+    finishBody op popped base cap scratch = popped := by
+  unfold finishBody
+  rw [ite_eq_left h]
+
+theorem finishBody_high (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (popped : PicoEvm.ThumbPop.Outcome) (base cap scratch : Word)
+    (h : popped.status = 0) (hc : cap ≤ popped.height) :
+    finishBody op popped base cap scratch =
+      ⟨4, popped.height, PicoEvm.ThumbLogicHelper.logicWord op popped.mem scratch scratch
+        (scratch + 32)⟩ := by
+  unfold finishBody
+  rw [ite_eq_right (fun hn => hn h), ite_eq_left hc]
+
+theorem finishBody_low (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (popped : PicoEvm.ThumbPop.Outcome) (base cap scratch : Word)
+    (h : popped.status = 0) (hc : ¬ cap ≤ popped.height) :
+    finishBody op popped base cap scratch =
+      ⟨0, popped.height + 1,
+        PicoEvm.ThumbByteLoop.copy
+          (PicoEvm.ThumbLogicHelper.logicWord op popped.mem scratch scratch (scratch + 32))
+          (PicoEvm.ThumbPush.slotAddress base popped.height).toNat scratch.toNat 32⟩ := by
+  unfold finishBody
+  rw [ite_eq_right (fun hn => hn h), ite_eq_right hc]
+
+end PicoEvm.ThumbLogicMemory
+
+namespace PicoEvm.ThumbLogicMemory
+
+open PicoEvm.ThumbReturn (Word)
+open PicoEvm.ThumbByteLoop (Memory)
+
+/-- Resolved-input logic body with the two pop stores and the final push store. -/
+def stackBodyStore (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (mem : Memory) (base height cap scratch : Word) (addr : Nat) :
+    PicoEvm.ThumbPop.Outcome :=
+  let result := finishBody op (PicoEvm.ThumbPop.pop2Store mem base height addr scratch.toNat)
+    base cap scratch
+  if result.status = 0 then saveHeight result addr else result
+
+/-- The frame writes commute with the disjoint operands and result. -/
+theorem stackBodyStore_eq (op : BitVec 8 → BitVec 8 → BitVec 8)
+    (mem : Memory) (base height cap scratch : Word) (addr : Nat)
+    (hs2 : (scratch + 32).toNat = scratch.toNat + 32)
+    (hfirst : height ≠ 0 → PicoEvm.ThumbPop.PopStoreLayout base height addr scratch.toNat)
+    (hsecond : height - 1 ≠ 0 →
+      PicoEvm.ThumbPop.PopStoreLayout base (height - 1) addr (scratch.toNat + 32))
+    (hs : addr + 4 ≤ scratch.toNat ∨ scratch.toNat + 64 ≤ addr)
+    (hpush : let p := PicoEvm.ThumbPop.pop2 mem base height scratch.toNat
+      let dst := (PicoEvm.ThumbPush.slotAddress base p.height).toNat
+      (dst + 32 ≤ scratch.toNat ∨ scratch.toNat + 32 ≤ dst) ∧
+      (addr + 4 ≤ dst ∨ dst + 32 ≤ addr)) :
+    stackBodyStore op mem base height cap scratch addr =
+      let r := stackBody op mem base height cap scratch
+      if height = 0 then r else saveHeight r addr := by
+  by_cases hz : height = 0
+  · subst height
+    simp only [stackBodyStore, stackBody, finishBody, PicoEvm.ThumbPop.pop2_empty,
+      ite_eq_left (show (3 : Word) ≠ 0 by decide), ite_true]
+    rfl
+  set p := PicoEvm.ThumbPop.pop2 mem base height scratch.toNat with hpdef
+  set computed := PicoEvm.ThumbLogicHelper.logicWord op p.mem scratch scratch (scratch + 32) with hcdef
+  set dst := (PicoEvm.ThumbPush.slotAddress base p.height).toNat with hddef
+  obtain ⟨hcopy, hd⟩ := hpush
+  unfold stackBodyStore stackBody
+  rw [PicoEvm.ThumbPop.pop2Store_eq _ _ _ _ _ hfirst hsecond, ite_eq_right hz, ite_eq_right hz]
+  change (let result := finishBody op (saveHeight p addr) base cap scratch
+      if result.status = 0 then saveHeight result addr else result) =
+    saveHeight (finishBody op p base cap scratch) addr
+  by_cases hp : p.status = 0
+  · have hmem : PicoEvm.ThumbLogicHelper.logicWord op
+        (PicoEvm.ThumbMemory.storeWord p.mem addr p.height) scratch scratch (scratch + 32) =
+        PicoEvm.ThumbMemory.storeWord computed addr p.height :=
+      logicWord_storeWord op p.mem scratch hs2 addr p.height hs
+    by_cases hc : cap ≤ p.height
+    · rw [finishBody_high op (saveHeight p addr) base cap scratch hp hc,
+        finishBody_high op p base cap scratch hp hc]
+      dsimp only [saveHeight]
+      rw [hmem]
+      rw [ite_eq_right (show (4 : Word) ≠ 0 by decide)]
+    · rw [finishBody_low op (saveHeight p addr) base cap scratch hp hc,
+        finishBody_low op p base cap scratch hp hc]
+      dsimp only [saveHeight]
+      rw [hmem]
+      rw [PicoEvm.ThumbMemory.copy_storeWord _ dst scratch.toNat 32 _ _ hcopy hd (by omega),
+        PicoEvm.ThumbMemory.storeWord_overwrite]
+      rfl
+  · rw [finishBody_status op (saveHeight p addr) base cap scratch hp,
+      finishBody_status op p base cap scratch hp]
+    dsimp only [saveHeight]
+    rw [ite_eq_right hp]
+
+end PicoEvm.ThumbLogicMemory
