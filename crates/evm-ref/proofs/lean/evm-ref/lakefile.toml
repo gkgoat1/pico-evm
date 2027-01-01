@@ -1,0 +1,28 @@
+name = "EvmRef"
+version = "0.1.0"
+defaultTargets = ["EvmRef"]
+
+[[lean_lib]]
+name = "EvmRef"
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/pereq-dev/aeneas"
+rev = "319272bcac7ab47b745bcec6313526dc61e0e3c8"
+subDir = "backends/lean"
+
+[[require]]
+name = "hax"
+git = "https://github.com/cryspen/hax-lean"
+rev = "v0.3.48"
+
+[[require]]
+name = "evm-lean-spec"
+git = "https://github.com/evmts/guillotine-mini.git"
+rev = "c2fed4b3061f6626e73ac26eeedcaf2fba8b286f"
+subDir = "spec/lean"
+
+[[require]]
+name = "lean-models"
+git = "https://github.com/mythdao-gh/lean-models.git"
+rev = "d8caf15970675d34b22f6f7df2c6043708e1b5d1"

@@ -150,3 +150,32 @@ fn privkey_one_address() {
         "7e5f4552091a69125d5dfcb7b8c2659029395bdf"
     );
 }
+
+#[test]
+fn keccakf1600_vectors() {
+    // EIP-8563 vector 1: all-zero state.
+    let mut state = [0u8; 200];
+    evm_rt::keccak::permute(&mut state);
+    let got = enc(&state);
+    assert_eq!(
+        got,
+        "e7dde140798f25f18a47c033f9ccd584eea95aa61e2698d54d49806f304715bd\
+         57d05362054e288bd46f8e7f2da497ffc44746a4a0e5fe90762e19d60cda5b8c\
+         9c05191bf7a630ad64fc8fd0b75a933035d617233fa95aeb0321710d26e6a6a9\
+         5f55cfdb167ca58126c84703cd31b8439f56a5111a2ff20161aed9215a63e505\
+         f270c98cf2febe641166c47b95703661cb0ed04f555a7cb8c832cf1c8ae83e8c\
+         14263aae22790c94e409c5a224f94118c26504e72635f5163ba1307fe944f675\
+         49a2ec5c7bfff1ea"
+            .replace([' ', '\n'], "")
+            .as_str()
+    );
+    // EIP-8563 vector 2: empty SHA3-256 block (0x06 at 0, 0x80 at 135).
+    let mut st = [0u8; 200];
+    st[0] = 0x06;
+    st[135] = 0x80;
+    evm_rt::keccak::permute(&mut st);
+    assert_eq!(
+        enc(&st[..32]),
+        "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a"
+    );
+}

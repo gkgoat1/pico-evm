@@ -33,6 +33,9 @@ mod fw {
     use evm_rt::spec::{Load, Step};
     use evm_rt::word::{self, Word};
 
+    #[cfg(feature = "lwe-device")]
+    mod lwe_device;
+
     const CODE_ROOT: [u8; 32] = *include_bytes!("../../../fixtures/ROOT.bin");
     const RAW_ADDR: [u8; 20] = raw_addr(1);
     const CUSTOM_ADDR: [u8; 20] = raw_addr(2);
@@ -102,7 +105,12 @@ mod fw {
     }
 
     impl StoreEnt {
-        const EMPTY: Self = Self { used: false, key: [0; 32], data: [0; 64], len: 0 };
+        const EMPTY: Self = Self {
+            used: false,
+            key: [0; 32],
+            data: [0; 64],
+            len: 0,
+        };
     }
 
     struct World {
@@ -215,7 +223,11 @@ mod fw {
                     core::ptr::copy_nonoverlapping(ent.ptr, code, n);
                 }
                 if ent.proof_len > 0 {
-                    core::ptr::copy_nonoverlapping(ent.proof.as_ptr(), proof, ent.proof_len as usize);
+                    core::ptr::copy_nonoverlapping(
+                        ent.proof.as_ptr(),
+                        proof,
+                        ent.proof_len as usize,
+                    );
                 }
                 if w.bad_proof && ent.proof_len > 6 {
                     *proof.add(6) ^= 0xff;
@@ -463,7 +475,13 @@ mod fw {
         step("staticcall");
         let mut b = Bc::new();
         b.push1(3).push1(0).push1(32).op(0x37);
-        b.push1(3).push1(0).push1(3).push1(32).push1(4).push1(0).op(0xfa);
+        b.push1(3)
+            .push1(0)
+            .push1(3)
+            .push1(32)
+            .push1(4)
+            .push1(0)
+            .op(0xfa);
         b.op(0x50).push1(0).op(0x51).ret_top();
         let o = run_bc(m, &b, b"abc", Word::ZERO);
         if o.status != Status::Success || o.output_len != 32 || &o.bytes()[..3] != b"abc" {
@@ -477,7 +495,11 @@ mod fw {
         wide[31] = 0x22;
         b.push1(0x20).push1(0x80).push1(4).push1(0x80);
         b.push_word(&wide).op(0x5a).op(0xfa).ret_top();
-        expect_word("staticcall-wide", &run_bc(m, &b, &[], Word::ZERO), &word_u(1))?;
+        expect_word(
+            "staticcall-wide",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &word_u(1),
+        )?;
 
         step("add");
         b.len = 0;
@@ -493,6 +515,28 @@ mod fw {
         b.len = 0;
         b.push1(0xff).push1(0xff).op(0x02).ret_top();
         expect_word("mul", &run_bc(m, &b, &[], Word::ZERO), &word_u(0xfe01))?;
+
+        step("mul-wrap");
+        b.len = 0;
+        let max = [0xff; 32];
+        b.push_word(&max).push_word(&max).op(0x02).ret_top();
+        expect_word("mul-wrap", &run_bc(m, &b, &[], Word::ZERO), &word_u(1))?;
+
+        step("mul-high-bit");
+        b.len = 0;
+        let mut high_bit = [0; 32];
+        high_bit[0] = 0x80;
+        b.push_word(&high_bit).push1(2).op(0x02).ret_top();
+        expect_word("mul-high-bit", &run_bc(m, &b, &[], Word::ZERO), &Word::ZERO)?;
+
+        step("mul-middle");
+        b.len = 0;
+        let mut a = [0; 32];
+        a[15] = 1;
+        a[31] = 1;
+        b.push_word(&a).push_word(&a).op(0x02).ret_top();
+        a[15] = 2;
+        expect_word("mul-middle", &run_bc(m, &b, &[], Word::ZERO), &Word(a))?;
 
         step("div");
         b.len = 0;
@@ -603,7 +647,11 @@ mod fw {
         b.push1(0).op(0x35).ret_top();
         let mut input = [0u8; 32];
         input[31] = 0x11;
-        expect_word("calldata", &run_bc(m, &b, &input, Word::ZERO), &word_u(0x11))?;
+        expect_word(
+            "calldata",
+            &run_bc(m, &b, &input, Word::ZERO),
+            &word_u(0x11),
+        )?;
 
         step("caller");
         b.len = 0;
@@ -633,16 +681,24 @@ mod fw {
         step("store");
         world().reads = 0;
         b.len = 0;
-        b.push1(7).push1(0).op(0x55).push1(0).op(0x54).push1(0).op(0x54).ret_top();
+        b.push1(7)
+            .push1(0)
+            .op(0x55)
+            .push1(0)
+            .op(0x54)
+            .push1(0)
+            .op(0x54)
+            .ret_top();
         expect_word("store", &run_bc(m, &b, &[], Word::ZERO), &word_u(7))?;
         if world().reads != 1 {
             let _ = hprintln!("reads {}", world().reads);
             return Err("store cache");
         }
         let plain = word_u(7);
-        let saw_plain = world().store.iter().any(|e| {
-            e.used && e.len == 33 && e.data[0] == 0x00 && e.data[1..33] == plain.0
-        });
+        let saw_plain = world()
+            .store
+            .iter()
+            .any(|e| e.used && e.len == 33 && e.data[0] == 0x00 && e.data[1..33] == plain.0);
         if !saw_plain {
             return Err("plain record");
         }
@@ -660,10 +716,18 @@ mod fw {
         step("store-revert");
         b.len = 0;
         b.push1(9).push1(1).op(0x55).push1(0).push1(0).op(0xfd);
-        expect_status("store-revert", &run_bc(m, &b, &[], Word::ZERO), Status::Revert)?;
+        expect_status(
+            "store-revert",
+            &run_bc(m, &b, &[], Word::ZERO),
+            Status::Revert,
+        )?;
         b.len = 0;
         b.push1(1).op(0x54).ret_top();
-        expect_word("store-revert-load", &run_bc(m, &b, &[], Word::ZERO), &word_u(0))?;
+        expect_word(
+            "store-revert-load",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &word_u(0),
+        )?;
         b.len = 0;
         b.push1(0).op(0x54).ret_top();
         expect_word("store-kept", &run_bc(m, &b, &[], Word::ZERO), &word_u(7))?;
@@ -685,7 +749,13 @@ mod fw {
         step("sload-pending-call");
         {
             let mut callee = Bc::new();
-            callee.push1(9).push1(0).op(0x55).push1(0).op(0x54).ret_top();
+            callee
+                .push1(9)
+                .push1(0)
+                .op(0x55)
+                .push1(0)
+                .op(0x54)
+                .ret_top();
             unsafe {
                 let buf = &mut *core::ptr::addr_of_mut!(CALLEE);
                 buf[..callee.len].copy_from_slice(callee.as_slice());
@@ -702,7 +772,11 @@ mod fw {
             b.push1(32).push1(0).push1(0).push1(0).push1(0);
             b.push_word(&word::address_word(&CUSTOM_ADDR).0);
             b.push1(0).op(0xf1).op(0x50).push1(32).push1(0).op(0xf3);
-            expect_word("sload-pending-call", &run_bc(m, &b, &[], Word::ZERO), &word_u(9))?;
+            expect_word(
+                "sload-pending-call",
+                &run_bc(m, &b, &[], Word::ZERO),
+                &word_u(9),
+            )?;
             m.set_yield_reads(false);
             m.set_io_fulfill(None, core::ptr::null_mut());
         }
@@ -718,18 +792,51 @@ mod fw {
         step("call-identity");
         b.len = 0;
         b.push1(3).push1(0).push1(32).op(0x37);
-        b.push1(3).push1(0).push1(3).push1(32).push1(0).push1(4).push1(0).op(0xf1);
+        b.push1(3)
+            .push1(0)
+            .push1(3)
+            .push1(32)
+            .push1(0)
+            .push1(4)
+            .push1(0)
+            .op(0xf1);
         b.op(0x50).push1(0).op(0x51).ret_top();
         let o = run_bc(m, &b, b"abc", Word::ZERO);
         if o.status != Status::Success || o.output_len != 32 || &o.bytes()[..3] != b"abc" {
             return fail("call-identity", &o);
         }
 
+        step("keccakf1600");
+        // EIP-8563 vector 1: all-zero 200-byte state, memory[0:200] -> first word.
+        b.len = 0;
+        b.push1(0).op(0x21).push1(0).op(0x51).ret_top();
+        let want_kf: [u8; 32] = [
+            0xe7, 0xdd, 0xe1, 0x40, 0x79, 0x8f, 0x25, 0xf1, 0x8a, 0x47, 0xc0, 0x33, 0xf9, 0xcc,
+            0xd5, 0x84, 0xee, 0xa9, 0x5a, 0xa6, 0x1e, 0x26, 0x98, 0xd5, 0x4d, 0x49, 0x80, 0x6f,
+            0x30, 0x47, 0x15, 0xbd,
+        ];
+        expect_word(
+            "keccakf1600",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &Word(want_kf),
+        )?;
+
         step("call-sha256");
         b.len = 0;
-        b.push1(32).push1(0).push1(0).push1(0).push1(0).push1(2).push1(0).op(0xf1);
+        b.push1(32)
+            .push1(0)
+            .push1(0)
+            .push1(0)
+            .push1(0)
+            .push1(2)
+            .push1(0)
+            .op(0xf1);
         b.op(0x50).push1(0).op(0x51).ret_top();
-        expect_word("call-sha256", &run_bc(m, &b, &[], Word::ZERO), &Word(SHA256_EMPTY))?;
+        expect_word(
+            "call-sha256",
+            &run_bc(m, &b, &[], Word::ZERO),
+            &Word(SHA256_EMPTY),
+        )?;
 
         step("identity");
         let o = m.transact(&alice(), &precompile(4), Word::ZERO, b"abc", false);
@@ -794,7 +901,11 @@ mod fw {
     }
 
     fn ex_new() -> Ex {
-        Ex { n: 0, send: [0; 4], reply: [0; 4] }
+        Ex {
+            n: 0,
+            send: [0; 4],
+            reply: [0; 4],
+        }
     }
 
     fn ex_push(e: &mut Ex, send: u32, reply: u32) {
@@ -834,7 +945,14 @@ mod fw {
         let b10_5 = (imm >> 5) & 0x3f;
         let b4_1 = (imm >> 1) & 0xf;
         let b11 = (imm >> 11) & 1;
-        (b12 << 31) | (b10_5 << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (b4_1 << 8) | (b11 << 7) | 0x63
+        (b12 << 31)
+            | (b10_5 << 25)
+            | (rs2 << 20)
+            | (rs1 << 15)
+            | (f3 << 12)
+            | (b4_1 << 8)
+            | (b11 << 7)
+            | 0x63
     }
 
     fn enc_u(imm20: u32, rd: u32, op: u32) -> u32 {
@@ -858,7 +976,10 @@ mod fw {
     }
 
     fn imm_b(inst: u32) -> u32 {
-        let imm = ((inst & 0x8000_0000) >> 19) | ((inst & 0x80) << 4) | ((inst >> 20) & 0x7e0) | ((inst >> 7) & 0x1e);
+        let imm = ((inst & 0x8000_0000) >> 19)
+            | ((inst & 0x80) << 4)
+            | ((inst >> 20) & 0x7e0)
+            | ((inst >> 7) & 0x1e);
         ((imm as i32) << 19 >> 19) as u32
     }
 
@@ -904,9 +1025,24 @@ mod fw {
         })
     }
 
-    fn check_trip(tag: &'static str, t: &Trip, rd: u32, pc: u32, done: u32) -> Result<(), &'static str> {
+    fn check_trip(
+        tag: &'static str,
+        t: &Trip,
+        rd: u32,
+        pc: u32,
+        done: u32,
+    ) -> Result<(), &'static str> {
         if t.rd != rd || t.pc != pc || t.done != done {
-            let _ = hprintln!("{} rd {:x} pc {:x} done {} want {:x} {:x} {}", tag, t.rd, t.pc, t.done, rd, pc, done);
+            let _ = hprintln!(
+                "{} rd {:x} pc {:x} done {} want {:x} {:x} {}",
+                tag,
+                t.rd,
+                t.pc,
+                t.done,
+                rd,
+                pc,
+                done
+            );
             return Err(tag);
         }
         Ok(())
@@ -920,14 +1056,26 @@ mod fw {
         let want = word_u(expect as u64).0;
         if rc != evm_pipe::OK || session != 7 || len != 32 || out != want {
             let got = u32::from_be_bytes([out[28], out[29], out[30], out[31]]);
-            let _ = hprintln!("frame rc {} sess {} len {} got {:08x} want {:08x}", rc, session, len, got, expect);
+            let _ = hprintln!(
+                "frame rc {} sess {} len {} got {:08x} want {:08x}",
+                rc,
+                session,
+                len,
+                got,
+                expect
+            );
             return Err("rv-frame");
         }
         Ok(())
     }
 
     #[inline(never)]
-    fn play(m: &mut Machine, begin: bool, words: &[[u8; 32]], ex: &Ex) -> Result<Trip, &'static str> {
+    fn play(
+        m: &mut Machine,
+        begin: bool,
+        words: &[[u8; 32]],
+        ex: &Ex,
+    ) -> Result<Trip, &'static str> {
         link().clear();
         for i in 0..ex.n as usize {
             if link().server_send(7, &word_u(ex.reply[i] as u64).0) != evm_pipe::OK {
@@ -948,14 +1096,35 @@ mod fw {
         Ok(t)
     }
 
-    fn local(m: &mut Machine, tag: &'static str, pc: u32, insn: u32, rs1: u32, rs2: u32, rd: u32, npc: u32) -> Result<(), &'static str> {
+    fn local(
+        m: &mut Machine,
+        tag: &'static str,
+        pc: u32,
+        insn: u32,
+        rs1: u32,
+        rs2: u32,
+        rd: u32,
+        npc: u32,
+    ) -> Result<(), &'static str> {
         let words = begin_words(pc, insn, rs1, rs2);
         let t = play(m, true, &words, &ex_new())?;
         check_trip(tag, &t, rd, npc, 1)
     }
 
     /// One ripple feed. `invert_y` is set for every kind except ADD.
-    fn ripple_bit(xd: u32, xs: u32, yd: u32, ys: u32, i: u32, cin_d: &mut u32, cin_s: &mut u32, acc_d: &mut u32, acc_s: &mut u32, invert_y: bool, e: &mut Ex) {
+    fn ripple_bit(
+        xd: u32,
+        xs: u32,
+        yd: u32,
+        ys: u32,
+        i: u32,
+        cin_d: &mut u32,
+        cin_s: &mut u32,
+        acc_d: &mut u32,
+        acc_s: &mut u32,
+        invert_y: bool,
+        e: &mut Ex,
+    ) {
         let xb = bit(xd, i);
         let xsb = bit(xs, i);
         let mut yb = bit(yd, i);
@@ -1001,7 +1170,9 @@ mod fw {
         let feed = feed_words();
         for i in 0..32 {
             let mut e = ex_new();
-            ripple_bit(xd, xs, yd, ys, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, invert_y, &mut e);
+            ripple_bit(
+                xd, xs, yd, ys, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, invert_y, &mut e,
+            );
             let (rd, npc, done) = if i < 31 {
                 (0, next, 0)
             } else if kind == 10 {
@@ -1015,7 +1186,11 @@ mod fw {
                 ex_push(&mut e, pred_d, pred_s);
                 let opened = (pred_d ^ pred_s) & 1;
                 let imm = imm_b(insn);
-                let target = if opened == 1 { pc.wrapping_add(imm) } else { next };
+                let target = if opened == 1 {
+                    pc.wrapping_add(imm)
+                } else {
+                    next
+                };
                 ex_push(&mut e, target, 0);
                 (0, target, 1)
             } else if kind == 3 || kind == 4 {
@@ -1038,7 +1213,15 @@ mod fw {
         Ok(())
     }
 
-    fn run_mul(m: &mut Machine, tag: &'static str, xd: u32, xs: u32, yd: u32, ys: u32, expect: u32) -> Result<(), &'static str> {
+    fn run_mul(
+        m: &mut Machine,
+        tag: &'static str,
+        xd: u32,
+        xs: u32,
+        yd: u32,
+        ys: u32,
+        expect: u32,
+    ) -> Result<(), &'static str> {
         let insn = enc_r(1, 2, 1, 0, 1, 0x33);
         let start = begin_words(0, insn, xd, yd);
         let t = play(m, true, &start, &ex_new())?;
@@ -1063,7 +1246,10 @@ mod fw {
             let mut aux_s = 0u32;
             for bit_i in 0..32 {
                 let mut e = ex_new();
-                ripple_bit(acc_d, acc_s, term_d, term_s, bit_i, &mut cin_d, &mut cin_s, &mut aux_d, &mut aux_s, false, &mut e);
+                ripple_bit(
+                    acc_d, acc_s, term_d, term_s, bit_i, &mut cin_d, &mut cin_s, &mut aux_d,
+                    &mut aux_s, false, &mut e,
+                );
                 let last = idx == 31 && bit_i == 31;
                 let rd = if last { aux_d } else { 0 };
                 let done = if last { 1 } else { 0 };
@@ -1080,7 +1266,16 @@ mod fw {
         Ok(())
     }
 
-    fn run_div(m: &mut Machine, tag: &'static str, n_d: u32, n_s: u32, d_d: u32, d_s: u32, remu: bool, expect: u32) -> Result<(), &'static str> {
+    fn run_div(
+        m: &mut Machine,
+        tag: &'static str,
+        n_d: u32,
+        n_s: u32,
+        d_d: u32,
+        d_s: u32,
+        remu: bool,
+        expect: u32,
+    ) -> Result<(), &'static str> {
         let insn = enc_r(1, 2, 1, if remu { 7 } else { 5 }, 1, 0x33);
         let start = begin_words(0, insn, n_d, d_d);
         let t = play(m, true, &start, &ex_new())?;
@@ -1101,7 +1296,19 @@ mod fw {
             let mut cin_s = 0u32;
             for bit_i in 0..32 {
                 let mut e = ex_new();
-                ripple_bit(lo_d, lo_s, d_d, d_s, bit_i, &mut cin_d, &mut cin_s, &mut diff_d, &mut diff_s, true, &mut e);
+                ripple_bit(
+                    lo_d,
+                    lo_s,
+                    d_d,
+                    d_s,
+                    bit_i,
+                    &mut cin_d,
+                    &mut cin_s,
+                    &mut diff_d,
+                    &mut diff_s,
+                    true,
+                    &mut e,
+                );
                 let t = play(m, false, &feed, &e)?;
                 check_trip(tag, &t, 0, 4, 0)?;
             }
@@ -1137,7 +1344,11 @@ mod fw {
     }
 
     fn spread(bit: u32) -> u32 {
-        if bit == 1 { 0xffff_ffff } else { 0 }
+        if bit == 1 {
+            0xffff_ffff
+        } else {
+            0
+        }
     }
 
     fn mux_share(
@@ -1152,7 +1363,13 @@ mod fw {
         sel_s: u32,
     ) -> Result<(u32, u32), &'static str> {
         let mut e = ex_new();
-        let picked = beaver(keep_d ^ alt_d, keep_s ^ alt_s, spread(sel_d), spread(sel_s), &mut e);
+        let picked = beaver(
+            keep_d ^ alt_d,
+            keep_s ^ alt_s,
+            spread(sel_d),
+            spread(sel_s),
+            &mut e,
+        );
         let t = play(m, false, feed, &e)?;
         check_trip(tag, &t, 0, 4, 0)?;
         Ok((keep_d ^ picked.0, keep_s ^ picked.1))
@@ -1176,14 +1393,23 @@ mod fw {
         let mut cin_s = 0u32;
         for i in 0..32 {
             let mut e = ex_new();
-            ripple_bit(term_d, term_s, 0, 0, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, false, &mut e);
+            ripple_bit(
+                term_d, term_s, 0, 0, i, &mut cin_d, &mut cin_s, &mut acc_d, &mut acc_s, false,
+                &mut e,
+            );
             let t = play(m, false, feed, &e)?;
             check_trip(tag, &t, 0, 4, 0)?;
         }
         mux_share(m, tag, feed, v_d, v_s, acc_d, acc_s, sel_d, sel_s)
     }
 
-    fn is_zero_share(m: &mut Machine, tag: &'static str, feed: &[[u8; 32]], v_d: u32, v_s: u32) -> Result<(u32, u32), &'static str> {
+    fn is_zero_share(
+        m: &mut Machine,
+        tag: &'static str,
+        feed: &[[u8; 32]],
+        v_d: u32,
+        v_s: u32,
+    ) -> Result<(u32, u32), &'static str> {
         let mut acc_d = bit(v_d, 0);
         let mut acc_s = bit(v_s, 0);
         for i in 1..32 {
@@ -1221,7 +1447,19 @@ mod fw {
             let mut cin_s = 0u32;
             for bit_i in 0..32 {
                 let mut e = ex_new();
-                ripple_bit(lo_d, lo_s, d_d, d_s, bit_i, &mut cin_d, &mut cin_s, &mut diff_d, &mut diff_s, true, &mut e);
+                ripple_bit(
+                    lo_d,
+                    lo_s,
+                    d_d,
+                    d_s,
+                    bit_i,
+                    &mut cin_d,
+                    &mut cin_s,
+                    &mut diff_d,
+                    &mut diff_s,
+                    true,
+                    &mut e,
+                );
                 let t = play(m, false, feed, &e)?;
                 check_trip(tag, &t, 0, 4, 0)?;
             }
@@ -1232,7 +1470,13 @@ mod fw {
             let t = play(m, false, feed, &e)?;
             check_trip(tag, &t, 0, 4, 0)?;
             let mut e = ex_new();
-            let picked = beaver(lo_d ^ diff_d, lo_s ^ diff_s, spread(ge_d), spread(ge_s), &mut e);
+            let picked = beaver(
+                lo_d ^ diff_d,
+                lo_s ^ diff_s,
+                spread(ge_d),
+                spread(ge_s),
+                &mut e,
+            );
             rem_d = lo_d ^ picked.0;
             rem_s = lo_s ^ picked.1;
             q_d |= ge_d << step;
@@ -1243,7 +1487,16 @@ mod fw {
         Ok((q_d, q_s, rem_d, rem_s))
     }
 
-    fn run_divs(m: &mut Machine, tag: &'static str, n_d: u32, n_s: u32, d_d: u32, d_s: u32, rem: bool, expect: u32) -> Result<(), &'static str> {
+    fn run_divs(
+        m: &mut Machine,
+        tag: &'static str,
+        n_d: u32,
+        n_s: u32,
+        d_d: u32,
+        d_s: u32,
+        rem: bool,
+        expect: u32,
+    ) -> Result<(), &'static str> {
         let insn = enc_r(1, 2, 1, if rem { 6 } else { 4 }, 1, 0x33);
         let start = begin_words(0, insn, n_d, d_d);
         let t = play(m, true, &start, &ex_new())?;
@@ -1252,7 +1505,8 @@ mod fw {
         let (ax_d, ax_s) = abs_share(m, tag, &feed, n_d, n_s, bit(n_d, 31), bit(n_s, 31))?;
         let (ay_d, ay_s) = abs_share(m, tag, &feed, d_d, d_s, bit(d_d, 31), bit(d_s, 31))?;
         let (z_d, z_s) = is_zero_share(m, tag, &feed, ay_d, ay_s)?;
-        let (mut q_d, mut q_s, mut r_d, mut r_s) = divu_shares(m, tag, &feed, ax_d, ax_s, ay_d, ay_s)?;
+        let (mut q_d, mut q_s, mut r_d, mut r_s) =
+            divu_shares(m, tag, &feed, ax_d, ax_s, ay_d, ay_s)?;
         let sq_d = bit(n_d, 31) ^ bit(d_d, 31);
         let sq_s = bit(n_s, 31) ^ bit(d_s, 31);
         (q_d, q_s) = abs_share(m, tag, &feed, q_d, q_s, sq_d, sq_s)?;
@@ -1276,25 +1530,79 @@ mod fw {
     #[inline(never)]
     fn rv_suite(m: &mut Machine) -> Result<(), &'static str> {
         step("rv-xor");
-        local(m, "rv-xor", 0, enc_r(0, 2, 1, 4, 1, 0x33), 0x0f, 0xf0, 0xff, 4)?;
+        local(
+            m,
+            "rv-xor",
+            0,
+            enc_r(0, 2, 1, 4, 1, 0x33),
+            0x0f,
+            0xf0,
+            0xff,
+            4,
+        )?;
         step("rv-x0");
         local(m, "rv-x0", 0, enc_r(0, 2, 1, 4, 0, 0x33), 0x0f, 0xf0, 0, 4)?;
         step("rv-xori");
-        local(m, "rv-xori", 0, enc_i(0xf0, 1, 4, 1, 0x13), 0x0f, 0, 0xff, 4)?;
+        local(
+            m,
+            "rv-xori",
+            0,
+            enc_i(0xf0, 1, 4, 1, 0x13),
+            0x0f,
+            0,
+            0xff,
+            4,
+        )?;
         step("rv-ori");
         local(m, "rv-ori", 0, enc_i(0xf0, 1, 6, 1, 0x13), 0x0f, 0, 0xff, 4)?;
         step("rv-andi");
-        local(m, "rv-andi", 0, enc_i(0x0f, 1, 7, 1, 0x13), 0xff, 0, 0x0f, 4)?;
+        local(
+            m,
+            "rv-andi",
+            0,
+            enc_i(0x0f, 1, 7, 1, 0x13),
+            0xff,
+            0,
+            0x0f,
+            4,
+        )?;
         step("rv-slli");
         local(m, "rv-slli", 0, enc_i(4, 1, 1, 1, 0x13), 1, 0, 16, 4)?;
         step("rv-srli");
         local(m, "rv-srli", 0, enc_i(4, 1, 5, 1, 0x13), 0xf0, 0, 0x0f, 4)?;
         step("rv-srai");
-        local(m, "rv-srai", 0, enc_i(0x404, 1, 5, 1, 0x13), 0x8000_000f, 0, 0xf800_0000, 4)?;
+        local(
+            m,
+            "rv-srai",
+            0,
+            enc_i(0x404, 1, 5, 1, 0x13),
+            0x8000_000f,
+            0,
+            0xf800_0000,
+            4,
+        )?;
         step("rv-lui");
-        local(m, "rv-lui", 0, enc_u(0x12345, 1, 0x37), 0, 0, 0x1234_5000, 4)?;
+        local(
+            m,
+            "rv-lui",
+            0,
+            enc_u(0x12345, 1, 0x37),
+            0,
+            0,
+            0x1234_5000,
+            4,
+        )?;
         step("rv-auipc");
-        local(m, "rv-auipc", 0x100, enc_u(0x10, 1, 0x17), 0, 0, 0x1_0100, 0x104)?;
+        local(
+            m,
+            "rv-auipc",
+            0x100,
+            enc_u(0x10, 1, 0x17),
+            0,
+            0,
+            0x1_0100,
+            0x104,
+        )?;
 
         step("rv-jal");
         let jal = enc_j(8, 1);
@@ -1383,13 +1691,61 @@ mod fw {
         }
 
         step("rv-add");
-        run_ripple(m, "rv-add", 0, enc_r(0, 2, 1, 0, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 1, 0, 12)?;
+        run_ripple(
+            m,
+            "rv-add",
+            0,
+            enc_r(0, 2, 1, 0, 1, 0x33),
+            5 ^ 0x11,
+            0x11,
+            7 ^ 0x22,
+            0x22,
+            1,
+            0,
+            12,
+        )?;
         step("rv-addi");
-        run_ripple(m, "rv-addi", 0, enc_i(-1, 1, 0, 1, 0x13), 5 ^ 0x11, 0x11, 0xffff_ffff, 0, 1, 0, 4)?;
+        run_ripple(
+            m,
+            "rv-addi",
+            0,
+            enc_i(-1, 1, 0, 1, 0x13),
+            5 ^ 0x11,
+            0x11,
+            0xffff_ffff,
+            0,
+            1,
+            0,
+            4,
+        )?;
         step("rv-sub");
-        run_ripple(m, "rv-sub", 0, enc_r(0x20, 2, 1, 0, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 2, 0, 0xffff_fffe)?;
+        run_ripple(
+            m,
+            "rv-sub",
+            0,
+            enc_r(0x20, 2, 1, 0, 1, 0x33),
+            5 ^ 0x11,
+            0x11,
+            7 ^ 0x22,
+            0x22,
+            2,
+            0,
+            0xffff_fffe,
+        )?;
         step("rv-slt");
-        run_ripple(m, "rv-slt", 0, enc_r(0, 2, 1, 3, 1, 0x33), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 3, 0, 1)?;
+        run_ripple(
+            m,
+            "rv-slt",
+            0,
+            enc_r(0, 2, 1, 3, 1, 0x33),
+            5 ^ 0x11,
+            0x11,
+            7 ^ 0x22,
+            0x22,
+            3,
+            0,
+            1,
+        )?;
         step("rv-slts");
         run_ripple(
             m,
@@ -1405,7 +1761,19 @@ mod fw {
             1,
         )?;
         step("rv-blt");
-        run_ripple(m, "rv-blt", 0x80, enc_b(16, 2, 1, 4), 5 ^ 0x11, 0x11, 7 ^ 0x22, 0x22, 10, 4, 0)?;
+        run_ripple(
+            m,
+            "rv-blt",
+            0x80,
+            enc_b(16, 2, 1, 4),
+            5 ^ 0x11,
+            0x11,
+            7 ^ 0x22,
+            0x22,
+            10,
+            4,
+            0,
+        )?;
 
         step("rv-mul");
         run_mul(m, "rv-mul", 6 ^ 0x03, 0x03, 7 ^ 0x05, 0x05, 42)?;
@@ -1455,7 +1823,11 @@ mod fw {
         ];
         expect_word(
             "mpc-and",
-            &drive(m, "beaverAnd(address,uint256,uint256,uint256,uint256,uint256,uint256)", &and),
+            &drive(
+                m,
+                "beaverAnd(address,uint256,uint256,uint256,uint256,uint256,uint256)",
+                &and,
+            ),
             &word_u(0x18),
         )?;
         pop_frame(7, &word_u(0xa6).0)?;
@@ -1492,7 +1864,11 @@ mod fw {
             word_u(2).0,
             word_u(0x10).0,
         ];
-        let o = drive(m, "scan(uint256,uint256,uint256,uint256,uint256,uint256)", &rows);
+        let o = drive(
+            m,
+            "scan(uint256,uint256,uint256,uint256,uint256,uint256)",
+            &rows,
+        );
         expect_pair("mpc-scan", &o, &word_u(0x13).0, &word_u(4).0)?;
 
         let key = [
@@ -1509,14 +1885,14 @@ mod fw {
             ],
         ];
         const EVAL: [u8; 32] = [
-            0xbf, 0x3a, 0xd9, 0x85, 0x13, 0x61, 0x3b, 0xd4, 0x01, 0xa6, 0xfe, 0x1a, 0x94, 0x2d, 0xbd,
-            0xab, 0x0d, 0xb8, 0xf4, 0xbe, 0xdc, 0x9b, 0x14, 0xa9, 0x04, 0x2b, 0x80, 0x93, 0xd2, 0xe0,
-            0xff, 0xf0,
+            0xbf, 0x3a, 0xd9, 0x85, 0x13, 0x61, 0x3b, 0xd4, 0x01, 0xa6, 0xfe, 0x1a, 0x94, 0x2d,
+            0xbd, 0xab, 0x0d, 0xb8, 0xf4, 0xbe, 0xdc, 0x9b, 0x14, 0xa9, 0x04, 0x2b, 0x80, 0x93,
+            0xd2, 0xe0, 0xff, 0xf0,
         ];
         const SCAN: [u8; 32] = [
-            0x86, 0xf3, 0x29, 0xc6, 0xac, 0x51, 0x5f, 0x07, 0x82, 0xe9, 0xe7, 0x7a, 0xe7, 0x80, 0x47,
-            0xc0, 0xbe, 0x9b, 0x7b, 0xa6, 0xbf, 0xf7, 0xa4, 0x03, 0x2e, 0x06, 0xc5, 0x83, 0xb4, 0x75,
-            0xed, 0x58,
+            0x86, 0xf3, 0x29, 0xc6, 0xac, 0x51, 0x5f, 0x07, 0x82, 0xe9, 0xe7, 0x7a, 0xe7, 0x80,
+            0x47, 0xc0, 0xbe, 0x9b, 0x7b, 0xa6, 0xbf, 0xf7, 0xa4, 0x03, 0x2e, 0x06, 0xc5, 0x83,
+            0xb4, 0x75, 0xed, 0x58,
         ];
         let mut at = [[0u8; 32]; 8];
         at[..7].copy_from_slice(&key);
@@ -1524,7 +1900,11 @@ mod fw {
         step("mpc-eval");
         expect_word(
             "mpc-eval",
-            &drive(m, "evalAt(uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256)", &at),
+            &drive(
+                m,
+                "evalAt(uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256)",
+                &at,
+            ),
             &Word(EVAL),
         )?;
         step("mpc-dpf");
@@ -1544,7 +1924,9 @@ mod fw {
         first: &[u8; 32],
         second: &[u8; 32],
     ) -> Result<(), &'static str> {
-        if o.status != Status::Success || o.output_len != 64 || o.bytes()[..32] != *first
+        if o.status != Status::Success
+            || o.output_len != 64
+            || o.bytes()[..32] != *first
             || o.bytes()[32..64] != *second
         {
             return fail(tag, o);
@@ -1674,8 +2056,17 @@ mod fw {
         let mut last: Option<Outcome> = None;
         for step_i in spec.steps() {
             match step_i {
-                Step::Call { tag, sig, words, nwords } => {
-                    let addr = if prog[tag as usize] { raw_addr(tag) } else { tagged(tag) };
+                Step::Call {
+                    tag,
+                    sig,
+                    words,
+                    nwords,
+                } => {
+                    let addr = if prog[tag as usize] {
+                        raw_addr(tag)
+                    } else {
+                        tagged(tag)
+                    };
                     let mut ws = [[0u8; 32]; 4];
                     for i in 0..nwords as usize {
                         ws[i] = word_u(words[i]).0;
@@ -1701,14 +2092,20 @@ mod fw {
         }
         if spec.name == "highmem" {
             let key = evm_rt::storage::mem_key(&raw_addr(6), 8192 / 32);
-            let sealed = world().store.iter().any(|e| e.used && e.key == key && e.data[0] == 0x01);
+            let sealed = world()
+                .store
+                .iter()
+                .any(|e| e.used && e.key == key && e.data[0] == 0x01);
             if !sealed {
                 return Err("highmem seal");
             }
         }
         if spec.name == "far" {
             let key = evm_rt::storage::code_key(&raw_addr(7), 4096 / 32);
-            let sealed = world().store.iter().any(|e| e.used && e.key == key && e.data[0] == 0x01);
+            let sealed = world()
+                .store
+                .iter()
+                .any(|e| e.used && e.key == key && e.data[0] == 0x01);
             if !sealed {
                 return Err("far seal");
             }
@@ -1765,7 +2162,10 @@ mod fw {
         expect_status("counter.add", &o, Status::Success)?;
         let o = m.transact(who, &tagged(1), Word::ZERO, n.as_slice(), false);
         expect_word("counter.n2", &o, &word_u(5))?;
-        let sealed = world().store.iter().any(|e| e.used && e.data[0] == 0x01 && e.len == 61);
+        let sealed = world()
+            .store
+            .iter()
+            .any(|e| e.used && e.data[0] == 0x01 && e.len == 61);
         if !sealed {
             return Err("sealed record");
         }
@@ -1969,6 +2369,8 @@ mod fw {
         check_abi()?;
         check_add_primitive()?;
         check_pipe()?;
+        #[cfg(feature = "lwe-device")]
+        lwe_device::init()?;
         step("machine");
         if fixtures::fixture_root() != CODE_ROOT {
             return Err("root mismatch");
@@ -1994,10 +2396,18 @@ mod fw {
             if !mach.register_native(2, native_pipe) {
                 return Err("pipe native");
             }
+            #[cfg(feature = "lwe-device")]
+            if !mach.register_native(3, lwe_device::native_lwe) {
+                return Err("lwe native");
+            }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
+        #[cfg(feature = "lwe-device")]
+        lwe_device::self_test()?;
         op_suite(m)?;
+        #[cfg(feature = "lwe-device")]
+        lwe_device::sentinel_test(m)?;
         solidity(m)?;
         unsafe extern "C" {
             static evm_threads: u32;
@@ -2031,7 +2441,8 @@ mod fw {
             if used + flen > FILE_MEM.len() {
                 return Err("file mem");
             }
-            host_read_into(&path[..path_len], &mut FILE_MEM[used..used + flen]).map_err(|_| "read")?;
+            host_read_into(&path[..path_len], &mut FILE_MEM[used..used + flen])
+                .map_err(|_| "read")?;
             let ptr = FILE_MEM.as_ptr().add(used);
             FILE_USED = used + flen;
             let mut proof = [0u8; MAX_PROOF];
@@ -2042,7 +2453,10 @@ mod fw {
                 ppath[..path_len].copy_from_slice(&path[..path_len]);
                 ppath[path_len..path_len + suffix.len()].copy_from_slice(suffix);
                 if let Ok(n) = host_flen(&ppath[..path_len + suffix.len()]) {
-                    if n <= MAX_PROOF && host_read_into(&ppath[..path_len + suffix.len()], &mut proof[..n]).is_ok() {
+                    if n <= MAX_PROOF
+                        && host_read_into(&ppath[..path_len + suffix.len()], &mut proof[..n])
+                            .is_ok()
+                    {
                         proof_len = n;
                     }
                 }
@@ -2074,7 +2488,11 @@ mod fw {
             dst.len(),
         );
         host_close(handle);
-        if unread == 0 { Ok(()) } else { Err(()) }
+        if unread == 0 {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 
     #[cfg(feature = "prod")]
@@ -2124,6 +2542,8 @@ mod fw {
 
     #[cfg(feature = "prod")]
     fn prod_boot() -> Result<(), &'static str> {
+        #[cfg(feature = "lwe-device")]
+        lwe_device::init()?;
         set_aot_lookup(lookup);
         unsafe {
             let pool = (*core::ptr::addr_of_mut!(POOL)).as_mut_ptr();
@@ -2141,6 +2561,10 @@ mod fw {
             );
             let _ = mach.register_native(1, native_add);
             let _ = mach.register_native(2, native_pipe);
+            #[cfg(feature = "lwe-device")]
+            if !mach.register_native(3, lwe_device::native_lwe) {
+                return Err("lwe native");
+            }
             (*core::ptr::addr_of_mut!(MACH)).write(mach);
         }
         let m = unsafe { (*core::ptr::addr_of_mut!(MACH)).assume_init_mut() };
@@ -2190,17 +2614,21 @@ mod fw {
 
     #[cortex_m_rt::exception]
     unsafe fn HardFault(_frame: &cortex_m_rt::ExceptionFrame) -> ! {
-        let name = STEP;
-        let _ = hprintln!("HardFault {}", name);
-        debug::exit(EXIT_FAILURE);
+        unsafe {
+            let name = STEP;
+            let _ = hprintln!("HardFault {}", name);
+            debug::exit(EXIT_FAILURE);
+        }
         loop {}
     }
 
     #[cortex_m_rt::exception]
     unsafe fn DefaultHandler(irq: i16) -> ! {
-        let name = STEP;
-        let _ = hprintln!("irq {} {}", irq, name);
-        debug::exit(EXIT_FAILURE);
+        unsafe {
+            let name = STEP;
+            let _ = hprintln!("irq {} {}", irq, name);
+            debug::exit(EXIT_FAILURE);
+        }
         loop {}
     }
 }
