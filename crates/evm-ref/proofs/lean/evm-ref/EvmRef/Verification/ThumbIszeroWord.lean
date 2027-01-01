@@ -162,3 +162,14 @@ theorem decode_iszeroWordWord (top : PicoEvm.AddReference.WordBytes) :
     decide
 
 end PicoEvm.ThumbIszeroWord
+
+namespace PicoEvm.ThumbIszeroWord
+
+/-- A word decoding to the zero-test value has the helper's bytes. -/
+theorem bytes_iszero_eq {top w : PicoEvm.AddReference.WordBytes}
+    (h : PicoEvm.AddReference.decode w =
+      (if PicoEvm.AddReference.decode top = 0 then (1 : BitVec 256) else 0)) :
+    PicoEvm.AddReference.bytes w = PicoEvm.AddReference.bytes (iszeroWordWord top) :=
+  PicoEvm.StopRefinement.decode_inj (h.trans (decode_iszeroWordWord top).symm)
+
+end PicoEvm.ThumbIszeroWord
