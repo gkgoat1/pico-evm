@@ -99,14 +99,18 @@ theorem not_success_to_continuation (m : evm_ref.Machine) (hrun : m.status = .Ru
     (haHeight : aligned (frame + 36)) (hrHeight : readable (frame + 36) = true)
     (hlayout : PicoEvm.ThumbF1600.PopLayout baseWord.toNat height (frame + 36).toNat
       scratch.toNat 0 0)
-    (hcapAfter : PicoEvm.ThumbMemory.wordView
-      (PicoEvm.ThumbPop.popWordStore mem baseWord height (frame + 36).toNat scratch.toNat).mem
-      readable (frame + 32) = some cap)
-    (hcapSurv : PicoEvm.ThumbF1600Handler.ReadSurvives (frame + 32).toNat [(scratch.toNat, 32)])
-    (hbaseAfter : PicoEvm.ThumbMemory.wordView
-      (PicoEvm.ThumbPop.popWordStore mem baseWord height (frame + 36).toNat scratch.toNat).mem
-      readable (frame + 28) = some baseWord)
-    (hbaseSurv : PicoEvm.ThumbF1600Handler.ReadSurvives (frame + 28).toNat [(scratch.toNat, 32)])
+    (hhA : PicoEvm.ThumbMemory.wordView
+      (PicoEvm.ThumbNotHelper.notWord
+        (PicoEvm.ThumbPop.popWordStore mem baseWord height (frame + 36).toNat scratch.toNat).mem
+        scratch scratch) readable (frame + 36) = some (height - 1))
+    (hcA : PicoEvm.ThumbMemory.wordView
+      (PicoEvm.ThumbNotHelper.notWord
+        (PicoEvm.ThumbPop.popWordStore mem baseWord height (frame + 36).toNat scratch.toNat).mem
+        scratch scratch) readable (frame + 32) = some cap)
+    (hbA : PicoEvm.ThumbMemory.wordView
+      (PicoEvm.ThumbNotHelper.notWord
+        (PicoEvm.ThumbPop.popWordStore mem baseWord height (frame + 36).toNat scratch.toNat).mem
+        scratch scratch) readable (frame + 28) = some baseWord)
     (hslotSep : (PicoEvm.ThumbPush.slotAddress baseWord (height - 1)).toNat + 32 ≤ scratch.toNat ∨
       scratch.toNat + 32 ≤ (PicoEvm.ThumbPush.slotAddress baseWord (height - 1)).toNat)
     (hslotFrame : (PicoEvm.ThumbPush.slotAddress baseWord (height - 1)).toNat + 32 ≤
