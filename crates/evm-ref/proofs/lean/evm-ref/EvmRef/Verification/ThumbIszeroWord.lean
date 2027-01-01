@@ -68,13 +68,12 @@ theorem decode_zero_iff_bytes (top : WordBytes) :
 /-- The helper's byte effect matches `iszeroWordWord` at the scratch word. -/
 theorem iszeroWord_bytes (mem : PicoEvm.ThumbByteLoop.Memory) (dst src : Nat)
     (top : WordBytes)
-    (hsep : dst + 32 ≤ src ∨ src + 32 ≤ dst)
     (hwm : PicoEvm.ThumbPop.WordMatch mem src top) :
     ∀ i : Fin 32,
       PicoEvm.ThumbIszeroHelper.iszeroWord mem dst src (dst + i.val) =
         (if i.val = 31 ∧ AddReference.decode top = 0 then (1 : BitVec 8) else 0) := by
   intro i
-  rw [PicoEvm.ThumbIszeroHelper.iszeroWord_at mem dst src (dst + i.val) hsep]
+  rw [PicoEvm.ThumbIszeroHelper.iszeroWord_at mem dst src (dst + i.val)]
   have hin : dst ≤ dst + i.val ∧ dst + i.val < dst + 32 := by omega
   rw [if_pos hin]
   have hc : (dst + i.val = dst + 31 ∧ ∀ j < 32, mem (src + j) = 0) ↔

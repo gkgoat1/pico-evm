@@ -18,8 +18,7 @@ noncomputable def iszeroWord (mem : Memory) (dst src : Nat) : Memory :=
 
 /-- Pointwise: inside the destination the word is zero except the last byte
 when the source word is all zero; outside nothing changes. -/
-theorem iszeroWord_at (mem : Memory) (dst src i : Nat)
-    (hsrc : dst + 32 ≤ src ∨ src + 32 ≤ dst) :
+theorem iszeroWord_at (mem : Memory) (dst src i : Nat) :
     iszeroWord mem dst src i =
       if dst ≤ i ∧ i < dst + 32 then
         (if i = dst + 31 ∧ ∀ j < 32, mem (src + j) = 0 then (1 : BitVec 8) else 0)
@@ -52,11 +51,10 @@ theorem iszeroWord_at (mem : Memory) (dst src i : Nat)
     · rw [if_neg hin, zero_at mem dst 32 i, if_neg hin]
 
 /-- The loop leaves everything outside the destination word alone. -/
-theorem iszeroStage (mem : Memory) (dst src : Nat)
-    (hsrc : dst + 32 ≤ src ∨ src + 32 ≤ dst) :
+theorem iszeroStage (mem : Memory) (dst src : Nat) :
     PicoEvm.ThumbF1600Handler.StagePreserves mem (iszeroWord mem dst src) [(dst, 32)] := by
   intro i hout
-  rw [iszeroWord_at mem dst src i hsrc]
+  rw [iszeroWord_at mem dst src i]
   rcases hout (dst, 32) (by simp) with h | h
   · rw [ite_eq_right (by omega)]
   · rw [ite_eq_right (by omega)]
