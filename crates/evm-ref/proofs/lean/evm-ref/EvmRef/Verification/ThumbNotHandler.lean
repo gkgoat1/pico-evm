@@ -255,3 +255,51 @@ theorem not_success_to_continuation (m : evm_ref.Machine) (hrun : m.status = .Ru
     hbheight', hbstack', hexit, rfl⟩
 
 end PicoEvm.ThumbNotHandler
+
+namespace PicoEvm.ThumbNotHandler
+
+/-- Empty-stack NOT halts with status 3 through the interpreter epilogue. -/
+theorem not_underflow_to_halt (m : evm_ref.Machine) (hrun : m.status = .Running)
+    (hpc : m.pc.val < m.code.val.length) (hop : m.code.val[m.pc.val] = 25#u8)
+    (hs : m.stack.val = [])
+    (mem : PicoEvm.ThumbByteLoop.Memory) (readable : Word → Bool) (frame scratch : Word)
+    (cpu : PicoEvm.ThumbStop.State) (sp succLiteral haltLiteral : Word)
+    (savedLR target : Word)
+    (hsFrame : PicoEvm.ThumbMemory.wordView mem readable (frame + 48) = some scratch)
+    (hhFrame : PicoEvm.ThumbMemory.wordView mem readable (frame + 36) = some 0)
+    (ha : aligned sp)
+    (hreadSp : PicoEvm.ThumbMemory.wordView mem readable (sp + 4) = some savedLR)
+    (hlit : PicoEvm.ThumbMemory.wordView mem readable haltLiteral = some target)
+    (htag : target.getLsbD 0 = true) :
+    ∃ exit, evm_ref.step m = ok (.Underflow, {m with status := .Underflow}) ∧
+      notBody mem readable frame scratch = some ⟨3, 0, mem⟩ ∧
+      notDone ⟨3, 0, mem⟩ readable cpu sp succLiteral haltLiteral = some exit ∧
+      exit = ({ cpu with
+        pc := target &&& 0xfffffffe
+        r0 := 3
+        r1 := target
+        n := (3 : Word).msb
+        z := false
+        c := true
+        v := false}, sp + 8) := by
+  have href := PicoEvm.StopRefinement.reference_not_underflow m hrun hpc hop hs
+  have hbody : notBody mem readable frame scratch = some ⟨3, 0, mem⟩ := by
+    unfold notBody
+    rw [PicoEvm.ThumbF1600.pop1FromFrame_empty mem readable frame scratch hsFrame hhFrame]
+    simp
+  have hn : (3 : Word) ≠ 0 := by decide
+  have hs' : PicoEvm.ThumbMemory.wordView mem readable (sp + 4) = some savedLR := hreadSp
+  have hexit : notDone ⟨3, 0, mem⟩ readable cpu sp succLiteral haltLiteral = some
+      ({ cpu with
+        pc := target &&& 0xfffffffe
+        r0 := 3
+        r1 := target
+        n := (3 : Word).msb
+        z := false
+        c := true
+        v := false}, sp + 8) :=
+    notDone_error ⟨3, 0, mem⟩ readable cpu sp succLiteral haltLiteral savedLR target hn ha hs'
+      hlit htag
+  exact ⟨_, href, hbody, hexit, rfl⟩
+
+end PicoEvm.ThumbNotHandler
