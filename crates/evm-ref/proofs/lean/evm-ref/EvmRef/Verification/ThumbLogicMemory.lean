@@ -215,3 +215,11 @@ theorem stackBody_agrees (op : BitVec 8 → BitVec 8 → BitVec 8)
       rw [ite_eq_left (by omega),
         show base.toNat + 32 * pre.length + j.val - dst = j.val by omega]
       exact hwmatch j
+
+namespace PicoEvm.ThumbLogicMemory
+
+open Aeneas CoreModels
+open PicoEvm.ThumbByteLoop (Memory store)
+open PicoEvm.ThumbReturn (Word)
+
+end PicoEvm.ThumbLogicMemory
